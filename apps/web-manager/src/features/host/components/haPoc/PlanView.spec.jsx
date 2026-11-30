@@ -90,3 +90,23 @@ it('has no switch block and no confirmation on an HA host', async () => {
   expect(container.querySelector('[data-testid="ha-stage-group-promote"]')).toBeNull();
   expect(container.textContent).toContain('Steps to run (2)');
 });
+
+it('names a slave or replica backup source and the master the first log comes from, with CMS\'s replica warning', async () => {
+  const fromReplica = {
+    ...plan,
+    convert: null,
+    confirm_required: [],
+    case: 6,
+    local: { host: 'hareplica', state: 'replica' },
+    master_host: 'hamaster',
+    backup_source: { host: 'hareplica', state: 'replica' },
+    warnings: ['the backup source hareplica is a replica: a long backup there can fail'],
+  };
+  await act(async () => root.render(<PlanView plan={fromReplica} W={CM.haAddSlave} L={CM.haSlavePoc} agreed={[]} onAgree={() => {}} />));
+  expect(container.querySelector('[data-testid="ha-plan-backup-source"]').textContent)
+    .toBe('Backup source: hareplica (Replica); the first log comes from the master (hamaster)');
+  expect(container.querySelector('[data-testid="ha-plan-warnings"]').textContent).toContain('the backup source hareplica is a replica');
+
+  await act(async () => root.render(<PlanView plan={{ ...fromReplica, backup_source: { host: 'nodeA', state: 'master' } }} W={CM.haAddSlave} L={CM.haSlavePoc} agreed={[]} onAgree={() => {}} />));
+  expect(container.querySelector('[data-testid="ha-plan-backup-source"]')).toBeNull();
+});
