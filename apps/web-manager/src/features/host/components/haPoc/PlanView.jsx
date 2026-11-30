@@ -6,7 +6,7 @@ import { isPromoteStep } from './haPocShared';
 
 // POC (HA node add): what CMS's plan (ha_add_nodes, action plan) says it
 // will do, shown before run: the nodes and their roles, the promotion to HA
-// master (single server), the other databases on the new nodes, each new
+// master (single server), the backup source when it is not the master, the other databases on the new nodes, each new
 // node's paths, what changes in which file, the sizes, the replication
 // processes added, the warnings, and the steps run will follow.
 // Nothing has changed yet when it is shown.
@@ -40,6 +40,11 @@ export default function PlanView({ plan, W, L, agreed, onAgree }) {
   return (
     <div className="flex flex-col gap-4 text-13" data-testid="ha-plan">
       <span>{W.planLocal(plan.local?.host ?? '-', plan.local?.state ?? '-')} · {W.planMaster(plan.master_host ?? '-')}</span>
+      {plan.backup_source?.host && plan.backup_source.state !== 'master' && (
+        <span data-testid="ha-plan-backup-source">
+          {W.planBackupSource(plan.backup_source.host, roleName[plan.backup_source.state] ?? plan.backup_source.state, plan.master_host ?? '-')}
+        </span>
+      )}
       <span>{W.colDatabase}: {list(plan.db_names)}</span>
 
       <Typography variant="h4">{W.haNodes}</Typography>

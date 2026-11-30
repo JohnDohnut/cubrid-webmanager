@@ -75,22 +75,41 @@ it('lists every database of ha_db_list on an HA master, with its running and HA 
   expect(nextButton().disabled).toBe(false);
 });
 
-it('keeps Next off on a replica host', async () => {
-  mocks.heartbeat.mockResolvedValue(heartbeat('replica'));
-  await render({ haDbNamesByHost: { h1: ['hadb'] }, databasesByHost: { h1: [{ dbname: 'hadb' }] }, activeDatabasesByHost: { h1: ['hadb'] } });
-  expect(text()).toContain('Running on a replica host is not supported yet (optional, planned).');
-  expect(nextButton().disabled).toBe(true);
+const standbyHeartbeat = (self, role, nodes) => ({
+  currentnode: self,
+  currentnodestate: role,
+  hanodelist: [{ node: nodes }],
+});
+const one = { haDbNamesByHost: { h1: ['hadb'] }, databasesByHost: { h1: [{ dbname: 'hadb' }] }, activeDatabasesByHost: { h1: ['hadb'] } };
+
+it('goes on from a replica host, naming it the backup source and the master the first log source', async () => {
+  mocks.heartbeat.mockResolvedValue(standbyHeartbeat('hareplica', 'replica', [
+    { hostname: 'hamaster', state: 'master' }, { hostname: 'hasl1', state: 'slave' }, { hostname: 'hareplica', state: 'replica' },
+  ]));
+  await render(one);
+  expect(container.querySelector('[data-testid="ha-backup-source"]').textContent)
+    .toBe('Backup source: this node (hareplica); the first log comes from the master (hamaster)');
+  expect(nextButton().disabled).toBe(false);
 });
 
-it('says a slave host is not supported yet, naming the master', async () => {
-  mocks.heartbeat.mockResolvedValue({
-    currentnode: 'hasl1',
-    currentnodestate: 'slave',
-    hanodelist: [{ node: [{ hostname: 'hamaster', state: 'master' }, { hostname: 'hasl1', state: 'slave' }, { hostname: 'hareplica', state: 'replica' }] }],
-  });
-  await render({ haDbNamesByHost: { h1: ['hadb'] }, databasesByHost: { h1: [{ dbname: 'hadb' }] }, activeDatabasesByHost: { h1: ['hadb'] } });
-  expect(text()).toContain('Running on a slave host is not supported yet (after testing). Open this on the master (hamaster).');
+it('goes on from a slave host, naming it the backup source', async () => {
+  mocks.heartbeat.mockResolvedValue(standbyHeartbeat('hasl1', 'slave', [
+    { hostname: 'hamaster', state: 'master' }, { hostname: 'hasl1', state: 'slave' }, { hostname: 'hareplica', state: 'replica' },
+  ]));
+  await render(one);
+  expect(container.querySelector('[data-testid="ha-backup-source"]').textContent)
+    .toBe('Backup source: this node (hasl1); the first log comes from the master (hamaster)');
   expect(container.querySelector('[data-testid="ha-target-node-hasl1"]').textContent).toBe('hasl1 (this host)Slave');
+  expect(nextButton().disabled).toBe(false);
+});
+
+it('keeps Next off on a slave host when no master is listed', async () => {
+  mocks.heartbeat.mockResolvedValue(standbyHeartbeat('hasl1', 'slave', [
+    { hostname: 'hamaster', state: 'unknown' }, { hostname: 'hasl1', state: 'slave' },
+  ]));
+  await render(one);
+  expect(text()).toContain('No master in the HA node list.');
+  expect(container.querySelector('[data-testid="ha-backup-source"]')).toBeNull();
   expect(nextButton().disabled).toBe(true);
 });
 
