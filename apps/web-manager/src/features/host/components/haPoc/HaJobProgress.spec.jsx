@@ -61,10 +61,10 @@ it('tags the promotion steps on a single server, and leaves them out on an HA ho
     log: '',
   };
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} promoting />));
-  expect(container.querySelector('[data-testid="ha-stage-group-promote"]').textContent).toBe('Promote to HA master1S4Stop the running databasesdone');
+  expect(container.querySelector('[data-testid="ha-stage-group-promote"]').textContent).toBe('Single DB → promote to HA master1S4Stop the running databasesdone');
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} />));
   expect(container.querySelector('[data-testid="ha-job-steps"]').textContent).not.toContain('Stop the running databases');
-  expect(container.textContent).not.toContain('Promote to HA master');
+  expect(container.textContent).not.toContain('Single DB → promote to HA master');
 });
 
 it('undoes an interrupted job with every node\'s login, then polls it again', async () => {
@@ -119,7 +119,7 @@ it('says where a failed run stopped, why, what to do, what may still run and wha
       + 'To do: Check haxs1Detail: restoreslave: timed out');
   expect(q('ha-failure-running').textContent).toContain('haxs1 · restoreslave hadb');
   expect([...container.querySelectorAll('[data-testid="ha-failure-changed-haxs1"]')].map((r) => r.textContent))
-    .toEqual(['haxs1S11file · new_config/c/cubrid_ha.conf', 'S12folder · keep_old_db/d/hadb -> /d/hadb.ha_add_nodes_u1 (may not have happened)']);
+    .toEqual(['haxs1S11file · new_config/c/cubrid_ha.conf', 'S12folder · keep_old_db/d/hadb-> /d/hadb.ha_add_nodes_u1 (may not have happened)']);
   expect([...container.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Cancel']);
 });
 

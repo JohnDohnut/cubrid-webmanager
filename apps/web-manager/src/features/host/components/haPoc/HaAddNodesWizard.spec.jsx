@@ -109,7 +109,7 @@ it('on a single server, shows what restarts for the pick and asks again when the
   expect(nextButton().disabled).toBe(true);
 
   await click(box('db1'));
-  expect(plan()).toContain('Promote to HA master');
+  expect(plan()).toContain('Single DB → promote to HA master');
   expect(plan()).toContain('Into HA: db1');
   expect(plan()).toContain('Restart (every running database): db1, db2');
   expect(plan()).toContain('Of those, back as single databases: db2');

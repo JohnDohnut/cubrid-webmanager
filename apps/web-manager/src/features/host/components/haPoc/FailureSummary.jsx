@@ -23,7 +23,8 @@ export default function FailureSummary({ job, L, causes = {}, sshLabels }) {
     : stepAt;
   const cancelled = job.job_status === 'cancelled';
   const known = causes[job.error];
-  const cause = f?.cause || known?.cause || job.error;
+  // failure.cause is a code like the top-level error: its words first.
+  const cause = causes[f?.cause]?.cause || known?.cause || f?.cause || job.error;
   const todo = job.error_action || f?.action || known?.todo;
   // The detail only when it says more than the message beside the cause.
   const rawDetail = f?.stderr || job.detail || stepAt?.detail || '';
@@ -81,7 +82,10 @@ export default function FailureSummary({ job, L, causes = {}, sshLabels }) {
                   <td className={`${cell} font-mono font-bold`}>{i === 0 ? b.node : ''}</td>
                   <td className={`${cell} text-slate-500`}>{c.stage || ''}</td>
                   <td className={cell}>{L.changeKind[c.kind] ?? c.kind ?? ''}{c.step ? ` · ${c.step}` : ''}</td>
-                  <td className={`${cell} font-mono break-all`}>{c.path || ''}{c.detail ? ` ${c.detail}` : ''}</td>
+                  <td className={`${cell} break-all`}>
+                    <span className="font-mono">{c.path || ''}</span>
+                    {c.detail && <span className="block text-slate-500">{c.detail}</span>}
+                  </td>
                 </tr>
               )))}
             </tbody>

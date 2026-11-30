@@ -67,11 +67,11 @@ it('shows what the plan will do, and asks only for the confirmations not given y
   expect(container.querySelector('[data-testid="ha-plan-pk-hadb3"]').textContent).toBe('hadb3not checked (not logged in)');
   expect(container.querySelector('[data-testid="ha-plan-changes"]').textContent).toContain('cubrid@nodeA:nodeX1');
   expect(container.querySelector('[data-testid="ha-stage-group-backup"]').textContent).toBe('Backup and transfer10S10Send the backupnodeX1hadb');
-  expect(container.querySelector('[data-testid="ha-stage-group-promote"]').textContent).toBe('Promote to HA master4S4Stop the running databases');
+  expect(container.querySelector('[data-testid="ha-stage-group-promote"]').textContent).toBe('Single DB → promote to HA master4S4Stop the running databases');
   expect(container.querySelector('[data-testid="ha-plan-new-node-dbs-nodeX1"]').textContent).toBe('nodeX1: Running (stops and starts again): db9 · Stay single: db9, db8');
   expect(container.querySelector('[data-testid="ha-plan-new-node-dbs-nodeX2"]')).toBeNull();
   expect(container.querySelector('[data-testid="ha-plan-paths"]').textContent).toContain('nodeX1hadb/data/x/hadb/data/x/hadb/log-/data/x/data/x/ha_add_nodes_backup');
-  expect(container.querySelector('[data-testid="ha-plan-convert"]').textContent).toContain('Promote to HA master');
+  expect(container.querySelector('[data-testid="ha-plan-convert"]').textContent).toContain('Single DB → promote to HA master');
   expect(text).not.toMatch(/switch/i);
 
   const boxes = [...container.querySelectorAll('[data-testid="ha-plan-confirm"] input[type=checkbox]')];
@@ -85,7 +85,7 @@ it('has no switch block and no confirmation on an HA host', async () => {
   await act(async () => root.render(<PlanView plan={{ ...plan, convert: null, confirm_required: [], new_node_databases: [] }} W={CM.haAddSlave} L={CM.haSlavePoc} agreed={[]} onAgree={() => {}} />));
   expect(container.querySelector('[data-testid="ha-plan-convert"]')).toBeNull();
   expect(container.querySelector('[data-testid="ha-plan-confirm"]')).toBeNull();
-  expect(container.textContent).not.toContain('Promote to HA master');
+  expect(container.textContent).not.toContain('Single DB → promote to HA master');
   expect(container.querySelector('[data-testid="ha-plan-steps"]').textContent).not.toContain('Stop the running databases');
   expect(container.querySelector('[data-testid="ha-stage-group-promote"]')).toBeNull();
   expect(container.textContent).toContain('Steps to run (2)');
