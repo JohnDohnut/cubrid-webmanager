@@ -10,7 +10,7 @@ import { Typography } from '../../../../components/ds/foundation/Typography';
 import { Steps } from '../../../../components/ds/layout/Steps';
 import { useCM } from '../../../../constants/useCM';
 import SshTargetCard from './SshTargetCard';
-import { STATE_STYLE, UNDO_ON_REQUEST, errorText, isJobLive, isSshConfirmed, newSshNode, pathProblems } from './haPocShared';
+import { POC_RECOVERY, STATE_STYLE, UNDO_ON_REQUEST, errorText, isJobLive, isSshConfirmed, newSshNode, pathProblems } from './haPocShared';
 import BulkSshTools from './BulkSshTools';
 import SshProblem, { NodeLoginFailure } from './SshProblem';
 import PlanView from './PlanView';
@@ -50,7 +50,7 @@ const roleOf = (node) => {
   return state === 'replica' || state === 'master' ? state : 'slave';
 };
 
-export default function HaAddNodesWizard({ hostUid }) {
+export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY }) {
   const CM = useCM();
   const L = CM.haSlavePoc;
   const W = CM.haAddSlave;
@@ -529,6 +529,7 @@ export default function HaAddNodesWizard({ hostUid }) {
             cleanupNodes={resumed ? [] : jobNodes.newNodes}
             rollbackNodes={resumed ? { newNodes: resumed.newNodes, existingNodes: resumed.existingNodes } : jobNodes}
             passwordsKnown={!resumed}
+            recovery={recovery}
           />
         </section>
       )}

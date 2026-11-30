@@ -17,11 +17,14 @@ import HaAddNodesWizard from './HaAddNodesWizard';
 
 let container;
 let root;
+// Undo and cleanup are off in the POC; the tests of them switch them on.
+let recovery = false;
 
 beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   vi.resetAllMocks();
   mocks.jobs.mockResolvedValue([]);
+  recovery = false;
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
@@ -40,7 +43,7 @@ const render = (database) => act(async () => {
     database,
   };
   const store = configureStore({ reducer: Object.fromEntries(Object.entries(fixed).map(([key, value]) => [key, () => value])) });
-  root.render(<Provider store={store}><HaAddNodesWizard hostUid="h1" /></Provider>);
+  root.render(<Provider store={store}><HaAddNodesWizard hostUid="h1" recovery={recovery} /></Provider>);
 });
 
 const text = () => container.textContent;
@@ -409,6 +412,7 @@ it('names the databases not logged in, whose tables without a primary key cannot
 
 it('finds a run left unfinished on this host and undoes it, asking the passwords of the nodes with undo left', async () => {
   mocks.heartbeat.mockResolvedValue(heartbeat('master'));
+  recovery = true;
   const record = {
     uuid: '6b07c56dd9e8893feb27ae8d', action: 'run', startedAt: '2026-11-26T05:00:00Z',
     newNodes: [{ role: 'slave', host: 'haxs1', sshPort: 22, osUser: 'cubrid', hostKeyFingerprint: 'SHA256:s' }, { role: 'replica', host: 'haxr1', sshPort: 22, osUser: 'cubrid', hostKeyFingerprint: 'SHA256:r' }],

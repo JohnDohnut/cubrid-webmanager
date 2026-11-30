@@ -2,7 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { hostApi } from '../../hostApi';
 import { Button } from '../../../../components/ds/foundation/Button';
 import { Typography } from '../../../../components/ds/foundation/Typography';
-import { STATE_STYLE, UNDO_ON_REQUEST, errorText, isJobLive, isPromoteStep } from './haPocShared';
+import { ENDED_UNWELL, POC_RECOVERY, STATE_STYLE, UNDO_ON_REQUEST, errorText, isJobLive, isPromoteStep } from './haPocShared';
+import FailureSummary from './FailureSummary';
 import { useHaJobPolling } from './useHaJobPolling';
 import StageSteps from './StageSteps';
 import SshProblem, { NodeLoginFailure } from './SshProblem';
@@ -13,9 +14,11 @@ import RelogModal from './RelogModal';
  * a finished run, the cleanup of the old database folders it moved aside on
  * the new nodes (`cleanupNodes`: their logins, which that request needs
  * again). `promoting`: a single server's promotion is part of the run.
+ * `recovery`: undo and cleanup shown (off in the POC, see POC_RECOVERY).
  */
 export default function HaJobProgress({
   hostUid, job, setJob, L, cleanupNodes = [], rollbackNodes = null, passwordsKnown = true, promoting = false, causes = {}, sshLabels,
+  recovery = POC_RECOVERY,
 }) {
   const [cleanup, setCleanup] = useState(null);
   const [relogOpen, setRelogOpen] = useState(false);
@@ -64,7 +67,7 @@ export default function HaJobProgress({
   ])];
   // An interrupted or blocked job is undone from its record on request, and one whose undo
   // left lines to do; then it is polled again.
-  const canUndo = Boolean(rollbackNodes)
+  const canUndo = recovery && Boolean(rollbackNodes)
     && (UNDO_ON_REQUEST.has(job?.job_status) || (job?.job_status === 'rollback_failed' && (unrestoredNodes.length > 0 || lostNodes.length > 0)));
   const rollback = async (nodes = rollbackNodes) => {
     try {
@@ -101,8 +104,8 @@ export default function HaJobProgress({
           <Button size="sm" variant="secondary" onClick={() => (askHosts.length > 0 ? setRelogOpen(true) : rollback())}>{L.rollback}</Button>
         )}
       </div>
-      {job.job_status === 'interrupted' && <span className="text-13 text-amber-700 dark:text-amber-300">{L.interruptedNote}</span>}
-      {job.job_status === 'rollback_blocked' && <span className="text-13 text-amber-700 dark:text-amber-300">{L.blockedNote}</span>}
+      {recovery && job.job_status === 'interrupted' && <span className="text-13 text-amber-700 dark:text-amber-300">{L.interruptedNote}</span>}
+      {recovery && job.job_status === 'rollback_blocked' && <span className="text-13 text-amber-700 dark:text-amber-300">{L.blockedNote}</span>}
       {job.step_no && job.step_count ? (
         <span className="text-13">
           {L.stepOf(job.step_no, job.step_count)}, {promoting && isPromoteStep(current) ? `${L.promoteGroup} · ` : ''}{currentTitle}{where ? ` (${where})` : ''}
@@ -113,7 +116,9 @@ export default function HaJobProgress({
       )}
       {/* A known cause (or CMS's own action line): the node, the cause and what to do; otherwise CMS's text. */}
       {/* (The top-level `action` is plan/run; what to do is `error_action`.) */}
-      {job.error && sshLabels && (causes[job.error] || job.error_action) ? (
+      {ENDED_UNWELL.has(job.job_status) && sshLabels ? (
+        <FailureSummary job={job} L={L} causes={causes} sshLabels={sshLabels} />
+      ) : job.error && sshLabels && (causes[job.error] || job.error_action) ? (
         <SshProblem node={job.step_node} code={job.error} message={job.message} hint={job.error_action} causes={causes} labels={sshLabels} testId="ha-job-problem" />
       ) : (job.error || job.message) && (
         <span className="text-13 text-rose-500">{[job.error, job.message].filter(Boolean).join(': ')}</span>
@@ -165,7 +170,7 @@ export default function HaJobProgress({
         <div className="flex flex-col gap-1 text-13">
           <Typography variant="label">{L.keptDbPaths}</Typography>
           {keptPaths.map((path) => <code key={path} className="font-mono">{path}</code>)}
-          {job.job_status === 'success' && (
+          {recovery && job.job_status === 'success' && (
             <div className="flex items-center gap-2">
               <Button size="sm" variant="secondary" onClick={cleanupOld} disabled={Boolean(cleanup?.done) || cleanupNodes.length === 0}>{L.cleanup}</Button>
               {cleanup?.done && <span className="text-emerald-600">{L.cleanedUp}</span>}

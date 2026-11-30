@@ -72,7 +72,7 @@ it('undoes an interrupted job with every node\'s login, then polls it again', as
   let job = { uuid: 'u1', job_status: 'interrupted', phase: 'done', steps: [], log: '' };
   const setJob = (fn) => { job = typeof fn === 'function' ? fn(job) : fn; };
   const nodes = { newNodes: [{ role: 'slave', host: 'nx1', osPassword: 'pw' }], existingNodes: [{ host: 'hasl1', osPassword: 'pw' }] };
-  await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={setJob} L={CM.haSlavePoc} rollbackNodes={nodes} />));
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={setJob} L={CM.haSlavePoc} rollbackNodes={nodes} recovery />));
   expect(container.textContent).toContain('The job stopped mid-way');
   await act(async () => [...container.querySelectorAll('button')].find((b) => b.textContent === 'Undo').click());
   expect(mocks.rollback).toHaveBeenCalledWith('h1', 'u1', nodes);
@@ -81,7 +81,7 @@ it('undoes an interrupted job with every node\'s login, then polls it again', as
 
 it('takes an undone job as ended, and offers Undo again after a blocked one', async () => {
   const nodes = { newNodes: [], existingNodes: [] };
-  const render = (job) => act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} rollbackNodes={nodes} />));
+  const render = (job) => act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} rollbackNodes={nodes} recovery />));
   const buttons = () => [...container.querySelectorAll('button')].map((b) => [b.textContent, b.disabled]);
   await render({ uuid: 'u1', job_status: 'rolled_back', phase: 'done', steps: [], log: '' });
   expect(buttons()).toEqual([['Cancel', true]]);
@@ -90,11 +90,52 @@ it('takes an undone job as ended, and offers Undo again after a blocked one', as
   expect(container.textContent).toContain('A command did not answer');
 });
 
-it('says the cause and what to do when the run fails on a node', async () => {
-  const job = { uuid: 'u1', job_status: 'fail', phase: 'done', error: 'no_answer', message: 'haxs1: no answer in 30 s', step_node: 'haxs1', action: 'run', error_action: 'Check haxs1', steps: [], log: '' };
-  await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} causes={CM.haAddSlave.sshCauses} sshLabels={CM.haAddSlave.sshLabels} />));
-  expect(container.querySelector('[data-testid="ha-job-problem"]').textContent)
-    .toBe('haxs1 · Cause: The node did not answer in timeTo do: Check haxs1Detail: haxs1: no answer in 30 s');
+it('says where a failed run stopped, why, what to do, what may still run and what it changed, with no undo in the POC', async () => {
+  const job = {
+    uuid: 'u1', action: 'run', job_status: 'fail', phase: 'done', step_no: 21, step_count: 40,
+    error: 'no_answer', message: 'haxs1: no answer in 30 s', error_action: 'Check haxs1', detail: 'restoreslave: timed out',
+    steps: [
+      { no: 20, stage: 'S12', id: 'keep_old_db', title: 'Keep the old database aside', node: 'haxr1', db: 'hadb2', state: 'done' },
+      { no: 21, stage: 'S13', id: 'restore', title: 'Restore', node: 'haxs1', db: 'hadb', state: 'failed', detail: 'x' },
+    ],
+    changed: [
+      { node: 'haxs1', stage: 'S11', kind: 'config', path: '/c/cubrid_ha.conf' },
+      { node: 'haxr1', stage: 'S11', kind: 'config', path: '/c/cubrid_ha.conf' },
+      { node: 'haxs1', stage: 'S12', kind: 'moved', path: '/d/hadb', detail: '-> /d/hadb.ha_add_nodes_u1' },
+    ],
+    remote_maybe_running: [{ node: 'haxs1', what: 'restoreslave hadb' }],
+    unrestored: [{ node: 'haxs1', kind: 'config', path: '/c' }],
+    log: '',
+  };
+  const W = CM.haAddSlave;
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} causes={W.sshCauses} sshLabels={W.sshLabels} rollbackNodes={{ newNodes: [], existingNodes: [] }} />));
+  const q = (id) => container.querySelector(`[data-testid="${id}"]`);
+  expect(q('ha-failure').textContent).toContain('Failed: stopped here');
+  expect(q('ha-failure-step').textContent).toBe('Stopped at: Step 21 / 40 (S13) Restore · haxs1 · hadb');
+  expect(q('ha-failure-cause').textContent)
+    .toBe('Cause: The node did not answer in time — haxs1: no answer in 30 sTo do: Check haxs1Detail: restoreslave: timed out');
+  expect(q('ha-failure-running').textContent).toContain('haxs1 · restoreslave hadb');
+  expect([...container.querySelectorAll('[data-testid="ha-failure-changed-haxs1"]')].map((r) => r.textContent))
+    .toEqual(['haxs1S11config/c/cubrid_ha.conf', 'S12moved/d/hadb -> /d/hadb.ha_add_nodes_u1']);
+  expect([...container.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Cancel']);
+});
+
+it('says where a cancelled run stopped, and that nothing changed', async () => {
+  const job = { uuid: 'u1', job_status: 'cancelled', phase: 'done', step_no: 3, step_count: 9, error: 'cancelled', message: 'cancelled before backup',
+    steps: [{ no: 3, stage: 'S9', id: 'backup', title: 'Back up', node: 'hamaster', db: 'hadb', state: 'pending' }], changed: [], log: '' };
+  const W = CM.haAddSlave;
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} causes={W.sshCauses} sshLabels={W.sshLabels} />));
+  expect(container.querySelector('[data-testid="ha-failure"]').textContent).toContain('Cancelled: stopped here');
+  expect(container.querySelector('[data-testid="ha-failure-step"]').textContent).toBe('Stopped at: Step 3 / 9 (S9) Back up · hamaster · hadb');
+  expect(container.querySelector('[data-testid="ha-failure-changed"]').textContent).toContain('Nothing changed');
+  expect(container.querySelector('[data-testid="ha-failure-running"]')).toBeNull();
+});
+
+it('shows no undo for an interrupted run in the POC', async () => {
+  const job = { uuid: 'u1', job_status: 'interrupted', phase: 'done', steps: [], log: '' };
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} rollbackNodes={{ newNodes: [], existingNodes: [] }} />));
+  expect([...container.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Cancel']);
+  expect(container.textContent).not.toContain('The job stopped mid-way');
 });
 
 it('asks again only for the passwords of the nodes it lost before undoing, and keeps none', async () => {
@@ -109,7 +150,7 @@ it('asks again only for the passwords of the nodes it lost before undoing, and k
   const { Provider } = await import('react-redux');
   const { configureStore } = await import('@reduxjs/toolkit');
   const store = configureStore({ reducer: { user: () => ({ preferences: { uiLocale: 'en' } }) } });
-  await act(async () => root.render(<Provider store={store}><HaJobProgress hostUid="h1" job={job} setJob={setJob} L={CM.haSlavePoc} rollbackNodes={nodes} /></Provider>));
+  await act(async () => root.render(<Provider store={store}><HaJobProgress hostUid="h1" job={job} setJob={setJob} L={CM.haSlavePoc} rollbackNodes={nodes} recovery /></Provider>));
   await act(async () => [...container.querySelectorAll('button')].find((b) => b.textContent === 'Undo').click());
   const dialog = document.querySelector('[data-testid="ha-relog-modal"]');
   expect(dialog.textContent).toContain('haxs1 OS password');
@@ -143,7 +184,7 @@ it('shows a failed node login on undo per node and asks those passwords again', 
   const { configureStore } = await import('@reduxjs/toolkit');
   const store = configureStore({ reducer: { user: () => ({ preferences: { uiLocale: 'en' } }) } });
   const W = CM.haAddSlave;
-  await act(async () => root.render(<Provider store={store}><HaJobProgress hostUid="h1" job={job} setJob={setJob} L={CM.haSlavePoc} rollbackNodes={nodes} causes={W.sshCauses} sshLabels={W.sshLabels} /></Provider>));
+  await act(async () => root.render(<Provider store={store}><HaJobProgress hostUid="h1" job={job} setJob={setJob} L={CM.haSlavePoc} rollbackNodes={nodes} causes={W.sshCauses} sshLabels={W.sshLabels} recovery /></Provider>));
   await act(async () => [...container.querySelectorAll('button')].find((b) => b.textContent === 'Undo').click());
   expect(container.querySelector('[data-testid="ha-undo-login-failed-hasl1"]').textContent)
     .toBe('hasl1 · Cause: Wrong user or passwordTo do: Check the passwordDetail: hasl1: Permission denied');

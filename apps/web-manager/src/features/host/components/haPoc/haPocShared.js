@@ -35,6 +35,16 @@ export function pathProblems(detail) {
   return found.length > 0 ? found : null;
 }
 
+/**
+ * Undoing (undo, the passwords asked again for it, removing the old databases
+ * kept aside) is out of the POC: the screens show where a run stopped and what
+ * it changed instead. Off here; the code stays.
+ */
+export const POC_RECOVERY = false;
+
+/** A run that ended without success: failed, cancelled, stopped, or after an undo. */
+export const ENDED_UNWELL = new Set(['fail', 'cancelled', 'interrupted', 'rolled_back', 'rollback_failed', 'rollback_blocked']);
+
 /** The steps that promote a single server to an HA master (the convert_* ids). */
 export const isPromoteStep = (step) => String(step?.id ?? '').startsWith('convert_');
 
