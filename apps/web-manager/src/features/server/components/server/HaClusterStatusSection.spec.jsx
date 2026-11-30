@@ -2,7 +2,12 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Provider } from 'react-redux';
 import { configureStore } from '@reduxjs/toolkit';
-import { beforeEach, afterEach, expect, it } from 'vitest';
+import { beforeEach, afterEach, expect, it, vi } from 'vitest';
+
+// layoutSlice (the applyinfo button opens a tab) reads the OS theme at import time; jsdom has no matchMedia.
+vi.hoisted(() => {
+  window.matchMedia ??= () => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined });
+});
 import HaClusterStatusSection from './HaClusterStatusSection';
 
 let container;

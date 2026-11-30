@@ -16,6 +16,7 @@ import DefaultCmsPasswordModal from '../features/host/components/DefaultCmsPassw
 import DeleteHostGroupModal from '../features/host/components/DeleteHostGroupModal';
 import ManageGroupMembersModal from '../features/host/components/ManageGroupMembersModal';
 import ServerContent from '../features/server/components/ServerContent';
+import HaApplyInfoView from '../features/server/components/haApplyInfo/HaApplyInfoView';
 import DatabaseDashboard from '../features/database/components/DatabaseDashboard';
 import DatabaseSpaceMonitor from '../features/database/components/DatabaseSpaceMonitor';
 import VolumeInfoMonitor from '../features/database/components/VolumeInfoMonitor';
@@ -152,6 +153,9 @@ function DashboardLayout() {
       acc[tabId] = CM.statusTab(tabId.split(':')[2]);
     } else if (tabId.startsWith('brokers_status:')) {
       acc[tabId] = CM.brokerStatus;
+    } else if (tabId.startsWith('ha_applyinfo:')) {
+      const applyHost = hosts.find((h) => h.uid === tabId.split(':')[1]);
+      acc[tabId] = CM.haApplyInfo.tab(applyHost?.alias || applyHost?.address || tabId.split(':')[1]);
     } else if (tabId.startsWith('db_space:')) {
       acc[tabId] = CM.spaceTab(tabId.split(':')[2]);
     } else if (tabId.startsWith('vol_info:')) {
@@ -374,6 +378,7 @@ function DashboardLayout() {
               return (
                 <div key={tabId} className={`flex-1 flex flex-col overflow-hidden ${isActive ? '' : 'hidden'}`}>
                   {isHost && <ServerContent hostUid={resourceId} />}
+                  {tabId.startsWith('ha_applyinfo:') && <HaApplyInfoView hostUid={resourceId} />}
                   {isDb && (
                     <DatabaseDashboard 
                       hostUid={tabId.split(':').length > 2 ? tabId.split(':')[1] : undefined}

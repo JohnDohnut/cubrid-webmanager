@@ -36,6 +36,9 @@ export const monitoringApi = {
   getHaHeartbeatList: (hostUid, { nodesOnly = false } = {}) =>
     // 'n' skips CMS's `cubrid changemode` run per database: nodes only, no hadbinfolist.
     apiClient.post(`/${hostUid}/ha/heartbeat-list`, { dbmodeall: nodesOnly ? 'n' : 'y' }),
+  // POC (HA applyinfo): copy and apply state of the HA databases logged in to, against every peer.
+  haApplyInfoAll: (hostUid, { dbNames, includeReplicaPeers = false }) =>
+    apiClient.post(`/${hostUid}/ha/applyinfo/all`, { dbNames, includeReplicaPeers }),
 };
 
 export default monitoringApi;

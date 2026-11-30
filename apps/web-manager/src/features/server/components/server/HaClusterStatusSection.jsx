@@ -1,5 +1,7 @@
 import React from 'react';
-import { useSelector, shallowEqual } from 'react-redux';
+import { useDispatch, useSelector, shallowEqual } from 'react-redux';
+import { openTab } from '../../../layout/layoutSlice';
+import { Button } from '../../../../components/ds/foundation/Button';
 import { Icon } from '../../../../components/ds/foundation/Icon';
 import { extractHaHeartbeatNodes } from '../../../host/haPeerUtils';
 import { useCM } from '../../../../constants/useCM';
@@ -24,6 +26,7 @@ const getNodeStateColor = (state) => {
 
 export default function HaClusterStatusSection({ hostUid }) {
   const CM = useCM();
+  const dispatch = useDispatch();
   const hostData = useSelector((state) => state.monitoring.hostsData[hostUid] || {});
   const { haInfo } = useSelector((state) => state.host, shallowEqual);
   const hostHaInfo = haInfo[hostUid] || {};
@@ -57,6 +60,10 @@ export default function HaClusterStatusSection({ hostUid }) {
           </p>
         </div>
       </div>
+      {/* POC (HA applyinfo): each HA database's copy and apply state against its peers, in a tab. */}
+      <Button size="sm" variant="secondary" data-testid="ha-applyinfo-open" onClick={() => dispatch(openTab(`ha_applyinfo:${hostUid}`))}>
+        {CM.haApplyInfo.open}
+      </Button>
       <div data-testid="ha-cluster-node-list" className="flex items-center gap-2 ml-auto shrink-0">
         {nodes.map((node, i) => {
           const nodeState = node.status || node.state || CM.unknownFallback;
