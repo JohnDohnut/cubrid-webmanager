@@ -10,7 +10,7 @@ vi.hoisted(() => {
 const mocks = vi.hoisted(() => ({ all: vi.fn() }));
 vi.mock('../../../../api/apiClient', () => ({ default: { defaults: { headers: { common: {} } } } }));
 vi.mock('../../monitoringApi', () => ({ monitoringApi: { haApplyInfoAll: mocks.all } }));
-import HaApplyInfoView from './HaApplyInfoView';
+import HaReplicationSection from './HaReplicationSection';
 
 let container;
 let root;
@@ -31,18 +31,16 @@ afterEach(async () => {
   delete globalThis.IS_REACT_ACT_ENVIRONMENT;
 });
 
-const render = (activeMainTab = 'ha_applyinfo:h1', loggedIn = ['h1:hadb']) => act(async () => {
+const render = ({ isTabActive = true, loggedIn = ['h1:hadb'], haDbs = ['hadb', 'hadb2'], intervalSec = 10 } = {}) => act(async () => {
   const fixed = {
     user: { preferences: { uiLocale: 'en' } },
-    host: { hosts: [{ uid: 'h1', alias: 'haslave', address: '127.0.0.1', port: 8001 }] },
-    database: { haDbNamesByHost: { h1: ['hadb', 'hadb2'] }, loggedInDatabases: loggedIn },
-    layout: { activeMainTab },
+    database: { haDbNamesByHost: { h1: haDbs }, loggedInDatabases: loggedIn },
   };
   const store = configureStore({ reducer: Object.fromEntries(Object.entries(fixed).map(([k, v]) => [k, () => v])) });
-  root.render(<Provider store={store}><HaApplyInfoView hostUid="h1" /></Provider>);
+  root.render(<Provider store={store}><HaReplicationSection hostUid="h1" isTabActive={isTabActive} intervalSec={intervalSec} /></Provider>);
 });
 const q = (id) => container.querySelector(`[data-testid="${id}"]`);
-const answer = (t, copied, committed, behind) => ({
+const answer = (t, copied, behind) => ({
   collected_at: String(t), elapsed_ms: 900,
   host: { current_node: 'haslave', current_node_state: 'slave', heartbeat: 'running' },
   databases: [{
@@ -50,8 +48,8 @@ const answer = (t, copied, committed, behind) => ({
     peers: [{
       node: 'hamaster', node_state: 'master', kind: 'node', applies: true, result: 'ok', errors: [],
       copy_log_path: '/d/hadb_hamaster',
-      copylogdb: { state: 'registered' }, applylogdb: { state: 'registered' },
-      applied: { insert_count: '10', update_count: '2', delete_count: '0', commit_count: '12', fail_count: '0', last_committed_lsa: `${committed}|0` },
+      copylogdb: { state: 'registered', mode: 'sync' }, applylogdb: { state: 'registered' },
+      applied: { insert_count: '10', update_count: '2', delete_count: '0', commit_count: '12', fail_count: '0', last_committed_lsa: '95|0' },
       copied_active: { eof_lsa: `${copied}|0`, ha_file_status: 'SYNCHRONIZED' },
       active: { append_lsa: `${copied + 5}|0`, ha_server_state: 'active' },
       copy_delay: { delayed_log_page_count: String(behind), estimated_delay_sec: null },
@@ -62,38 +60,39 @@ const answer = (t, copied, committed, behind) => ({
   not_logged_in: ['hadb2'],
 });
 
-it('reads only the databases logged in to, shows the pairs, and works out the delay on the second read', async () => {
-  mocks.all.mockResolvedValueOnce(answer(100, 100, 90, 20)).mockResolvedValueOnce(answer(110, 120, 95, 20));
+it('shows an apply table and a copy table for the databases logged in to, and works out the delay on the next read', async () => {
+  mocks.all.mockResolvedValueOnce(answer(100, 100, 20)).mockResolvedValueOnce(answer(110, 120, 20));
   await render();
   expect(mocks.all).toHaveBeenCalledWith('h1', { dbNames: ['hadb'], includeReplicaPeers: false });
-  expect(q('ha-applyinfo-db-hadb2').textContent).toContain('Log in first');
-  const pair = q('ha-applyinfo-pair-hadb|hamaster');
-  expect(pair.textContent).toContain('hamaster master');
-  expect(pair.textContent).toContain('applying');
-  expect(pair.textContent).toContain('10/2/0/12/0');
-  expect(q('ha-applyinfo-copy-hadb|hamaster').textContent).toBe('20 pages · after the next read');
-  // the next read 10 s later: 20 copied pages in 10 s = 2 pages/s, 20 behind = 10 s
+  expect(q('ha-repl-apply-db-hadb2').textContent).toContain('Log in first');
+  expect(q('ha-repl-copy-db-hadb2').textContent).toContain('Log in first');
+  expect(q('ha-repl-apply-hadb|hamaster').textContent).toContain('10/2/0/12/0');
+  expect(q('ha-repl-apply-hadb|hamaster').textContent).toContain('95|0');
+  expect(q('ha-repl-copy-hadb|hamaster').textContent).toContain('registered · sync');
+  expect(q('ha-repl-copy-hadb|hamaster').textContent).toContain('active · SYNCHRONIZED');
+  expect(q('ha-repl-copy-delay-hadb|hamaster').textContent).toBe('20 pages · after the next read');
   await act(async () => { await vi.advanceTimersByTimeAsync(10_100); });
   expect(mocks.all).toHaveBeenCalledTimes(2);
-  expect(q('ha-applyinfo-copy-hadb|hamaster').textContent).toBe('20 pages · 10 s');
-  expect(q('ha-applyinfo-copy-hadb|hamaster').className).toContain('text-amber-600');
+  expect(q('ha-repl-copy-delay-hadb|hamaster').textContent).toBe('20 pages · 10 s');
 });
 
-it('shows the -v values and the raw output on request', async () => {
-  mocks.all.mockResolvedValue(answer(100, 100, 90, 0));
+it('opens a pair for its -v values and raw output', async () => {
+  mocks.all.mockResolvedValue(answer(100, 100, 0));
   await render();
-  await act(async () => [...q('ha-applyinfo-pair-hadb|hamaster').querySelectorAll('button')].find((b) => b.textContent === 'Details').click());
-  const detail = q('ha-applyinfo-detail-hadb|hamaster');
+  await act(async () => [...q('ha-repl-copy-hadb|hamaster').querySelectorAll('button')].find((b) => b.textContent === 'Details').click());
+  const detail = q('ha-repl-copy-detail-hadb|hamaster');
   expect(detail.textContent).toContain('Copied Active Info');
-  expect(detail.textContent).toContain('SYNCHRONIZED');
+  expect(detail.textContent).not.toContain('Applied Info');
   await act(async () => [...detail.querySelectorAll('button')].find((b) => b.textContent === 'Raw output').click());
-  expect(q('ha-applyinfo-raw').textContent).toContain('Applied Info. ...');
+  expect(q('ha-repl-raw').textContent).toContain('Applied Info. ...');
 });
 
-it('reads nothing while another tab is in view, or with no database logged in to', async () => {
-  await render('host:h1');
+it('reads nothing while the dashboard is not in view or no database is logged in to, and hides on a host with no HA database', async () => {
+  await render({ isTabActive: false });
   expect(mocks.all).not.toHaveBeenCalled();
-  await render('ha_applyinfo:h1', []);
+  await render({ loggedIn: [] });
   expect(mocks.all).not.toHaveBeenCalled();
-  expect(q('ha-applyinfo-db-hadb').textContent).toContain('Log in first');
+  expect(q('ha-repl-apply-db-hadb').textContent).toContain('Log in first');
+  await render({ haDbs: [] });
+  expect(q('ha-replication')).toBeNull();
 });
