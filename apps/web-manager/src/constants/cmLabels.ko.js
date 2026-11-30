@@ -1314,6 +1314,7 @@ export const CM_KO = {
     secReplica: 'Replica 정보',
     secCopied: '복사한 로그 헤더(Copied Active Info)',
     secActive: '상대 로그 헤더(Active Info)',
+    secArchive: '복사한 보관 로그 헤더(Copied Archive Info)',
     unparsed: '읽지 못한 줄',
     rawShow: '원문 보기',
     rawHide: '원문 접기',

@@ -224,6 +224,7 @@ function PairDetail({ peer, W, rawShown, onRaw }) {
     ['applied', W.secApplied, peer.applied],
     ['replica', W.secReplica, peer.replica],
     ['copied_active', W.secCopied, peer.copied_active],
+    ['copied_archive', W.secArchive, peer.copied_archive],
     ['active', W.secActive, peer.active],
     ['copy_delay', W.colCopyDelay, peer.copy_delay],
     ['apply_delay', W.colApplyDelay, peer.apply_delay],

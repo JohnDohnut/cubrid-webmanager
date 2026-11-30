@@ -1243,6 +1243,7 @@ export const CM = {
     secReplica: 'Replica info',
     secCopied: 'Copied Active Info',
     secActive: 'Active Info',
+    secArchive: 'Copied Archive Info',
     unparsed: 'Lines not read',
     rawShow: 'Raw output',
     rawHide: 'Hide raw output',
