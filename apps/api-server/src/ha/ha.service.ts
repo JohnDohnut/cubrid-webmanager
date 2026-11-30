@@ -1,7 +1,11 @@
 import { CmsHttpsClientService } from '@cms-https-client/cms-https-client.service';
 import { BaseService, HandleCmsErrors } from '@common';
 import { HostService } from '@host';
+import { DatabaseUserService } from '@database/user/database-user.service';
+import { CmsError } from '@error/cms/cms-error';
+import { HaJobNode, HaJobRegistry } from './ha-job-registry';
 import { Injectable } from '@nestjs/common';
+import { HaAddNodesCleanupDto, HaAddNodesDto, HaAddNodesJobDto, HaAddNodesRollbackDto, HaNewNodeDto, HaSshCheckDto, HaSshNodeDto } from '@type/index';
 import {
   HaReloadCmsRequest,
   HaStartDatabaseCmsRequest,
@@ -18,11 +22,31 @@ import {
 } from '@type/cms-response';
 import { HeartbeatListClientRequest, HeartbeatListClientResponse } from '@api-interfaces';
 
+/**
+ * POC (HA node add): CMS tasks on the host the job runs from (the master, or
+ * a single server it first promotes to one). Its CMS checks ssh to each node
+ * and runs the add-nodes script, which adds new slaves and replicas over ssh.
+ * Linux CMS builds only.
+ */
+const HA_NODES_TASKS = {
+  sshCheck: 'ha_check_ssh',
+  addNodes: 'ha_add_nodes',
+  status: 'ha_add_nodes_status',
+  cancel: 'ha_add_nodes_cancel',
+} as const;
+// ha_check_ssh: a key scan, the login methods and the login, about 50 s at most (v5); under the
+// browser's 60 s.
+const SSH_CHECK_TIMEOUT_MS = 55_000;
+
+type CmsPocRequest = { task: string } & Record<string, unknown>;
+
 @Injectable()
 export class HaService extends BaseService {
   constructor(
     protected readonly hostService: HostService,
-    protected readonly cmsClient: CmsHttpsClientService
+    protected readonly cmsClient: CmsHttpsClientService,
+    private readonly databaseUserService: DatabaseUserService,
+    private readonly jobRegistry: HaJobRegistry
   ) {
     super(hostService, cmsClient);
   }
@@ -157,5 +181,174 @@ export class HaService extends BaseService {
       hostUid,
       cmsRequest
     );
+  }
+
+  /** CMS fields of a POC call, without empty optional values. */
+  private pocRequest(task: string, fields: Record<string, unknown>): CmsPocRequest {
+    const request: CmsPocRequest = { task };
+    for (const [key, value] of Object.entries(fields)) {
+      if (value !== undefined && value !== null && value !== '') request[key] = value;
+    }
+    return request;
+  }
+
+  private async pocCall(userId: string, hostUid: string, request: CmsPocRequest, timeoutMs?: number) {
+    const response = await this.executeCmsRequest<CmsPocRequest, Record<string, unknown>>(
+      userId,
+      hostUid,
+      request,
+      timeoutMs ? { timeoutMs } : undefined
+    );
+    return this.extractDomainData(response as { __EXEC_TIME?: unknown; note?: unknown; status?: unknown; task?: unknown });
+  }
+
+  /**
+   * POC: ssh from this host (the master) to the new slave or a replica (CMS
+   * ha_check_ssh). Without a fingerprint CMS stops before the password and
+   * returns hostkey_unknown with the node's key; with the one the user
+   * confirmed and the password it logs in and compares versions.
+   */
+  @HandleCmsErrors()
+  async checkSshConnection(userId: string, hostUid: string, request: HaSshCheckDto) {
+    return this.pocCall(userId, hostUid, this.pocRequest(HA_NODES_TASKS.sshCheck, {
+      host: request.host,
+      ssh_port: String(request.sshPort),
+      os_user: request.osUser,
+      os_password: request.hostKeyFingerprint ? request.osPassword : undefined,
+      hostkey_sha256: request.hostKeyFingerprint,
+    }), SSH_CHECK_TIMEOUT_MS);
+  }
+
+  /**
+   * ha_add_nodes answers failure itself, with no job, when CMS could not log
+   * in to every node (C3): that answer (error, message, error_action and each
+   * node's result) goes to the screen as data with `login_failed`, for it to
+   * show per node. Any other failure stays an error.
+   */
+  private async withLoginFailure(call: () => Promise<unknown>) {
+    try {
+      return await call();
+    } catch (err) {
+      const response = err instanceof CmsError ? err.additionalData?.response : undefined;
+      if (!response || !Array.isArray(response.node_checks)) throw err;
+      return {
+        login_failed: true,
+        error: response.error ?? response.note,
+        message: response.message,
+        error_action: response.error_action,
+        node_checks: response.node_checks,
+      };
+    }
+  }
+
+  /** A node as ha_check_ssh and ha_add_nodes take it; the log hides os_password at any depth. */
+  private nodeFields(n: HaSshNodeDto) {
+    return {
+      host: n.host,
+      ssh_port: String(n.sshPort),
+      os_user: n.osUser,
+      os_password: n.osPassword,
+      hostkey_sha256: n.hostKeyFingerprint,
+    };
+  }
+
+  private newNodeFields(n: HaNewNodeDto) {
+    return { role: n.role, ...this.nodeFields(n) };
+  }
+
+  /**
+   * The logins of the databases the user is logged in to now, for CMS to look
+   * for tables without a primary key. A database with only a saved login (not
+   * logged in, or logged out) is left out: nothing is read from it.
+   */
+  private async liveDbAccounts(userId: string, hostUid: string, dbNames: string[] = []) {
+    if (dbNames.length === 0) return undefined;
+    const host = await this.hostService.findHostInternal(userId, hostUid);
+    const accounts = dbNames
+      .filter((db) => this.databaseUserService.isDbLoginActive(userId, hostUid, db, host.token))
+      .map((db) => ({ db, profile: host.dbProfiles?.[db] }))
+      .filter(({ profile }) => profile && !profile.loggedOut && profile.id)
+      .map(({ db, profile }) => ({ db, user: profile.id, password: profile.password ?? '' }));
+    return accounts.length > 0 ? accounts : undefined;
+  }
+
+  /**
+   * POC: starts a job (CMS ha_add_nodes): `plan` checks every node and writes
+   * what run would do, changing nothing; `run` adds the new nodes. Returns its
+   * uuid; the result comes through status. The restart confirmations go only
+   * with run.
+   */
+  @HandleCmsErrors()
+  async addNodes(userId: string, hostUid: string, request: HaAddNodesDto) {
+    const run = request.action === 'run';
+    const yes = (on?: boolean) => (run && on ? 'yes' : undefined);
+    const promoting = (request.dbNames?.length ?? 0) > 0;
+    const accounts = run ? undefined : await this.liveDbAccounts(userId, hostUid, request.checkDbNames);
+    const res = await this.withLoginFailure(() => this.pocCall(userId, hostUid, this.pocRequest(HA_NODES_TASKS.addNodes, {
+      action: request.action,
+      new_nodes: request.newNodes.map((n) => this.newNodeFields(n)),
+      existing_nodes: request.existingNodes.map((n) => this.nodeFields(n)),
+      db_names: promoting ? request.dbNames.join(',') : undefined,
+      confirm_master_restart: yes(request.confirmMasterRestart),
+      confirm_other_db_restart: yes(request.confirmOtherDbRestart),
+      confirm_new_node_db_restart: yes(request.confirmNewNodeDbRestart),
+      rollback_convert: promoting ? (request.rollbackConvert ? 'yes' : 'no') : undefined,
+      start_ha: request.startHa === false ? 'no' : 'yes',
+      db_accounts: accounts,
+    })));
+    // A run is kept (without passwords) so it can be found again after the browser closed.
+    const uuid = (res as { uuid?: unknown })?.uuid;
+    if (run && typeof uuid === 'string' && uuid) {
+      const reach = (n: HaSshNodeDto): HaJobNode => ({ host: n.host, sshPort: n.sshPort, osUser: n.osUser, hostKeyFingerprint: n.hostKeyFingerprint });
+      await this.jobRegistry.add(userId, hostUid, {
+        uuid,
+        action: 'run',
+        startedAt: new Date().toISOString(),
+        newNodes: request.newNodes.map((n) => ({ role: n.role, ...reach(n) })),
+        existingNodes: request.existingNodes.map(reach),
+      });
+    }
+    return res;
+  }
+
+  /** POC: the runs started on this host (newest first), each with its nodes' logins but no password. */
+  async addNodesJobs(userId: string, hostUid: string) {
+    return this.jobRegistry.list(userId, hostUid);
+  }
+
+  /** POC: a job's state, its steps, the plan and the log after `offset` (CMS ha_add_nodes_status). */
+  @HandleCmsErrors()
+  async addNodesStatus(userId: string, hostUid: string, request: HaAddNodesJobDto) {
+    return this.pocCall(userId, hostUid, this.pocRequest(HA_NODES_TASKS.status, {
+      uuid: request.uuid,
+      offset: String(request.offset ?? 0),
+    }));
+  }
+
+  /** POC: cancels the running job; the script then undoes what it changed (CMS ha_add_nodes_cancel). */
+  @HandleCmsErrors()
+  async cancelAddNodes(userId: string, hostUid: string, request: HaAddNodesJobDto) {
+    return this.pocCall(userId, hostUid, this.pocRequest(HA_NODES_TASKS.cancel, { uuid: request.uuid }));
+  }
+
+  /** POC: undoes what an interrupted job changed, from its undo record (CMS ha_add_nodes, action rollback, same uuid). */
+  @HandleCmsErrors()
+  async rollbackAddNodes(userId: string, hostUid: string, request: HaAddNodesRollbackDto) {
+    return this.withLoginFailure(() => this.pocCall(userId, hostUid, this.pocRequest(HA_NODES_TASKS.addNodes, {
+      action: 'rollback',
+      uuid: request.uuid,
+      new_nodes: request.newNodes.map((n) => this.newNodeFields(n)),
+      existing_nodes: request.existingNodes.map((n) => this.nodeFields(n)),
+    })));
+  }
+
+  /** POC: deletes the old database folders a successful job moved aside on the new nodes (CMS ha_add_nodes, action cleanup). */
+  @HandleCmsErrors()
+  async cleanupAddNodes(userId: string, hostUid: string, request: HaAddNodesCleanupDto) {
+    return this.withLoginFailure(() => this.pocCall(userId, hostUid, this.pocRequest(HA_NODES_TASKS.addNodes, {
+      action: 'cleanup',
+      uuid: request.uuid,
+      new_nodes: request.newNodes.map((n) => this.newNodeFields(n)),
+    })));
   }
 }
