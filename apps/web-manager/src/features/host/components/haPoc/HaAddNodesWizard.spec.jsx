@@ -1,0 +1,487 @@
+import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { Provider } from 'react-redux';
+import { configureStore } from '@reduxjs/toolkit';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+vi.hoisted(() => {
+  window.matchMedia ??= () => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined });
+});
+const mocks = vi.hoisted(() => ({ heartbeat: vi.fn(), check: vi.fn(), start: vi.fn(), status: vi.fn(), jobs: vi.fn(), rollback: vi.fn() }));
+vi.mock('../../../../api/apiClient', () => ({ default: { defaults: { headers: { common: {} } } } }));
+vi.mock('../../../server/monitoringApi', () => ({ monitoringApi: { getHaHeartbeatList: mocks.heartbeat } }));
+vi.mock('../../hostApi', () => ({
+  hostApi: { haAddNodesCheck: mocks.check, haAddNodesStart: mocks.start, haAddNodesStatus: mocks.status, haAddNodesJobs: mocks.jobs, haAddNodesRollback: mocks.rollback },
+}));
+import HaAddNodesWizard from './HaAddNodesWizard';
+
+let container;
+let root;
+// Undo and cleanup are off in the POC; the tests of them switch them on.
+let recovery = false;
+
+beforeEach(() => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  vi.resetAllMocks();
+  mocks.jobs.mockResolvedValue([]);
+  recovery = false;
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+});
+
+afterEach(async () => {
+  await act(async () => root.unmount());
+  container.remove();
+  delete globalThis.IS_REACT_ACT_ENVIRONMENT;
+});
+
+const render = (database) => act(async () => {
+  const fixed = {
+    user: { preferences: { uiLocale: 'en' } },
+    host: { hosts: [{ uid: 'h1', alias: 'hamaster', address: '127.0.0.1', port: 8001 }] },
+    database,
+  };
+  const store = configureStore({ reducer: Object.fromEntries(Object.entries(fixed).map(([key, value]) => [key, () => value])) });
+  root.render(<Provider store={store}><HaAddNodesWizard hostUid="h1" recovery={recovery} /></Provider>);
+});
+
+const text = () => container.textContent;
+const nextButton = () => [...container.querySelectorAll('button')].find((b) => b.textContent === 'Next');
+const row = (name) => container.querySelector(`[data-testid="ha-target-db-${name}"]`);
+const click = (el) => act(async () => el.click());
+const heartbeat = (role) => ({
+  currentnode: 'hamaster',
+  currentnodestate: role,
+  hanodelist: [{ node: [{ hostname: 'hamaster', state: role }, { hostname: 'hasl1', state: 'slave' }, { hostname: 'hareplica', state: 'replica' }] }],
+  hadbinfolist: [{ server: [{ dbmode: [{ dbname: 'hadb', server_mode: 'active' }] }] }],
+});
+
+it('lists every database of ha_db_list on an HA master, with its running and HA state', async () => {
+  mocks.heartbeat.mockResolvedValue(heartbeat('master'));
+  await render({
+    haDbNamesByHost: { h1: ['hadb', 'hadb2'] },
+    databasesByHost: { h1: [{ dbname: 'hadb' }, { dbname: 'hadb2' }, { dbname: 'other' }] },
+    activeDatabasesByHost: { h1: ['hadb'] },
+  });
+  expect(mocks.heartbeat).toHaveBeenCalledWith('h1');
+  expect(text()).toContain('Mode: HA');
+  expect(container.querySelector('[data-testid="ha-target-node-hamaster"]').textContent).toBe('hamaster (this host)Master');
+  expect(container.querySelector('[data-testid="ha-target-node-hasl1"]').textContent).toBe('hasl1Slave');
+  expect(container.querySelector('[data-testid="ha-target-node-hareplica"]').textContent).toBe('hareplicaReplica');
+  expect(row('hadb').textContent).toBe('hadbrunningactive');
+  expect(row('hadb2').textContent).toBe('hadb2stopped-');
+  expect(row('other')).toBeNull();
+  expect(nextButton().disabled).toBe(false);
+});
+
+const standbyHeartbeat = (self, role, nodes) => ({
+  currentnode: self,
+  currentnodestate: role,
+  hanodelist: [{ node: nodes }],
+});
+const one = { haDbNamesByHost: { h1: ['hadb'] }, databasesByHost: { h1: [{ dbname: 'hadb' }] }, activeDatabasesByHost: { h1: ['hadb'] } };
+
+it('goes on from a replica host, naming it the backup source and the master the first log source', async () => {
+  mocks.heartbeat.mockResolvedValue(standbyHeartbeat('hareplica', 'replica', [
+    { hostname: 'hamaster', state: 'master' }, { hostname: 'hasl1', state: 'slave' }, { hostname: 'hareplica', state: 'replica' },
+  ]));
+  await render(one);
+  expect(container.querySelector('[data-testid="ha-backup-source"]').textContent)
+    .toBe('Backup source: this node (hareplica); the first log comes from the master (hamaster)');
+  expect(nextButton().disabled).toBe(false);
+});
+
+it('goes on from a slave host, naming it the backup source', async () => {
+  mocks.heartbeat.mockResolvedValue(standbyHeartbeat('hasl1', 'slave', [
+    { hostname: 'hamaster', state: 'master' }, { hostname: 'hasl1', state: 'slave' }, { hostname: 'hareplica', state: 'replica' },
+  ]));
+  await render(one);
+  expect(container.querySelector('[data-testid="ha-backup-source"]').textContent)
+    .toBe('Backup source: this node (hasl1); the first log comes from the master (hamaster)');
+  expect(container.querySelector('[data-testid="ha-target-node-hasl1"]').textContent).toBe('hasl1 (this host)Slave');
+  expect(nextButton().disabled).toBe(false);
+});
+
+it('keeps Next off on a slave host when no master is listed', async () => {
+  mocks.heartbeat.mockResolvedValue(standbyHeartbeat('hasl1', 'slave', [
+    { hostname: 'hamaster', state: 'unknown' }, { hostname: 'hasl1', state: 'slave' },
+  ]));
+  await render(one);
+  expect(text()).toContain('No master in the HA node list.');
+  expect(container.querySelector('[data-testid="ha-backup-source"]')).toBeNull();
+  expect(nextButton().disabled).toBe(true);
+});
+
+it('on a single server, shows what restarts for the pick and asks again when the pick changes', async () => {
+  await render({
+    haDbNamesByHost: { h1: [] },
+    databasesByHost: { h1: [{ dbname: 'db1' }, { dbname: 'db2' }, { dbname: 'down' }] },
+    activeDatabasesByHost: { h1: ['db1', 'db2'] },
+  });
+  expect(mocks.heartbeat).not.toHaveBeenCalled();
+  expect(text()).toContain('Mode: Single (not HA)');
+  const box = (name) => row(name).querySelector('input[type=checkbox]');
+  const consent = (label) => [...container.querySelectorAll('input[type=checkbox]')].find((i) => i.closest('label')?.textContent.includes(label));
+  const plan = () => container.querySelector('[data-testid="ha-convert-plan"]').textContent;
+  expect(box('down').disabled).toBe(false);
+  expect(nextButton().disabled).toBe(true);
+
+  await click(box('db1'));
+  expect(plan()).toContain('Single DB → promote to HA master');
+  expect(plan()).toContain('Into HA: db1');
+  expect(plan()).toContain('Restart (every running database): db1, db2');
+  expect(plan()).toContain('Of those, back as single databases: db2');
+  expect(plan()).toContain('Stay single: db2, down');
+  await click(consent('promote to HA master'));
+  expect(nextButton().disabled).toBe(true);
+  await click(consent('not picked restart too'));
+  expect(nextButton().disabled).toBe(false);
+
+  await click(box('down'));
+  expect(plan()).toContain('Into HA: db1, down');
+  expect(consent('promote to HA master').checked).toBe(false);
+  expect(nextButton().disabled).toBe(true);
+});
+
+it('on a single server, needs one agreement only when every running database is picked', async () => {
+  await render({
+    haDbNamesByHost: { h1: [] },
+    databasesByHost: { h1: [{ dbname: 'db1' }, { dbname: 'db2' }] },
+    activeDatabasesByHost: { h1: ['db1'] },
+  });
+  await click(row('db1').querySelector('input[type=checkbox]'));
+  expect(container.querySelector('[data-testid="ha-convert-plan"]').textContent).not.toContain('back as single');
+  const consents = [...container.querySelectorAll('[data-testid="ha-convert-plan"] input[type=checkbox]')];
+  expect(consents).toHaveLength(1);
+  await click(consents[0]);
+  expect(nextButton().disabled).toBe(false);
+});
+
+it('waits for the host start info before choosing the mode', async () => {
+  await render({ haDbNamesByHost: {}, databasesByHost: {}, activeDatabasesByHost: {} });
+  expect(text()).toContain('Reading the HA nodes');
+  expect(text()).not.toContain('Mode:');
+  expect(nextButton().disabled).toBe(true);
+});
+
+const type = (input, value) => act(async () => {
+  Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(input, value);
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+});
+
+it('adds several new nodes, each with its role, and fills the existing nodes from the HA settings, fixed', async () => {
+  mocks.heartbeat.mockResolvedValue(heartbeat('master'));
+  mocks.check.mockImplementation(async (_h, body) => ({ result: body.hostKeyFingerprint ? 'ok' : 'hostkey_unknown', hostkey_type: 'ecdsa', hostkey_sha256: 'SHA256:k', remote_hostname: body.host }));
+  await render({ haDbNamesByHost: { h1: ['hadb'] }, databasesByHost: { h1: [{ dbname: 'hadb' }] }, activeDatabasesByHost: { h1: ['hadb'] } });
+  await click(nextButton());
+
+  const row = (n) => container.querySelector(`[data-testid="ha-new-node-${n}"]`);
+  const fill = async (n, host) => {
+    const r = row(n);
+    const input = (label) => {
+      const el = [...r.querySelectorAll('label[for]')].find((l) => l.textContent.trim().startsWith(label));
+      return document.getElementById(el.htmlFor);
+    };
+    await type(input('Host (node name)'), host);
+    await type(input('OS user'), 'cubrid');
+    await type(input('OS password'), 'pw');
+    await click([...r.querySelectorAll('button')].find((b) => b.textContent === 'Check connection'));
+    await click([...r.querySelectorAll('input[type=checkbox]')].find((i) => i.closest('label')?.textContent.includes('server\'s key')));
+  };
+  await fill(1, 'ns1');
+  expect(nextButton().disabled).toBe(false);
+  await click([...container.querySelectorAll('button')].find((b) => b.textContent === 'Add a row'));
+  await click([...row(2).querySelectorAll('button')].find((b) => b.textContent === 'Replica'));
+  expect(nextButton().disabled).toBe(true);
+  await fill(2, 'ns1');
+  expect(text()).toContain('The same host is in twice.');
+  expect(nextButton().disabled).toBe(true);
+  await fill(2, 'hareplica');
+  expect(text()).toContain('That node name is already in this HA group.');
+  await fill(2, 'nr1');
+  expect(nextButton().disabled).toBe(false);
+  await click(nextButton());
+
+  expect(text()).toContain('Needed to register the new nodes on every existing node');
+  const hosts = [...container.querySelectorAll('input')].filter((i) => ['hasl1', 'hareplica'].includes(i.value));
+  expect(hosts.map((i) => [i.value, i.disabled])).toEqual([['hasl1', true], ['hareplica', true]]);
+  expect(text()).toContain('Existing slave');
+  expect(text()).toContain('Existing replica');
+  expect(nextButton().disabled).toBe(true);
+});
+
+const okCheck = async (_h, body) => ({ result: body.hostKeyFingerprint ? 'ok' : 'hostkey_unknown', hostkey_sha256: `SHA256:${body.host}`, remote_hostname: body.host });
+const labelled = (scope, label) => document.getElementById([...scope.querySelectorAll('label[for]')].find((l) => l.textContent.trim().startsWith(label)).htmlFor);
+const confirmNewNode = async (n, host) => {
+  const r = container.querySelector(`[data-testid="ha-new-node-${n}"]`);
+  await type(labelled(r, 'Host (node name)'), host);
+  await type(labelled(r, 'OS user'), 'cubrid');
+  await type(labelled(r, 'OS password'), 'pw');
+  await click([...r.querySelectorAll('button')].find((b) => b.textContent === 'Check connection'));
+  await click([...r.querySelectorAll('input[type=checkbox]')].find((i) => i.closest('label')?.textContent.includes('server\'s key')));
+};
+
+it('goes through an empty existing nodes step when the master has no slave and no replica', async () => {
+  mocks.heartbeat.mockResolvedValue({ currentnode: 'hamaster', currentnodestate: 'master', hanodelist: [{ node: [{ hostname: 'hamaster', state: 'master' }] }] });
+  mocks.check.mockImplementation(okCheck);
+  await render({ haDbNamesByHost: { h1: ['hadb'] }, databasesByHost: { h1: [{ dbname: 'hadb' }] }, activeDatabasesByHost: { h1: ['hadb'] } });
+  await click(nextButton());
+  await confirmNewNode(1, 'ns1');
+  await click(nextButton());
+  expect(text()).toContain('No node other than this host. Just go Next.');
+  expect(container.querySelector('[data-testid="ha-bulk-existing"]')).toBeNull();
+  expect(nextButton().disabled).toBe(false);
+});
+
+it('with ten existing nodes, puts one account into all and checks them all, each key still confirmed on its own', async () => {
+  const names = Array.from({ length: 10 }, (_, i) => `node${i + 1}`);
+  mocks.heartbeat.mockResolvedValue({
+    currentnode: 'hamaster',
+    currentnodestate: 'master',
+    hanodelist: [{ node: [{ hostname: 'hamaster', state: 'master' }, ...names.map((n, i) => ({ hostname: n, state: i < 6 ? 'slave' : 'replica' }))] }],
+  });
+  mocks.check.mockImplementation(okCheck);
+  await render({ haDbNamesByHost: { h1: ['hadb'] }, databasesByHost: { h1: [{ dbname: 'hadb' }] }, activeDatabasesByHost: { h1: ['hadb'] } });
+  expect(container.querySelectorAll('[data-testid^="ha-target-node-"]')).toHaveLength(11);
+  await click(nextButton());
+  await confirmNewNode(1, 'ns1');
+  await click(nextButton());
+
+  const bulk = container.querySelector('[data-testid="ha-bulk-existing"]');
+  expect(bulk.textContent).toContain('Confirmed 0 / 10');
+  await type(labelled(bulk, 'OS user'), 'cubrid');
+  await type(labelled(bulk, 'OS password'), 'pw');
+  await click([...bulk.querySelectorAll('button')].find((b) => b.textContent === 'Put into all'));
+  mocks.check.mockClear();
+  await click([...bulk.querySelectorAll('button')].find((b) => b.textContent === 'Check all'));
+  // The first round only: no password, no key.
+  expect(mocks.check).toHaveBeenCalledTimes(10);
+  expect(mocks.check.mock.calls.every(([, b]) => !b.osPassword && !b.hostKeyFingerprint)).toBe(true);
+  expect(nextButton().disabled).toBe(true);
+
+  const keys = [...container.querySelectorAll('input[type=checkbox]')].filter((i) => i.closest('label')?.textContent.includes('server\'s key'));
+  expect(keys).toHaveLength(10);
+  for (const key of keys) await click(key);
+  expect(bulk.textContent).toContain('Confirmed 10 / 10');
+  expect(nextButton().disabled).toBe(false);
+});
+
+const toSummary = async (database, beat = heartbeat('master')) => {
+  mocks.heartbeat.mockResolvedValue(beat);
+  mocks.check.mockImplementation(okCheck);
+  await render(database);
+  await click(nextButton());
+  await confirmNewNode(1, 'ns1');
+  await click(nextButton());
+  // hasl1, hareplica
+  const bulk = container.querySelector('[data-testid="ha-bulk-existing"]');
+  await type(labelled(bulk, 'OS user'), 'cubrid');
+  await type(labelled(bulk, 'OS password'), 'pw');
+  await click([...bulk.querySelectorAll('button')].find((b) => b.textContent === 'Put into all'));
+  await click([...bulk.querySelectorAll('button')].find((b) => b.textContent === 'Check all'));
+  for (const key of [...container.querySelectorAll('input[type=checkbox]')].filter((i) => i.closest('label')?.textContent.includes('server\'s key'))) await click(key);
+  await click(nextButton());
+  await click(nextButton());
+};
+const button = (name) => [...container.querySelectorAll('button')].find((b) => b.textContent === name);
+const poll = () => act(async () => { await vi.advanceTimersByTimeAsync(1100); });
+const haDb = { haDbNamesByHost: { h1: ['hadb', 'hadb2'] }, databasesByHost: { h1: [{ dbname: 'hadb' }, { dbname: 'hadb2' }] }, activeDatabasesByHost: { h1: ['hadb', 'hadb2'] }, loggedInDatabases: ['h1:hadb'] };
+
+it('gets a plan, asks for the confirmations it needs, then runs with them and shows the progress', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    await toSummary(haDb);
+    expect(text()).toContain('Get the plan');
+    expect(button('Start').disabled).toBe(true);
+
+    mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
+    mocks.status.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running', step_no: 2, step_count: 3, steps: [], output: '' });
+    await click(button('Get the plan'));
+    const planReq = mocks.start.mock.calls[0][1];
+    expect(planReq).toMatchObject({ action: 'plan', checkDbNames: ['hadb', 'hadb2'], newNodes: [{ role: 'slave', host: 'ns1' }] });
+    expect(planReq.existingNodes.map((n) => n.host)).toEqual(['hasl1', 'hareplica']);
+    expect(planReq).not.toHaveProperty('confirmNewNodeDbRestart');
+    await poll();
+    expect(container.querySelector('[data-testid="ha-plan-running"]').textContent).toContain('Step 2 / 3');
+
+    mocks.status.mockResolvedValue({
+      uuid: 'p1', job_status: 'success', phase: 'done', steps: [], output: '',
+      plan: {
+        local: { host: 'hamaster', state: 'master' }, master_host: 'hamaster', db_names: ['hadb', 'hadb2'],
+        nodes: [], convert: null, confirm_required: ['confirm_new_node_db_restart'],
+        new_node_databases: [{ host: 'ns1', running: ['old'], staying_single: ['old'] }],
+        node_paths: [], changes: [], warnings: ['Tables without a primary key: hadb2 not checked (not logged in)'],
+        steps: [{ no: 1, stage: 'S1', id: 'precheck', title: 'Check this server', node: '', db: '' }],
+      },
+    });
+    await poll();
+    expect(container.querySelector('[data-testid="ha-plan"]')).not.toBeNull();
+    expect(text()).toContain('hadb2 not checked');
+    expect(button('Start').disabled).toBe(true);
+    const agree = [...container.querySelectorAll('[data-testid="ha-plan-confirm"] input')][0];
+    await click(agree);
+    expect(button('Start').disabled).toBe(false);
+
+    mocks.start.mockResolvedValueOnce({ uuid: 'r1', job_status: 'running' });
+    mocks.status.mockResolvedValue({ uuid: 'r1', job_status: 'running', phase: 'run', step_no: 1, step_count: 1, steps: [{ no: 1, stage: 'S1', id: 'precheck', title: 'Check this server', node: '', db: '', state: 'running' }], output: 'go\n' });
+    await click(button('Start'));
+    const runReq = mocks.start.mock.calls[1][1];
+    expect(runReq).toMatchObject({ action: 'run', confirmNewNodeDbRestart: true });
+    expect(runReq).not.toHaveProperty('confirmMasterRestart');
+    expect(runReq).not.toHaveProperty('checkDbNames');
+    await poll();
+    expect(container.querySelector('[data-testid="ha-job-steps"]').textContent).toContain('Check this serverrunning');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('shows on which node and path the plan failed', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    await toSummary(haDb);
+    mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
+    mocks.status.mockResolvedValue({
+      uuid: 'p1', job_status: 'fail', phase: 'done', error: 'precheck_failed', message: 'ns1 cannot write: /data/x (/data/x is not writable)', output: '',
+      steps: [
+        { no: 1, stage: 'S1', id: 'precheck', title: 'Check this server', node: '', db: '', state: 'done' },
+        { no: 6, stage: 'S3', id: 'preflight', title: 'Try a transfer and the folders the restore writes', node: 'ns1', db: '', state: 'failed', detail: 'ns1 cannot write: /data/x (/data/x is not writable)' },
+      ],
+    });
+    await click(button('Get the plan'));
+    await poll();
+    expect(container.querySelector('[data-testid="ha-plan-failed"] span').textContent).toBe('The plan failed: precheck_failed');
+    expect(container.querySelector('[data-testid="ha-plan-failed-ns1"]').textContent)
+      .toBe('ns1 · Try a transfer and the folders the restore writes/data/x/data/x is not writable');
+    expect(button('Start').disabled).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('lists the failed plan checks by node, path and reason when CMS gives them', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    await toSummary(haDb);
+    mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
+    mocks.status.mockResolvedValue({
+      uuid: 'p1', job_status: 'fail', phase: 'done', error: 'precheck_failed', message: 'ns1 cannot write: ...', output: '',
+      steps: [{ no: 6, stage: 'S3', id: 'preflight', title: 'Try the folders', node: 'ns1', db: '', state: 'failed', detail: 'ns1 cannot write: ...' }],
+      preflight_failures: [
+        { node: 'ns1', path: '/d/hadb', reason: 'not_writable', detail: '/d is not writable' },
+        { node: 'ns1', path: '/d/ha_add_nodes_backup', reason: 'no_room', detail: '10 bytes free, about 99 needed' },
+      ],
+    });
+    await click(button('Get the plan'));
+    await poll();
+    const rows = [...container.querySelectorAll('[data-testid="ha-plan-preflight-ns1"]')].map((r) => r.textContent);
+    expect(rows).toEqual(['ns1/d/hadbnot writable/d is not writable', 'ns1/d/ha_add_nodes_backupnot enough room10 bytes free, about 99 needed']);
+    expect(container.querySelector('[data-testid="ha-plan-failed-ns1"]')).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('says per node why the plan could not reach it over ssh', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    await toSummary(haDb);
+    mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
+    mocks.status.mockResolvedValue({
+      uuid: 'p1', action: 'plan', job_status: 'fail', phase: 'done', error: 'name_unresolved', message: 'ns1: no such host', output: '',
+      steps: [{ no: 2, stage: 'S2', id: 'node_check', title: 'Check a new node', node: 'ns1', db: '', state: 'failed', detail: 'getent hosts ns1: not found' }],
+    });
+    await click(button('Get the plan'));
+    await poll();
+    expect(container.querySelector('[data-testid="ha-plan-failed-ns1"]').textContent)
+      .toBe('ns1 · Cause: The node name does not resolveTo do: Add the node name to this server\'s /etc/hosts or DNSDetail: getent hosts ns1: not found');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('lists CMS\'s per-node connection results with its own action line', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    await toSummary(haDb);
+    mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
+    mocks.status.mockResolvedValue({
+      uuid: 'p1', job_status: 'fail', phase: 'done', error: 'port_refused', message: 'ns1: port 22 refused', output: '', steps: [],
+      node_checks: [
+        { node: 'hasl1', code: 'ok' },
+        { node: 'ns1', code: 'port_refused', message: 'ns1: port 22 refused', action: 'Start sshd on ns1' },
+      ],
+    });
+    await click(button('Get the plan'));
+    await poll();
+    expect(container.querySelector('[data-testid="ha-plan-node-check-hasl1"]')).toBeNull();
+    expect(container.querySelector('[data-testid="ha-plan-node-check-ns1"]').textContent)
+      .toBe('ns1 · Cause: The ssh port refused the connectionTo do: Start sshd on ns1Detail: ns1: port 22 refused');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('names the databases not logged in, whose tables without a primary key cannot be checked', async () => {
+  mocks.heartbeat.mockResolvedValue(heartbeat('master'));
+  await render(haDb);
+  expect(container.querySelector('[data-testid="ha-pk-login-hint"]').textContent).toContain('log in first: hadb2');
+});
+
+it('finds a run left unfinished on this host and undoes it, asking the passwords of the nodes with undo left', async () => {
+  mocks.heartbeat.mockResolvedValue(heartbeat('master'));
+  recovery = true;
+  const record = {
+    uuid: '6b07c56dd9e8893feb27ae8d', action: 'run', startedAt: '2026-11-26T05:00:00Z',
+    newNodes: [{ role: 'slave', host: 'haxs1', sshPort: 22, osUser: 'cubrid', hostKeyFingerprint: 'SHA256:s' }, { role: 'replica', host: 'haxr1', sshPort: 22, osUser: 'cubrid', hostKeyFingerprint: 'SHA256:r' }],
+    existingNodes: [{ host: 'hasl1', sshPort: 22, osUser: 'cubrid', hostKeyFingerprint: 'SHA256:e' }],
+  };
+  mocks.jobs.mockResolvedValue([record]);
+  mocks.status.mockResolvedValue({
+    uuid: record.uuid, action: 'run', job_status: 'interrupted', phase: 'done', steps: [], output: 'log so far',
+    unrestored: [{ node: 'haxs1', kind: 'config', path: '/c' }, { node: 'hasl1', kind: 'config', path: '/c' }, { node: 'haxs1', kind: 'dir', path: '/d' }],
+  });
+  mocks.rollback.mockResolvedValue({ uuid: record.uuid, job_status: 'running' });
+  await render(haDb);
+  const banner = container.querySelector(`[data-testid="ha-unfinished-${record.uuid}"]`);
+  expect(banner.textContent).toContain('haxs1, haxr1');
+  expect(banner.textContent).toContain('interrupted');
+  await click([...banner.querySelectorAll('button')].find((b) => b.textContent === 'Open'));
+  expect(text()).toContain('log so far');
+
+  await click(button('Undo'));
+  const dialog = document.querySelector('[data-testid="ha-relog-modal"]');
+  const labelsShown = [...dialog.querySelectorAll('label')].map((l) => l.textContent.trim());
+  expect(labelsShown).toEqual(['haxs1 OS password', 'hasl1 OS password']);
+  expect(dialog.textContent).toContain('holds no password');
+  for (const input of dialog.querySelectorAll('input[type=password]')) await type(input, `pw-${input.id}`);
+  await click([...dialog.querySelectorAll('button')].find((b) => b.textContent === 'Undo'));
+  const [, uuid, nodes] = mocks.rollback.mock.calls[0];
+  expect(uuid).toBe(record.uuid);
+  expect(nodes.newNodes.map((n) => [n.host, Boolean(n.osPassword)])).toEqual([['haxs1', true]]);
+  expect(nodes.existingNodes.map((n) => [n.host, Boolean(n.osPassword)])).toEqual([['hasl1', true]]);
+});
+
+it('shows no unfinished runs when every one ended', async () => {
+  mocks.heartbeat.mockResolvedValue(heartbeat('master'));
+  mocks.jobs.mockResolvedValue([{ uuid: 'u1', action: 'run', startedAt: 't', newNodes: [], existingNodes: [] }]);
+  mocks.status.mockResolvedValue({ uuid: 'u1', job_status: 'success', phase: 'done', steps: [] });
+  await render(haDb);
+  expect(container.querySelector('[data-testid="ha-unfinished"]')).toBeNull();
+});
+
+it('shows per node why CMS could not log in, when the plan does not start', async () => {
+  await toSummary(haDb);
+  mocks.start.mockResolvedValueOnce({
+    login_failed: true, error: 'hostkey_mismatch', message: 'hareplica: host key differs', error_action: 'Check why the key changed',
+    node_checks: [{ node: 'hareplica', code: 'hostkey_mismatch', message: 'hareplica: host key differs', action: 'Check why the key changed' }, { node: 'ns1', code: 'ok' }],
+  });
+  await click(button('Get the plan'));
+  expect(container.querySelector('[data-testid="ha-login-failed"] span').textContent).toBe('Could not log in to every node: nothing started');
+  expect(container.querySelector('[data-testid="ha-login-failed-hareplica"]').textContent)
+    .toBe('hareplica · Cause: The host key differs from the one confirmedTo do: Check why the key changedDetail: hareplica: host key differs');
+  expect(container.querySelector('[data-testid="ha-login-failed-ns1"]')).toBeNull();
+  expect(mocks.status).not.toHaveBeenCalled();
+  expect(button('Start').disabled).toBe(true);
+});
