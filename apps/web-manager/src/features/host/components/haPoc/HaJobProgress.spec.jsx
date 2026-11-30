@@ -93,15 +93,16 @@ it('takes an undone job as ended, and offers Undo again after a blocked one', as
 it('says where a failed run stopped, why, what to do, what may still run and what it changed, with no undo in the POC', async () => {
   const job = {
     uuid: 'u1', action: 'run', job_status: 'fail', phase: 'done', step_no: 21, step_count: 40,
-    error: 'no_answer', message: 'haxs1: no answer in 30 s', error_action: 'Check haxs1', detail: 'restoreslave: timed out',
+    error: 'no_answer', message: 'haxs1: no answer in 30 s', error_action: 'Check haxs1', undone: 'no',
+    failure: { no: 21, stage: 'S13', step: 'restore', node: 'haxs1', command: 'cubrid restoreslave -s master hadb', cause: '', stderr: 'restoreslave: timed out', action: '' },
     steps: [
       { no: 20, stage: 'S12', id: 'keep_old_db', title: 'Keep the old database aside', node: 'haxr1', db: 'hadb2', state: 'done' },
       { no: 21, stage: 'S13', id: 'restore', title: 'Restore', node: 'haxs1', db: 'hadb', state: 'failed', detail: 'x' },
     ],
-    changed: [
-      { node: 'haxs1', stage: 'S11', kind: 'config', path: '/c/cubrid_ha.conf' },
-      { node: 'haxr1', stage: 'S11', kind: 'config', path: '/c/cubrid_ha.conf' },
-      { node: 'haxs1', stage: 'S12', kind: 'moved', path: '/d/hadb', detail: '-> /d/hadb.ha_add_nodes_u1' },
+    changes: [
+      { node: 'haxs1', stage: 'S11', step: 'new_config', kind: 'file', path: '/c/cubrid_ha.conf' },
+      { node: 'haxr1', stage: 'S11', step: 'new_config', kind: 'file', path: '/c/cubrid_ha.conf' },
+      { node: 'haxs1', stage: 'S12', step: 'keep_old_db', kind: 'folder', path: '/d/hadb', detail: '-> /d/hadb.ha_add_nodes_u1 (may not have happened)' },
     ],
     remote_maybe_running: [{ node: 'haxs1', what: 'restoreslave hadb' }],
     unrestored: [{ node: 'haxs1', kind: 'config', path: '/c' }],
@@ -112,17 +113,19 @@ it('says where a failed run stopped, why, what to do, what may still run and wha
   const q = (id) => container.querySelector(`[data-testid="${id}"]`);
   expect(q('ha-failure').textContent).toContain('Failed: stopped here');
   expect(q('ha-failure-step').textContent).toBe('Stopped at: Step 21 / 40 (S13) Restore · haxs1 · hadb');
+  expect(q('ha-failure').textContent).toContain('Stopped without undoing');
   expect(q('ha-failure-cause').textContent)
-    .toBe('Cause: The node did not answer in time — haxs1: no answer in 30 sTo do: Check haxs1Detail: restoreslave: timed out');
+    .toBe('Cause: The node did not answer in time — haxs1: no answer in 30 sCommand: cubrid restoreslave -s master hadb'
+      + 'To do: Check haxs1Detail: restoreslave: timed out');
   expect(q('ha-failure-running').textContent).toContain('haxs1 · restoreslave hadb');
   expect([...container.querySelectorAll('[data-testid="ha-failure-changed-haxs1"]')].map((r) => r.textContent))
-    .toEqual(['haxs1S11config/c/cubrid_ha.conf', 'S12moved/d/hadb -> /d/hadb.ha_add_nodes_u1']);
+    .toEqual(['haxs1S11file · new_config/c/cubrid_ha.conf', 'S12folder · keep_old_db/d/hadb -> /d/hadb.ha_add_nodes_u1 (may not have happened)']);
   expect([...container.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Cancel']);
 });
 
 it('says where a cancelled run stopped, and that nothing changed', async () => {
   const job = { uuid: 'u1', job_status: 'cancelled', phase: 'done', step_no: 3, step_count: 9, error: 'cancelled', message: 'cancelled before backup',
-    steps: [{ no: 3, stage: 'S9', id: 'backup', title: 'Back up', node: 'hamaster', db: 'hadb', state: 'pending' }], changed: [], log: '' };
+    steps: [{ no: 3, stage: 'S9', id: 'backup', title: 'Back up', node: 'hamaster', db: 'hadb', state: 'pending' }], changes: [], log: '' };
   const W = CM.haAddSlave;
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} causes={W.sshCauses} sshLabels={W.sshLabels} />));
   expect(container.querySelector('[data-testid="ha-failure"]').textContent).toContain('Cancelled: stopped here');

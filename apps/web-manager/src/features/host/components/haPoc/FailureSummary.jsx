@@ -3,8 +3,9 @@ import { Typography } from '../../../../components/ds/foundation/Typography';
 
 // POC (HA node add): where a run stopped (failed or cancelled) and what it
 // had changed by then. Undoing is out of the POC: this is what the user needs
-// to set things right by hand. The changes, and the commands that may still
-// run on a node, come from CMS (their keys follow its list once fixed).
+// to set things right by hand. CMS gives: failure{no, stage, step, node,
+// command, cause, stderr, action}, changes[] (in the order made; kind file,
+// folder or process), remote_maybe_running[], and undone (no in the POC).
 
 const cell = 'py-0.5 pr-6 align-top';
 
@@ -14,14 +15,18 @@ const cell = 'py-0.5 pr-6 align-top';
  */
 export default function FailureSummary({ job, L, causes = {}, sshLabels }) {
   const steps = Array.isArray(job.steps) ? job.steps : [];
-  // The step it stopped at: the failed one, else (a cancel) the one it was on.
-  const at = steps.find((s) => s.state === 'failed')
-    ?? steps.find((s) => String(s.no) === String(job.step_no))
-    ?? null;
+  const f = job.failure && typeof job.failure === 'object' ? job.failure : null;
+  // The step it stopped at: CMS's failure, else the failed step, else (a cancel) the one it was on.
+  const stepAt = steps.find((s) => s.state === 'failed') ?? steps.find((s) => String(s.no) === String(job.step_no)) ?? null;
+  const at = f
+    ? { no: f.no, stage: f.stage, title: stepAt && String(stepAt.no) === String(f.no) ? stepAt.title : f.step, id: f.step, node: f.node, db: stepAt?.db }
+    : stepAt;
   const cancelled = job.job_status === 'cancelled';
   const known = causes[job.error];
-  const detail = job.detail || at?.detail || '';
-  const changed = Array.isArray(job.changed) ? job.changed : [];
+  const cause = f?.cause || known?.cause || job.error;
+  const todo = job.error_action || f?.action || known?.todo;
+  const detail = f?.stderr || job.detail || stepAt?.detail || '';
+  const changed = Array.isArray(job.changes) ? job.changes : [];
   const running = Array.isArray(job.remote_maybe_running) ? job.remote_maybe_running : [];
   // The changes per node, in the order they were made.
   const byNode = [];
@@ -33,6 +38,7 @@ export default function FailureSummary({ job, L, causes = {}, sshLabels }) {
   return (
     <div className="flex flex-col gap-3 p-3 rounded border border-rose-300 bg-rose-50 dark:bg-rose-500/10 text-13" data-testid="ha-failure">
       <Typography variant="h4">{cancelled ? L.stoppedTitle : L.failedTitle}</Typography>
+      {job.undone === 'no' && <span className="text-slate-600 dark:text-slate-300">{L.notUndone}</span>}
       {at && (
         <span data-testid="ha-failure-step">
           {L.stoppedAt}: {L.stepOf(at.no, job.step_count || steps.length)} {at.stage ? `(${at.stage}) ` : ''}{at.title || at.id}
@@ -42,9 +48,10 @@ export default function FailureSummary({ job, L, causes = {}, sshLabels }) {
       {(job.error || job.message) && (
         <div className="flex flex-col gap-0.5" data-testid="ha-failure-cause">
           <span className="text-rose-600 dark:text-rose-300">
-            {sshLabels.cause}: {known?.cause ?? job.error}{job.message ? ` — ${job.message}` : ''}
+            {sshLabels.cause}: {cause}{job.message ? ` — ${job.message}` : ''}
           </span>
-          {(job.error_action || known?.todo) && <span>{sshLabels.todo}: {job.error_action || known.todo}</span>}
+          {f?.command && <span className="font-mono break-all">{L.failedCommand}: {f.command}</span>}
+          {todo && <span>{sshLabels.todo}: {todo}</span>}
           {detail && <span className="font-mono text-slate-600 dark:text-slate-300 break-all">{sshLabels.detail}: {detail}</span>}
         </div>
       )}
@@ -67,7 +74,7 @@ export default function FailureSummary({ job, L, causes = {}, sshLabels }) {
                 <tr key={`${b.node}|${i}`} className={i === 0 ? 'border-t border-rose-200 dark:border-white/10' : ''} data-testid={`ha-failure-changed-${b.node}`}>
                   <td className={`${cell} font-mono font-bold`}>{i === 0 ? b.node : ''}</td>
                   <td className={`${cell} text-slate-500`}>{c.stage || ''}</td>
-                  <td className={cell}>{c.kind || c.step || ''}</td>
+                  <td className={cell}>{L.changeKind[c.kind] ?? c.kind ?? ''}{c.step ? ` · ${c.step}` : ''}</td>
                   <td className={`${cell} font-mono break-all`}>{c.path || ''}{c.detail ? ` ${c.detail}` : ''}</td>
                 </tr>
               )))}
