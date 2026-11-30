@@ -24,6 +24,7 @@ import { DatabaseModule } from '@database/database.module';
 import { CmsHttpsClientModule } from '@cms-https-client/cms-https-client.module';
 import { LogModule } from './log/log.module';
 import { HaModule } from '@ha';
+import { HaApplyInfoModule } from './ha-applyinfo/ha-applyinfo.module';
 import { CmsJobModule } from '@cms-job/cms-job.module';
 import { selectAppGuard } from './desktop/select-app-guard';
 import { ThrottlerModule } from '@nestjs/throttler';
@@ -65,6 +66,7 @@ import { VersionModule } from './version/version.module';
     CmsHttpsClientModule,
     LogModule,
     HaModule,
+    HaApplyInfoModule,
     VersionModule,
   ],
   controllers: [AppController],
