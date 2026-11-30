@@ -160,13 +160,14 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY }) {
     setOtherConfirmed(false);
   };
 
-  // Where it runs: a single server or the master. A slave or a replica host (cases 5, 6) waits until
-  // CMS supports it (its plan refuses them for now); the rest of the wizard already handles them.
-  const runsOnHa = isHaDb && ha.done && !ha.error && ha.role === 'master';
+  // Where it runs: a single server or any node of the group. On a slave or a replica (cases 5, 6) that
+  // node is the backup source and the new nodes take their first log from the master, which must be known.
+  const masterName = ha.role === 'master' ? ha.self : ha.nodes.find((node) => node.role === 'master')?.name;
+  const fromStandby = ha.role === 'slave' || ha.role === 'replica';
+  const runsOnHa = isHaDb && ha.done && !ha.error && (ha.role === 'master' || (fromStandby && Boolean(masterName)));
   const targetOk = isHaDb
     ? runsOnHa
     : haKnown && picked.length > 0 && switchConfirmed && (!hasOthers || otherConfirmed);
-  const masterName = ha.role === 'master' ? ha.self : ha.nodes.find((node) => node.role === 'master')?.name;
 
   // Each new node's name is also its address: it must be that server's uname -n, once, and new to the group.
   const nameMismatch = (node) => node.check?.result === 'ok' && node.check.remote_hostname && node.check.remote_hostname !== node.ssh.host.trim();
@@ -279,10 +280,11 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY }) {
                 : (
                   <>
                     <span>{W.mode}: {W.modeHa} · {W.haRole}: {ha.role || '-'}</span>
+                    {runsOnHa && fromStandby && (
+                      <span data-testid="ha-backup-source">{W.backupSourceNote(ha.self, masterName)}</span>
+                    )}
                     {!runsOnHa && (
-                      <span className="text-rose-500">
-                        {ha.role === 'replica' ? W.replicaHostNotYet : ha.role === 'slave' ? W.slaveHostNotYet(masterName || '-') : W.roleNotAllowed}
-                      </span>
+                      <span className="text-rose-500">{fromStandby ? W.masterNotFound : W.roleNotAllowed}</span>
                     )}
                     <Typography variant="h4">{W.haNodes}</Typography>
                     <NodeTable
