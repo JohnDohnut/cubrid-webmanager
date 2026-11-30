@@ -25,8 +25,12 @@ export default function FailureSummary({ job, L, causes = {}, sshLabels }) {
   const known = causes[job.error];
   const cause = f?.cause || known?.cause || job.error;
   const todo = job.error_action || f?.action || known?.todo;
-  const detail = f?.stderr || job.detail || stepAt?.detail || '';
-  const changed = Array.isArray(job.changes) ? job.changes : [];
+  // The detail only when it says more than the message beside the cause.
+  const rawDetail = f?.stderr || job.detail || stepAt?.detail || '';
+  const detail = rawDetail && rawDetail !== job.message ? rawDetail : '';
+  // No list at all (a CMS that does not report it) is not "nothing changed".
+  const reported = Array.isArray(job.changes);
+  const changed = reported ? job.changes : [];
   const running = Array.isArray(job.remote_maybe_running) ? job.remote_maybe_running : [];
   // The changes per node, in the order they were made.
   const byNode = [];
@@ -65,7 +69,9 @@ export default function FailureSummary({ job, L, causes = {}, sshLabels }) {
       )}
       <div className="flex flex-col gap-1" data-testid="ha-failure-changed">
         <span className="font-medium">{L.changedTitle}</span>
-        {byNode.length === 0 ? (
+        {!reported ? (
+          <span className="text-amber-700 dark:text-amber-300">{L.changedUnknown}</span>
+        ) : byNode.length === 0 ? (
           <span className="text-slate-500">{L.changedNone}</span>
         ) : (
           <table className="w-full border-collapse">

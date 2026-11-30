@@ -196,3 +196,14 @@ it('shows a failed node login on undo per node and asks those passwords again', 
   const dialog = document.querySelector('[data-testid="ha-relog-modal"]');
   expect([...dialog.querySelectorAll('label')].map((l) => l.textContent.trim())).toEqual(['hasl1 OS password']);
 });
+
+it('does not say nothing changed when CMS gives no list, nor repeat the message as the detail', async () => {
+  const job = { uuid: 'u1', job_status: 'rollback_blocked', phase: 'done', step_no: 12, step_count: 21, error: 'connection_lost',
+    message: 'connection to haslave broke', steps: [{ no: 12, stage: 'S13', id: 'restore', title: 'Restore', node: 'haslave', db: 'hadb', state: 'failed', detail: 'connection to haslave broke' }], log: '' };
+  const W = CM.haAddSlave;
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} causes={W.sshCauses} sshLabels={W.sshLabels} />));
+  expect(container.querySelector('[data-testid="ha-failure-changed"]').textContent).toContain('CMS gave no list of what changed');
+  expect(container.querySelector('[data-testid="ha-failure-changed"]').textContent).not.toContain('Nothing changed');
+  expect(container.querySelector('[data-testid="ha-failure-cause"]').textContent).not.toContain('Detail:');
+  expect(container.querySelector('[data-testid="ha-failure-cause"]').textContent).toContain('what changed is still there');
+});
