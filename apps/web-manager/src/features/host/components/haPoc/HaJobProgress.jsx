@@ -1,0 +1,195 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { hostApi } from '../../hostApi';
+import { Button } from '../../../../components/ds/foundation/Button';
+import { Typography } from '../../../../components/ds/foundation/Typography';
+import { ENDED_UNWELL, POC_RECOVERY, STATE_STYLE, UNDO_ON_REQUEST, errorText, isJobLive, isPromoteStep } from './haPocShared';
+import FailureSummary from './FailureSummary';
+import { useHaJobPolling } from './useHaJobPolling';
+import StageSteps from './StageSteps';
+import SshProblem, { NodeLoginFailure } from './SshProblem';
+import RelogModal from './RelogModal';
+
+/**
+ * A run's state, its steps under their stage groups, the log and cancel; for
+ * a finished run, the cleanup of the old database folders it moved aside on
+ * the new nodes (`cleanupNodes`: their logins, which that request needs
+ * again). `promoting`: a single server's promotion is part of the run.
+ * `recovery`: undo and cleanup shown (off in the POC, see POC_RECOVERY).
+ */
+export default function HaJobProgress({
+  hostUid, job, setJob, L, cleanupNodes = [], rollbackNodes = null, passwordsKnown = true, promoting = false, causes = {}, sshLabels,
+  recovery = POC_RECOVERY,
+}) {
+  const [cleanup, setCleanup] = useState(null);
+  const [relogOpen, setRelogOpen] = useState(false);
+  // CMS could not log in to every node for the undo: shown per node, and the passwords asked again.
+  const [undoLoginFailure, setUndoLoginFailure] = useState(null);
+  // The nodes CMS could not log in to on the last undo: their passwords are asked (again) too.
+  const [retryHosts, setRetryHosts] = useState([]);
+  const logRef = useRef(null);
+  useHaJobPolling(hostUid, job, setJob);
+
+  // Keeps the newest log line in view.
+  useEffect(() => {
+    if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
+  }, [job?.log]);
+
+  const live = isJobLive(job);
+  const cancel = async () => {
+    try {
+      const res = await hostApi.haAddNodesCancel(hostUid, job.uuid);
+      setJob((prev) => ({ ...prev, phase: res?.phase ?? prev.phase }));
+    } catch (err) {
+      setJob((prev) => ({ ...prev, requestError: errorText(err) }));
+    }
+  };
+  const cleanupOld = async () => {
+    try {
+      const res = await hostApi.haAddNodesCleanup(hostUid, job.uuid, cleanupNodes);
+      setCleanup(res?.login_failed ? { loginFailed: res } : { done: true, res });
+    } catch (err) {
+      setCleanup({ error: errorText(err) });
+    }
+  };
+
+  // The nodes whose connection dropped during the job (connection_lost): their passwords are asked again before an undo.
+  const lostNodes = Array.isArray(job?.lost_nodes)
+    ? job.lost_nodes
+    : (job?.error === 'connection_lost' && job?.step_node ? [job.step_node] : []);
+  // The nodes with undo left to do (unrestored); none listed on an interrupted job means all of its nodes.
+  const unrestoredNodes = [...new Set((Array.isArray(job?.unrestored) ? job.unrestored : []).map((u) => u.node).filter(Boolean))];
+  const jobHosts = rollbackNodes ? [...rollbackNodes.newNodes, ...rollbackNodes.existingNodes].map((n) => n.host) : [];
+  // Only the passwords the wizard does not hold are asked: the lost nodes' in this tab; after the
+  // browser was closed (no password held) those of every node with undo left.
+  const askHosts = [...new Set([
+    ...(passwordsKnown ? lostNodes : (unrestoredNodes.length > 0 ? unrestoredNodes : jobHosts)),
+    ...retryHosts,
+  ])];
+  // An interrupted or blocked job is undone from its record on request, and one whose undo
+  // left lines to do; then it is polled again.
+  const canUndo = recovery && Boolean(rollbackNodes)
+    && (UNDO_ON_REQUEST.has(job?.job_status) || (job?.job_status === 'rollback_failed' && (unrestoredNodes.length > 0 || lostNodes.length > 0)));
+  const rollback = async (nodes = rollbackNodes) => {
+    try {
+      const res = await hostApi.haAddNodesRollback(hostUid, job.uuid, nodes);
+      if (res?.login_failed) {
+        setUndoLoginFailure(res);
+        const failed = (Array.isArray(res.node_checks) ? res.node_checks : []).filter((c) => c.code && c.code !== 'ok').map((c) => c.node);
+        setRetryHosts(failed);
+        if (askHosts.length > 0 || failed.length > 0) setRelogOpen(true);
+        return;
+      }
+      setUndoLoginFailure(null);
+      setRetryHosts([]);
+      setJob((prev) => ({ ...prev, job_status: 'running', phase: 'rollback', requestError: null }));
+    } catch (err) {
+      setJob((prev) => ({ ...prev, requestError: errorText(err) }));
+    }
+  };
+
+  const keptPaths = Array.isArray(job?.kept_db_paths) ? job.kept_db_paths : [];
+  const steps = Array.isArray(job?.steps) ? job.steps : [];
+  const current = steps.find((step) => String(step.no) === String(job.step_no));
+  const currentTitle = current ? current.title || current.id : job.step;
+  const where = [job.step_node, job.step_db].filter(Boolean).join(' · ');
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex items-center gap-3 text-13">
+        <span>
+          {L.status}: <span className={STATE_STYLE[job.job_status] ?? ''}>{job.job_status}</span>
+          {job.phase ? ` · ${L.phase}: ${job.phase}` : ''}
+        </span>
+        <Button size="sm" variant="secondary" onClick={cancel} disabled={!live || job.phase === 'rollback'}>{L.cancel}</Button>
+        {canUndo && (
+          <Button size="sm" variant="secondary" onClick={() => (askHosts.length > 0 ? setRelogOpen(true) : rollback())}>{L.rollback}</Button>
+        )}
+      </div>
+      {recovery && job.job_status === 'interrupted' && <span className="text-13 text-amber-700 dark:text-amber-300">{L.interruptedNote}</span>}
+      {recovery && job.job_status === 'rollback_blocked' && <span className="text-13 text-amber-700 dark:text-amber-300">{L.blockedNote}</span>}
+      {job.step_no && job.step_count ? (
+        <span className="text-13">
+          {L.stepOf(job.step_no, job.step_count)}, {promoting && isPromoteStep(current) ? `${L.promoteGroup} · ` : ''}{currentTitle}{where ? ` (${where})` : ''}
+        </span>
+      ) : null}
+      {Array.isArray(job.db_names) && job.db_names.length > 0 && (
+        <span className="text-13">{L.databases}: {job.db_names.join(', ')}</span>
+      )}
+      {/* A known cause (or CMS's own action line): the node, the cause and what to do; otherwise CMS's text. */}
+      {/* (The top-level `action` is plan/run; what to do is `error_action`.) */}
+      {ENDED_UNWELL.has(job.job_status) && sshLabels ? (
+        <FailureSummary job={job} L={L} causes={causes} sshLabels={sshLabels} />
+      ) : job.error && sshLabels && (causes[job.error] || job.error_action) ? (
+        <SshProblem node={job.step_node} code={job.error} message={job.message} hint={job.error_action} causes={causes} labels={sshLabels} testId="ha-job-problem" />
+      ) : (job.error || job.message) && (
+        <span className="text-13 text-rose-500">{[job.error, job.message].filter(Boolean).join(': ')}</span>
+      )}
+      {job.downtime_sec !== undefined && job.downtime_sec !== null && job.downtime_sec !== '' && (
+        <span className="text-13">{L.downtime(job.downtime_sec)}</span>
+      )}
+      {Array.isArray(job.nodes) && job.nodes.length > 0 && (
+        <span className="text-13">{L.nodes}: {job.nodes.map((n) => `${n.host} (${n.role}${n.new ? `, ${L.newNode}` : ''})`).join(', ')}</span>
+      )}
+      {job.requestError && <span className="text-13 text-rose-500">{job.requestError}</span>}
+      {undoLoginFailure && sshLabels && (
+        <NodeLoginFailure failure={undoLoginFailure} causes={causes} labels={sshLabels} title={L.loginFailedTitle} testId="ha-undo-login-failed" />
+      )}
+
+      {relogOpen && (
+        <RelogModal
+          hosts={askHosts}
+          lost={lostNodes}
+          note={passwordsKnown ? L.relogNote : L.relogNoteReopened}
+          L={L}
+          onCancel={() => setRelogOpen(false)}
+          onSubmit={(passwords) => {
+            setRelogOpen(false);
+            // Those nodes take the passwords just entered; in this tab the others keep what the wizard
+            // holds, after a reopen only the nodes asked go (the only ones with a password).
+            const withNew = (node) => (askHosts.includes(node.host) ? { ...node, osPassword: passwords[node.host] } : node);
+            const keep = (node) => passwordsKnown || askHosts.includes(node.host);
+            rollback({
+              newNodes: rollbackNodes.newNodes.filter(keep).map(withNew),
+              existingNodes: rollbackNodes.existingNodes.filter(keep).map(withNew),
+            });
+          }}
+        />
+      )}
+
+      <Typography variant="label">{L.steps}</Typography>
+      <StageSteps steps={steps} groups={L.stageGroups} promoting={promoting} states testId="ha-job-steps" />
+
+      {Array.isArray(job.unrestored) && job.unrestored.length > 0 && (
+        <div className="flex flex-col gap-1 text-13 p-3 rounded border border-rose-300 bg-rose-50 dark:bg-rose-500/10" data-testid="ha-job-unrestored">
+          <Typography variant="label">{L.unrestored}</Typography>
+          {job.unrestored.map((item) => (
+            <span key={`${item.node}|${item.kind}|${item.path}`} className="font-mono">{item.node} · {item.kind} · {item.path}</span>
+          ))}
+        </div>
+      )}
+      {keptPaths.length > 0 && (
+        <div className="flex flex-col gap-1 text-13">
+          <Typography variant="label">{L.keptDbPaths}</Typography>
+          {keptPaths.map((path) => <code key={path} className="font-mono">{path}</code>)}
+          {recovery && job.job_status === 'success' && (
+            <div className="flex items-center gap-2">
+              <Button size="sm" variant="secondary" onClick={cleanupOld} disabled={Boolean(cleanup?.done) || cleanupNodes.length === 0}>{L.cleanup}</Button>
+              {cleanup?.done && <span className="text-emerald-600">{L.cleanedUp}</span>}
+              {cleanup?.error && <span className="text-rose-500">{cleanup.error}</span>}
+              {cleanup?.loginFailed && sshLabels && (
+                <NodeLoginFailure failure={cleanup.loginFailed} causes={causes} labels={sshLabels} title={L.loginFailedTitle} testId="ha-cleanup-login-failed" />
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      <Typography variant="label">{L.log}</Typography>
+      <pre
+        ref={logRef}
+        className="font-mono text-12 bg-slate-900 text-slate-100 p-3 rounded h-80 overflow-auto whitespace-pre-wrap"
+      >
+        {job.log}
+      </pre>
+    </div>
+  );
+}
