@@ -128,7 +128,11 @@ export default function HaReplicationSection({ hostUid, isTabActive, intervalSec
               <span className="text-slate-500"> {peer.node_state}{peer.kind === 'replica' ? ` · ${W.replica}` : ''}</span>
             </td>
             {renderPair(peer, key)}
-            <td className={`${cell} ${RESULT_STYLE[peer.result] ?? ''}`}>{peer.result}{peer.errors?.length ? ` (${peer.errors.length})` : ''}</td>
+            <td className={`${cell} ${RESULT_STYLE[peer.result] ?? ''}`} data-testid={`ha-repl-${kind}-result-${key}`}>
+              {peer.result}{peer.errors?.length ? ` (${peer.errors.length})` : ''}
+              {/* the first error's cause at once; the rest when the row is opened */}
+              {peer.errors?.length ? <span className="block text-12">{W.errorCodes[peer.errors[0].code] ?? peer.errors[0].code}</span> : null}
+            </td>
             <td className={cell}>
               <Button size="sm" variant="ghost" onClick={() => toggle(openKey)}>{open[openKey] ? W.hide : W.details}</Button>
             </td>

@@ -96,3 +96,12 @@ it('reads nothing while the dashboard is not in view or no database is logged in
   await render({ haDbs: [] });
   expect(q('ha-replication')).toBeNull();
 });
+
+it('names the first error at once in the result', async () => {
+  const a = answer(100, 100, 0);
+  a.databases[0].peers[0].result = 'partial';
+  a.databases[0].peers[0].errors = [{ section: 'active', code: 'peer_server_down', message: 'Failed to connect' }];
+  mocks.all.mockResolvedValue(a);
+  await render();
+  expect(q('ha-repl-copy-result-hadb|hamaster').textContent).toBe("partial (1)Cannot reach the peer's database server");
+});
