@@ -341,7 +341,7 @@ it('gets a plan, asks for the confirmations it needs, then runs with them and sh
     expect(onRunChange.mock.calls.map((c) => c[0])).toEqual(['r1']);
     mocks.status.mockResolvedValue({ uuid: 'r1', job_status: 'success', phase: 'done', steps: [], output: '' });
     await poll();
-    expect(onRunChange).toHaveBeenLastCalledWith(null);
+    expect(onRunChange).toHaveBeenLastCalledWith(null, undefined);
   } finally {
     vi.useRealTimers();
   }
@@ -535,7 +535,8 @@ it('keeps a resumed run whose state cannot be read, says so after a few tries, a
     const notice = container.querySelector('[data-testid="ha-job-poll-failing"]');
     expect(notice.textContent).toContain("The job's state could not be read 5 times in a row: no such job: r9");
     await click([...notice.querySelectorAll('button')].find((b) => b.textContent === 'Stop watching'));
-    expect(onRunChange).toHaveBeenLastCalledWith(null);
+    // Told as no longer watched (it may still run in CMS), not as ended.
+    expect(onRunChange).toHaveBeenLastCalledWith(null, { stillRunning: true });
     expect(container.querySelector('[data-testid="ha-job-not-watched"]')).not.toBeNull();
     expect(container.querySelector('[data-testid="ha-job-poll-failing"]')).toBeNull();
   } finally {

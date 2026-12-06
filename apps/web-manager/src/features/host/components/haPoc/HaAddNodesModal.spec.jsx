@@ -16,6 +16,7 @@ vi.mock('./HaAddNodesWizard', () => ({
       {hostUid}{resumeUuid ? ` resume ${resumeUuid}` : ''}
       <button type="button" onClick={() => onRunChange('r1')}>live</button>
       <button type="button" onClick={() => onRunChange(null)}>ended</button>
+      <button type="button" onClick={() => onRunChange(null, { stillRunning: true })}>unwatched</button>
     </div>
   ),
 }));
@@ -140,6 +141,37 @@ it('picks the run up again with a new wizard when it mounts again while the run 
   expect(document.querySelector('[data-testid="wizard"]').textContent).toContain('h1 resume r1');
   expect(store.getState().haAddNodes.session.seq).toBe(2);
   expect(closeButton()).toBeNull();
+  // Ended (told directly here): the run kept in the browser is looked at once and found ended.
+  mocks.status.mockResolvedValue({ uuid: 'r1', job_status: 'success', phase: 'done' });
   await act(async () => store.dispatch(haRunChanged(null)));
   expect(haRunLock()).toBeNull();
+});
+
+it('releases this tab on stop watching but keeps the run for the next look, which locks again while CMS still runs it', async () => {
+  await mount();
+  await act(async () => store.dispatch(openHaAddNodes('h1')));
+  await click(button('live'));
+  await click(button('unwatched'));
+  expect(haRunLock()).toBeNull();
+  expect(closeButton()).not.toBeNull();
+  expect(JSON.parse(localStorage.getItem(HA_RUN_HINT_KEY))).toEqual({ hostUid: 'h1', uuid: 'r1' });
+
+  // A reload: a new store, the same browser.
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  store = configureStore({ reducer: { user: () => ({ preferences: { uiLocale: 'en' } }), host: () => ({ hosts: [{ uid: 'h1', alias: 'hamaster' }], authorizedHosts: ['h1'] }), haAddNodes: haAddNodesReducer } });
+  mocks.status.mockResolvedValue({ uuid: 'r1', job_status: 'running', phase: 'run' });
+  await mount();
+  expect(mocks.status).toHaveBeenCalledWith('h1', 'r1', Number.MAX_SAFE_INTEGER);
+  expect(haRunLock()).toEqual({ hostUid: 'h1', uuid: 'r1' });
+  expect(document.querySelector('[data-testid="wizard"]').textContent).toContain('h1 resume r1');
+
+  // Stopped watching again, and this time CMS says it ended: forgotten on the next mounting.
+  await click(button('unwatched'));
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  mocks.status.mockResolvedValue({ uuid: 'r1', job_status: 'success', phase: 'done' });
+  await mount();
+  expect(haRunLock()).toBeNull();
+  expect(localStorage.getItem(HA_RUN_HINT_KEY)).toBeNull();
 });

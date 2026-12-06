@@ -10,7 +10,7 @@ import { Typography } from '../../../../components/ds/foundation/Typography';
 import { Steps } from '../../../../components/ds/layout/Steps';
 import { useCM } from '../../../../constants/useCM';
 import SshTargetCard from './SshTargetCard';
-import { POC_RECOVERY, STATE_STYLE, UNDO_ON_REQUEST, errorText, isJobLive, isSshConfirmed, newSshNode, pathProblems } from './haPocShared';
+import { NOT_WATCHED, POC_RECOVERY, STATE_STYLE, UNDO_ON_REQUEST, errorText, isJobLive, isSshConfirmed, newSshNode, pathProblems } from './haPocShared';
 import BulkSshTools from './BulkSshTools';
 import SshProblem, { NodeLoginFailure } from './SshProblem';
 import PlanView from './PlanView';
@@ -91,14 +91,16 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
   const [resumed, setResumed] = useState(null);
 
   // The window around it learns when a run (or its undo) goes on and when it ends: changes are refused meanwhile.
-  // Only changes are told (a resumed run is already known as going on).
+  // Only changes are told (a resumed run is already known as going on). A run no longer watched is
+  // told as such: it may still go on in CMS, so its window keeps it for the next look.
   const runLiveUuid = isJobLive(runJob) ? runJob.uuid : null;
+  const notWatched = runJob?.job_status === NOT_WATCHED;
   const reportedRun = useRef(null);
   useEffect(() => {
     if (runLiveUuid === reportedRun.current) return;
     reportedRun.current = runLiveUuid;
-    onRunChange?.(runLiveUuid);
-  }, [runLiveUuid, onRunChange]);
+    onRunChange?.(runLiveUuid, !runLiveUuid && notWatched ? { stillRunning: true } : undefined);
+  }, [runLiveUuid, notWatched, onRunChange]);
 
   useEffect(() => {
     let cancelled = false;

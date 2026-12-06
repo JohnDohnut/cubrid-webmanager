@@ -54,10 +54,11 @@ export default function HaAddNodesModal() {
     if (runAtMount.current) dispatch(haRunResumed(runAtMount.current));
   }, [dispatch]);
 
-  // Once, when the host of a run kept here is connected: still going on → locked and shown; else forgotten.
+  // Once per mounting, when the host of a run kept here is connected: still going on → locked and shown;
+  // ended → forgotten. (A run no longer watched stays kept, so a reload or the next mounting looks again.)
   const resumeChecked = useRef(false);
   useEffect(() => {
-    if (resumeChecked.current || session || running) return;
+    if (resumeChecked.current || running) return;
     const hint = readHint();
     if (!hint) {
       resumeChecked.current = true;
@@ -67,15 +68,17 @@ export default function HaAddNodesModal() {
     resumeChecked.current = true;
     hostApi.haAddNodesStatus(hint.hostUid, hint.uuid, Number.MAX_SAFE_INTEGER)
       .then((status) => {
-        if (isJobLive(status)) dispatch(haRunResumed(hint));
+        if (isJobLive({ ...status, uuid: hint.uuid })) dispatch(haRunResumed(hint));
         else writeHint(null);
       })
       .catch(() => { /* asked again on the next opening */ });
-  }, [authorizedHosts, session, running, dispatch]);
+  }, [authorizedHosts, running, dispatch]);
 
   const hostUid = session?.hostUid;
-  const onRunChange = useCallback((uuid) => {
-    writeHint(uuid ? { hostUid, uuid } : null);
+  // A run that ended is forgotten; one only no longer watched ({ stillRunning }) is kept for the next look.
+  const onRunChange = useCallback((uuid, { stillRunning = false } = {}) => {
+    if (uuid) writeHint({ hostUid, uuid });
+    else if (!stillRunning) writeHint(null);
     dispatch(haRunChanged(uuid ? { hostUid, uuid } : null));
   }, [dispatch, hostUid]);
   const onClose = useCallback(() => dispatch(closeHaAddNodes()), [dispatch]);
