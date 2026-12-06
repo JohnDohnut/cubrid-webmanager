@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import reducer, { closeHaAddNodes, haRunChanged, openHaAddNodes } from './haAddNodesSlice';
+import reducer, { closeHaAddNodes, haRunChanged, minimizeHaAddNodes, openHaAddNodes } from './haAddNodesSlice';
 
 const start = reducer(undefined, { type: '@@init' });
 
@@ -22,4 +22,14 @@ it('keeps the window of a run open, and opens it again rather than another host'
   expect(s.running).toBeNull();
   s = reducer(s, closeHaAddNodes());
   expect(s.session).toBeNull();
+});
+
+it('puts only a running window aside, and shows it again when opened or when the run ends', () => {
+  let s = reducer(reducer(start, openHaAddNodes('h1')), minimizeHaAddNodes());
+  expect(s.minimized).toBe(false);
+  s = reducer(s, haRunChanged({ hostUid: 'h1', uuid: 'r1' }));
+  s = reducer(s, minimizeHaAddNodes());
+  expect(s.minimized).toBe(true);
+  expect(reducer(s, openHaAddNodes('h2'))).toMatchObject({ minimized: false, session: { hostUid: 'h1', seq: 1 } });
+  expect(reducer(s, haRunChanged(null)).minimized).toBe(false);
 });

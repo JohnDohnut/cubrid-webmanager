@@ -19,6 +19,7 @@ vi.mock('./HaAddNodesWizard', () => ({
 }));
 import haAddNodesReducer, { openHaAddNodes } from '../../haAddNodesSlice';
 import { haRunLock } from '../../../../infrastructure/haRunLock';
+import { isAnyModalOpen } from '../../../../infrastructure/hooks/useAnyModalOpen';
 import HaAddNodesModal from './HaAddNodesModal';
 
 let container;
@@ -67,4 +68,31 @@ it('cannot be closed while its run goes on, and locks changes until it ends', as
   await click(button('ended'));
   expect(haRunLock()).toBeNull();
   expect(closeButton()).not.toBeNull();
+});
+
+it('is put aside during the run without stopping the wizard, and comes back from the bar or when the run ends', async () => {
+  await act(async () => store.dispatch(openHaAddNodes('h1')));
+  expect(button('Minimize')).toBeUndefined();
+  await click(button('live'));
+  expect(isAnyModalOpen()).toBe(true);
+
+  await click(button('Minimize'));
+  const layer = modal().parentElement;
+  expect(layer.className).toBe('hidden');
+  expect(layer.getAttribute('data-modal-layer')).toBeNull();
+  // Still mounted (its polling goes on), not counted as open (the app's polling goes on), still locked.
+  expect(document.querySelector('[data-testid="wizard"]')).not.toBeNull();
+  expect(isAnyModalOpen()).toBe(false);
+  expect(haRunLock()).toEqual({ hostUid: 'h1', uuid: 'r1' });
+  const bar = document.querySelector('[data-testid="ha-add-nodes-bar"]');
+  expect(bar.textContent).toContain('HA node add running on hamaster');
+
+  await click(button('Show'));
+  expect(modal().parentElement.className).not.toBe('hidden');
+  expect(document.querySelector('[data-testid="ha-add-nodes-bar"]')).toBeNull();
+
+  await click(button('Minimize'));
+  await click(button('ended'));
+  expect(modal().parentElement.className).not.toBe('hidden');
+  expect(haRunLock()).toBeNull();
 });
