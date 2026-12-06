@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { hostApi } from '../../hostApi';
 import { Button } from '../../../../components/ds/foundation/Button';
 import { Typography } from '../../../../components/ds/foundation/Typography';
-import { ENDED_UNWELL, POC_RECOVERY, STATE_STYLE, UNDO_ON_REQUEST, errorText, isJobLive, isPromoteStep } from './haPocShared';
+import { ENDED_UNWELL, NOT_WATCHED, POC_RECOVERY, POLL_FAILURE_NOTICE, STATE_STYLE, UNDO_ON_REQUEST, errorText, isJobLive, isPromoteStep } from './haPocShared';
 import FailureSummary from './FailureSummary';
 import { useHaJobPolling } from './useHaJobPolling';
 import StageSteps from './StageSteps';
@@ -130,6 +130,17 @@ export default function HaJobProgress({
         <span className="text-13">{L.nodes}: {job.nodes.map((n) => `${n.host} (${n.role}${n.new ? `, ${L.newNode}` : ''})`).join(', ')}</span>
       )}
       {job.requestError && <span className="text-13 text-rose-500">{job.requestError}</span>}
+      {/* Its state cannot be read (host disconnected, CMS restarted, the job gone): what failed, and the ways out. */}
+      {live && (job.pollFailures || 0) >= POLL_FAILURE_NOTICE && (
+        <div className="flex flex-col gap-2 p-3 rounded border border-rose-300 bg-rose-50 dark:bg-rose-500/10 text-13" data-testid="ha-job-poll-failing">
+          <span className="text-rose-600 dark:text-rose-300">{L.pollFailing(job.pollFailures, job.pollError)}</span>
+          <span>{L.pollFailingHint}</span>
+          <div>
+            <Button size="sm" variant="secondary" onClick={() => setJob((prev) => ({ ...prev, job_status: NOT_WATCHED }))}>{L.stopWatching}</Button>
+          </div>
+        </div>
+      )}
+      {job.job_status === NOT_WATCHED && <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-job-not-watched">{L.notWatchedNote}</span>}
       {undoLoginFailure && sshLabels && (
         <NodeLoginFailure failure={undoLoginFailure} causes={causes} labels={sshLabels} title={L.loginFailedTitle} testId="ha-undo-login-failed" />
       )}

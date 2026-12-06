@@ -19,7 +19,7 @@ vi.mock('./HaAddNodesWizard', () => ({
     </div>
   ),
 }));
-import haAddNodesReducer, { openHaAddNodes } from '../../haAddNodesSlice';
+import haAddNodesReducer, { haRunChanged, openHaAddNodes } from '../../haAddNodesSlice';
 import { haRunLock } from '../../../../infrastructure/haRunLock';
 import { isAnyModalOpen } from '../../../../infrastructure/hooks/useAnyModalOpen';
 import HaAddNodesModal, { HA_RUN_HINT_KEY } from './HaAddNodesModal';
@@ -126,4 +126,20 @@ it('forgets a run kept in this browser that has ended', async () => {
   expect(haRunLock()).toBeNull();
   expect(modal()).toBeNull();
   expect(localStorage.getItem(HA_RUN_HINT_KEY)).toBeNull();
+});
+
+it('picks the run up again with a new wizard when it mounts again while the run goes on (back from another page)', async () => {
+  await mount();
+  await act(async () => store.dispatch(openHaAddNodes('h1')));
+  await click(button('live'));
+  await act(async () => root.unmount());
+  // Away from the dashboard: the lock stays with the run.
+  expect(haRunLock()).toEqual({ hostUid: 'h1', uuid: 'r1' });
+  root = createRoot(container);
+  await mount();
+  expect(document.querySelector('[data-testid="wizard"]').textContent).toContain('h1 resume r1');
+  expect(store.getState().haAddNodes.session.seq).toBe(2);
+  expect(closeButton()).toBeNull();
+  await act(async () => store.dispatch(haRunChanged(null)));
+  expect(haRunLock()).toBeNull();
 });

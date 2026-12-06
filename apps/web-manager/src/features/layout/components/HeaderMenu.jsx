@@ -7,6 +7,7 @@ import { isCmsAdminHost } from '../../host/cmsAdmin';
 import { useCM } from '../../../constants/useCM';
 import { isDesktopApp } from '../../desktop/isDesktopApp';
 import { isAnyModalOpen } from '../../../infrastructure/hooks/useAnyModalOpen';
+import { haRunLock } from '../../../infrastructure/haRunLock';
 
 const NO_TABS = [];
 
@@ -29,6 +30,9 @@ export default function HeaderMenu({ folded = false }) {
   const navigate = useNavigate();
   const { selectedHostUid, highlightedHostUid, authorizedHosts, reconnectQueue, hosts } = useSelector((state) => state.host, shallowEqual);
   const dirtyTabs = useSelector((state) => state.layout?.dirtyTabs ?? NO_TABS, shallowEqual);
+  // Off while an HA node add runs: leaving the dashboard would drop its wizard.
+  const haRunning = useSelector((state) => Boolean(state.haAddNodes?.running));
+  const offWhileRunning = haRunning ? { disabled: true, title: CM.haAddSlave.runLocked } : {};
 
   const enabled = getMenuActionEnabled({ selectedHostUid, highlightedHostUid, authorizedHosts, reconnectQueue, hosts });
   // Only Edit Host, CMS Account Management and Host Engine Version are ever
@@ -45,7 +49,7 @@ export default function HeaderMenu({ folded = false }) {
         hostConnected: target.connected,
         cmsAdmin: id !== MENU_ACTIONS.cmsAccountManagement || isCmsAdminHost(hosts, selectedHostUid),
       }),
-      onClick: () => runMenuAction(id, { dispatch, CM, selectedHostUid, highlightedHostUid, navigate, dirtyTabs, anyModalOpen: isAnyModalOpen() }),
+      onClick: () => runMenuAction(id, { dispatch, CM, selectedHostUid, highlightedHostUid, navigate, dirtyTabs, anyModalOpen: isAnyModalOpen(), haRunning: Boolean(haRunLock()) }),
     };
   };
 
@@ -80,6 +84,7 @@ export default function HeaderMenu({ folded = false }) {
             icon="folder_open"
             label={CM.switchWorkspace}
             {...action(MENU_ACTIONS.switchWorkspace)}
+            {...offWhileRunning}
           />
           <MenuItem
             icon="upload_file"
@@ -90,6 +95,7 @@ export default function HeaderMenu({ folded = false }) {
             icon="drive_folder_upload"
             label={CM.importWorkspace}
             {...action(MENU_ACTIONS.importWorkspace)}
+            {...offWhileRunning}
           />
           <MenuDivider />
           <MenuItem

@@ -496,20 +496,49 @@ it('shows per node why CMS could not log in, when the plan does not start', asyn
   expect(button('Start').disabled).toBe(true);
 });
 
-it('shows at once a run found going on when the app opened, and releases it when it is not going on', async () => {
-  const record = { uuid: 'r9', action: 'run', startedAt: '', newNodes: [], existingNodes: [] };
-  mocks.jobs.mockResolvedValue([record]);
-  mocks.status.mockResolvedValue({ uuid: 'r9', job_status: 'running', phase: 'run', steps: [{ no: 1, stage: 'S1', id: 'precheck', title: 'Check this server', node: '', db: '', state: 'running' }], output: '' });
-  resumeUuid = 'r9';
+const haOne = { haDbNamesByHost: { h1: ['hadb'] }, databasesByHost: { h1: [{ dbname: 'hadb' }] }, activeDatabasesByHost: { h1: ['hadb'] } };
+const liveStatus = { uuid: 'r9', job_status: 'running', phase: 'run', steps: [{ no: 1, stage: 'S1', id: 'precheck', title: 'Check this server', node: '', db: '', state: 'running' }], output: '' };
+const remount = async () => {
+  await act(async () => root.unmount());
+  root = createRoot(container);
+};
+
+it('shows at once a run found going on when the app opened, by its own state, and releases one that ended', async () => {
   mocks.heartbeat.mockResolvedValue(heartbeat('master'));
-  await render({ haDbNamesByHost: { h1: ['hadb'] }, databasesByHost: { h1: [{ dbname: 'hadb' }] }, activeDatabasesByHost: { h1: ['hadb'] } });
+  mocks.status.mockResolvedValue(liveStatus);
+  resumeUuid = 'r9';
+  // Not among this host's latest runs (or the list unreadable): its own state still decides.
+  mocks.jobs.mockRejectedValue(new Error('jobs down'));
+  await render(haOne);
   expect(container.querySelector('[data-testid="ha-job-steps"]').textContent).toContain('Check this server');
   expect(onRunChange).not.toHaveBeenCalled();
 
-  await act(async () => root.unmount());
-  root = createRoot(container);
-  mocks.status.mockResolvedValue({ uuid: 'r9', job_status: 'success', phase: 'done', steps: [], output: '' });
-  await render({ haDbNamesByHost: { h1: ['hadb'] }, databasesByHost: { h1: [{ dbname: 'hadb' }] }, activeDatabasesByHost: { h1: ['hadb'] } });
+  await remount();
+  mocks.jobs.mockResolvedValue([]);
+  mocks.status.mockResolvedValue({ uuid: 'r9', job_status: 'failure', phase: 'done', error: 'not_started', steps: [], output: '' });
+  await render(haOne);
   expect(onRunChange).toHaveBeenLastCalledWith(null);
   expect(container.querySelector('[data-testid="ha-job-steps"]')).toBeNull();
+});
+
+it('keeps a resumed run whose state cannot be read, says so after a few tries, and can stop watching it', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    mocks.heartbeat.mockResolvedValue(heartbeat('master'));
+    mocks.jobs.mockResolvedValue([]);
+    mocks.status.mockRejectedValue(new Error('no such job: r9'));
+    resumeUuid = 'r9';
+    await render(haOne);
+    expect(onRunChange).not.toHaveBeenCalled();
+    expect(container.querySelector('[data-testid="ha-job-poll-failing"]')).toBeNull();
+    for (let i = 0; i < 4; i += 1) await act(async () => { await vi.advanceTimersByTimeAsync(1100); });
+    const notice = container.querySelector('[data-testid="ha-job-poll-failing"]');
+    expect(notice.textContent).toContain("The job's state could not be read 5 times in a row: no such job: r9");
+    await click([...notice.querySelectorAll('button')].find((b) => b.textContent === 'Stop watching'));
+    expect(onRunChange).toHaveBeenLastCalledWith(null);
+    expect(container.querySelector('[data-testid="ha-job-not-watched"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="ha-job-poll-failing"]')).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
 });

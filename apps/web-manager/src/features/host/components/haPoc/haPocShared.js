@@ -6,6 +6,7 @@ export const STATE_STYLE = {
   success: 'text-emerald-600',
   done: 'text-emerald-600',
   fail: 'text-rose-500',
+  failure: 'text-rose-500',
   failed: 'text-rose-500',
   rollback_failed: 'text-rose-500',
   rollback_blocked: 'text-rose-500',
@@ -18,9 +19,16 @@ export const STATE_STYLE = {
 
 // How a job ends (ha_add_nodes_status job_status): done, or failed / cancelled and undone (or not
 // entirely), or stopped: its script gone mid-way (interrupted), or a command that did not answer so
-// nothing was undone on top of it (rollback_blocked); those two are undone on request.
-export const TERMINAL_JOB_STATES = new Set(['success', 'fail', 'cancelled', 'interrupted', 'rolled_back', 'rollback_failed', 'rollback_blocked']);
+// nothing was undone on top of it (rollback_blocked); those two are undone on request. CMS itself
+// answers failure (error not_started) for a job whose script never wrote its first state.
+// The script writes running while it works (an undo too) and one of these when it ends (finish in
+// ha_add_nodes.sh); CMS adds interrupted and failure (ext_ha_add_nodes_status).
+export const TERMINAL_JOB_STATES = new Set(['success', 'fail', 'failure', 'cancelled', 'interrupted', 'rolled_back', 'rollback_failed', 'rollback_blocked']);
 export const UNDO_ON_REQUEST = new Set(['interrupted', 'rollback_blocked']);
+// The screen stopped following the job (its state could not be read); CMS may still run it.
+export const NOT_WATCHED = 'not_watched';
+// Polls failed in a row before the screen says so (one a second).
+export const POLL_FAILURE_NOTICE = 5;
 
 /**
  * A plan check's failure split by path where CMS lists them ("<node> cannot
@@ -43,13 +51,17 @@ export function pathProblems(detail) {
 export const POC_RECOVERY = false;
 
 /** A run that ended without success: failed, cancelled, stopped, or after an undo. */
-export const ENDED_UNWELL = new Set(['fail', 'cancelled', 'interrupted', 'rolled_back', 'rollback_failed', 'rollback_blocked']);
+export const ENDED_UNWELL = new Set(['fail', 'failure', 'cancelled', 'interrupted', 'rolled_back', 'rollback_failed', 'rollback_blocked']);
 
 /** The steps that promote a single server to an HA master (the convert_* ids). */
 export const isPromoteStep = (step) => String(step?.id ?? '').startsWith('convert_');
 
-/** Whether the job still needs polling: running, or ended but still rolling back. */
-export const isJobLive = (job) => Boolean(job?.uuid) && (!TERMINAL_JOB_STATES.has(job?.job_status) || job?.phase === 'rollback');
+/**
+ * Whether the job still needs polling (and holds the app's changes back): only while CMS says
+ * running (an undo is running too). Any other state, known or not, ends it, so a state this
+ * screen does not know never keeps the lock.
+ */
+export const isJobLive = (job) => Boolean(job?.uuid) && job?.job_status === 'running';
 
 export function errorText(err) {
   return err?.response?.data?.message || err?.message || String(err);

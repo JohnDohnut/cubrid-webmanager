@@ -111,21 +111,40 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
         const found = await Promise.all(recent.map((record) => hostApi.haAddNodesStatus(hostUid, record.uuid, Number.MAX_SAFE_INTEGER)
           .then((status) => ({ record, status }))
           .catch(() => null)));
+        if (!cancelled) setUnfinished(found.filter((f) => f && isUnfinished(f.status)));
+      })
+      .catch(() => { /* none to show */ });
+    return () => { cancelled = true; };
+  }, [hostUid]);
+
+  // The run found going on when the app opened (or this window mounted again): shown at once, its log
+  // coming with the polling. Its own state decides; this host's list of runs only adds the nodes an undo
+  // needs. A state that cannot be read keeps it shown (and the changes held back): the polling tries
+  // again and the screen offers to stop watching.
+  useEffect(() => {
+    if (!resumeUuid) return undefined;
+    let cancelled = false;
+    const show = (status, record) => {
+      reportedRun.current = resumeUuid;
+      setResumed(record ?? { uuid: resumeUuid, newNodes: [], existingNodes: [] });
+      setRunJob({ job_status: 'running', ...status, uuid: resumeUuid, steps: Array.isArray(status?.steps) ? status.steps : [], log: '', offset: 0 });
+      setStep(STEP_PROGRESS);
+    };
+    Promise.all([
+      hostApi.haAddNodesStatus(hostUid, resumeUuid, Number.MAX_SAFE_INTEGER),
+      hostApi.haAddNodesJobs(hostUid).catch(() => []),
+    ])
+      .then(([status, records]) => {
         if (cancelled) return;
-        setUnfinished(found.filter((f) => f && isUnfinished(f.status)));
-        if (!resumeUuid) return;
-        // The run found going on when the app opened: shown at once (its log comes with the polling).
-        const live = found.find((f) => f?.record.uuid === resumeUuid && isJobLive(f.status));
-        if (!live) {
+        if (!isJobLive({ ...status, uuid: resumeUuid })) {
           onRunChange?.(null);
           return;
         }
-        reportedRun.current = resumeUuid;
-        setResumed(live.record);
-        setRunJob({ ...live.status, uuid: resumeUuid, steps: Array.isArray(live.status.steps) ? live.status.steps : [], log: '', offset: 0 });
-        setStep(STEP_PROGRESS);
+        show(status, (Array.isArray(records) ? records : []).find((r) => r?.uuid === resumeUuid));
       })
-      .catch(() => { if (!cancelled && resumeUuid) onRunChange?.(null); });
+      .catch((err) => {
+        if (!cancelled) show({ pollFailures: 1, pollError: errorText(err) });
+      });
     return () => { cancelled = true; };
   }, [hostUid, resumeUuid, onRunChange]);
 

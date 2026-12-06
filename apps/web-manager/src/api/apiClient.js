@@ -3,7 +3,7 @@ import { nextSeq } from '../infrastructure/utils/singleFlight';
 import { isDesktopApp } from '../features/desktop/isDesktopApp';
 import { getCM, getStoredLocale } from '../constants/useCM';
 import { serverErrorText } from '../infrastructure/errors/serverErrorText';
-import { allowedWhileRunning, haRunLock } from '../infrastructure/haRunLock';
+import { HA_RUN_LOCKED_TYPE, allowedWhileRunning, haRunLock } from '../infrastructure/haRunLock';
 
 export const hostActions = {
   revokeHostLogin: (hostUid) => ({ type: 'host/revokeHostLogin', payload: hostUid }),
@@ -198,9 +198,8 @@ apiClient.interceptors.request.use((config) => {
 
 // POC (HA node add): while a run goes on, a request that changes something
 // is refused here, before it is sent (haRunLock.js lists what may go out).
-export const HA_RUN_LOCKED_TYPE = '/errors/ha/add_nodes_running';
 apiClient.interceptors.request.use((config) => {
-  if (!haRunLock() || allowedWhileRunning(config.method, config.url)) return config;
+  if (!haRunLock() || allowedWhileRunning(config.method, config.url, config.data)) return config;
   const message = getCM(getStoredLocale()).haAddSlave.runLocked;
   const error = new Error(message);
   error.__haRunLock = true;

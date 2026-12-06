@@ -1716,6 +1716,10 @@ export const CM = {
   },
   // POC (HA slave setup demo); not final wording.
   haSlavePoc: {
+    pollFailing: (n, error) => `The job's state could not be read ${n} times in a row${error ? `: ${error}` : ''}.`,
+    pollFailingHint: 'The job may still be running on the server. Check the host connection or reload the page; to stop waiting, stop watching it (changes are allowed again and this window can be closed).',
+    stopWatching: 'Stop watching',
+    notWatchedNote: 'No longer watched. The job may still be running on the server; open the wizard on this host again to see it.',
     downtime: (sec) => `Database down for ${sec} s`,
     stepOf: (no, count) => `Step ${no} / ${count}`,
     promoteGroup: 'Single DB → promote to HA master',

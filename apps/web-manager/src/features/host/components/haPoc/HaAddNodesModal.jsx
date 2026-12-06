@@ -43,9 +43,16 @@ export default function HaAddNodesModal() {
   const host = useSelector((state) => (state.host.hosts ?? []).find((h) => h.uid === session?.hostUid));
   const authorizedHosts = useSelector((state) => state.host.authorizedHosts);
 
+  // The lock follows the store, also while this window is not mounted (another page of the app): it is
+  // dropped only when the run ends or the store is cleared (logout, then this mounts again without one).
   useEffect(() => { setHaRunLock(running); }, [running]);
-  // The app's last word on leaving: no lock left behind.
-  useEffect(() => () => setHaRunLock(null), []);
+
+  // Mounted again while a run goes on (back from another page): its wizard was gone with its polling, so
+  // a new one picks the run up again.
+  const runAtMount = useRef(running);
+  useEffect(() => {
+    if (runAtMount.current) dispatch(haRunResumed(runAtMount.current));
+  }, [dispatch]);
 
   // Once, when the host of a run kept here is connected: still going on → locked and shown; else forgotten.
   const resumeChecked = useRef(false);

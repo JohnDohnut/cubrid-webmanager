@@ -1787,6 +1787,10 @@ export const CM_KO = {
   },
   // POC(HA Slave 구성 시연용), 최종 문구 아님.
   haSlavePoc: {
+    pollFailing: (n, error) => `작업 상태를 ${n}번 연속 읽지 못했습니다${error ? `: ${error}` : ''}.`,
+    pollFailingHint: '서버에서는 작업이 계속되고 있을 수 있습니다. 호스트 연결을 확인하거나 화면을 새로 고침하세요. 더 기다리지 않으려면 그만 보기를 누르세요(변경 잠금이 풀리고 이 창을 닫을 수 있음).',
+    stopWatching: '그만 보기',
+    notWatchedNote: '더 이상 따라가지 않습니다. 서버에서는 작업이 계속되고 있을 수 있으니, 이 호스트에서 위자드를 다시 열어 확인하세요.',
     downtime: (sec) => `DB 중단 ${sec}초`,
     stepOf: (no, count) => `단계 ${no} / ${count}`,
     promoteGroup: '싱글 DB → HA Master 승격',

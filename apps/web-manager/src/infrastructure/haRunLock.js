@@ -5,7 +5,27 @@
 // are listed here, so a request not listed is refused (a new route is
 // refused until it is added here).
 
+import { CM as CM_EN } from '../constants/cmLabels';
+import { CM_KO } from '../constants/cmLabels.ko';
+
 let lock = null; // { hostUid, uuid } or null
+
+/** The problem type of a request refused here (apiClient sets it on the error). */
+export const HA_RUN_LOCKED_TYPE = '/errors/ha/add_nodes_running';
+const LOCKED_TEXTS = new Set([CM_EN.haAddSlave.runLocked, CM_KO.haAddSlave.runLocked]);
+
+/**
+ * Whether an error (as a screen holds it: the error, its answer, or only its text, in either language)
+ * is a change refused while a run goes on, so that a failure window can say why at once.
+ */
+export const isHaRunLockedError = (error) => {
+  if (!error) return false;
+  if (typeof error === 'string') return LOCKED_TEXTS.has(error);
+  return Boolean(error.__haRunLock)
+    || error.type === HA_RUN_LOCKED_TYPE
+    || error.response?.data?.type === HA_RUN_LOCKED_TYPE
+    || LOCKED_TEXTS.has(error.message);
+};
 
 export const setHaRunLock = (running) => {
   lock = running ? { hostUid: running.hostUid, uuid: running.uuid } : null;
@@ -19,8 +39,8 @@ const ALLOWED_WHILE_RUNNING = [
   /^auth\//,
   /^user\/preferences$/,
   /^cms-auth\/test$/,
-  // A host's login again (reconnect), with its saved settings or changed ones.
-  new RegExp(`^${HOST}/cms-auth/(login|connect|test)$`),
+  // A host's login again (reconnect), with its saved settings or changed ones, and its logout (the app's own session).
+  new RegExp(`^${HOST}/cms-auth/(login|connect|test|disconnect)$`),
   // Database login and logout (the app's session only).
   new RegExp(`^${HOST}/database/users/(login|login-with-profile|logout)/${HOST}$`),
   new RegExp(`^${HOST}/database/users/verify$`),
@@ -32,9 +52,12 @@ const ALLOWED_WHILE_RUNNING = [
   new RegExp(`^${HOST}/file/checkfile$`),
   new RegExp(`^${HOST}/ha/heartbeat-list$`),
   new RegExp(`^${HOST}/cms-config/stat-dump/${HOST}/watcher/(start|stop)$`),
-  // The run's own requests (not a second start).
-  new RegExp(`^${HOST}/ha/add-nodes/(check-connection|jobs|status|cancel|rollback|cleanup)$`),
+  // Reading runs (not a second start).
+  new RegExp(`^${HOST}/ha/add-nodes/(check-connection|jobs|status)$`),
 ];
+
+// What the run itself may do to its own job (on its host, with its uuid): stop it, undo it, clean up after it.
+const RUN_OWN = /^([^/]+)\/ha\/add-nodes\/(cancel|rollback|cleanup)$/;
 
 const pathOf = (url) => (url || '')
   .replace(/^https?:\/\/[^/]+/i, '')
@@ -42,10 +65,24 @@ const pathOf = (url) => (url || '')
   .replace(/^\/+/, '')
   .replace(/^api\//i, '');
 
-/** Whether this request may go out while a run goes on: reads, and the listed POSTs. */
-export const allowedWhileRunning = (method, url) => {
+const uuidOf = (data) => {
+  if (data && typeof data === 'object') return data.uuid;
+  try {
+    return JSON.parse(data)?.uuid;
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * Whether this request may go out while `running` ({ hostUid, uuid }) goes on: reads, the listed POSTs,
+ * and the run's own cancel, undo and cleanup.
+ */
+export const allowedWhileRunning = (method, url, data, running = lock) => {
   const m = (method || 'get').toLowerCase();
   if (m === 'get' || m === 'head' || m === 'options') return true;
   const path = pathOf(url);
+  const own = RUN_OWN.exec(path);
+  if (own) return Boolean(running) && decodeURIComponent(own[1]) === running.hostUid && uuidOf(data) === running.uuid;
   return ALLOWED_WHILE_RUNNING.some((re) => re.test(path));
 };

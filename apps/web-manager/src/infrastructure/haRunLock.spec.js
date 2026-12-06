@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { allowedWhileRunning } from './haRunLock';
+import { allowedWhileRunning, isHaRunLockedError } from './haRunLock';
 
 const H = 'host-1-aaaaaaaaaaaaaaaa';
 
@@ -13,6 +13,7 @@ const cases = [
   ['post', `/${H}/cms-auth/login`, true],
   ['post', `/${H}/cms-auth/connect`, true],
   ['post', `/${H}/cms-auth/test`, true],
+  ['post', `/${H}/cms-auth/disconnect`, true],
   ['post', `/${H}/database/users/login/demodb`, true],
   ['post', `/${H}/database/users/login-with-profile/demodb`, true],
   ['post', `/${H}/database/users/logout/demodb`, true],
@@ -29,16 +30,12 @@ const cases = [
   ['post', `/${H}/cms-config/stat-dump/demodb/watcher/stop`, true],
   ['post', `/${H}/ha/add-nodes/status`, true],
   ['post', `/${H}/ha/add-nodes/jobs`, true],
-  ['post', `/${H}/ha/add-nodes/cancel`, true],
-  ['post', `/${H}/ha/add-nodes/rollback`, true],
-  ['post', `/${H}/ha/add-nodes/cleanup`, true],
   ['post', `/${H}/ha/add-nodes/check-connection`, true],
   ['get', `/${H}/database/start-info`, true],
   [undefined, `/${H}/broker/list`, true],
   // changes: refused
   ['post', `/${H}/ha/add-nodes/start`, false],
   ['post', `/${H}/ha/reload`, false],
-  ['post', `/${H}/cms-auth/disconnect`, false],
   ['post', `/${H}/database/start/demodb`, false],
   ['post', `/${H}/database/stop/demodb`, false],
   ['post', `/${H}/database/restart/demodb`, false],
@@ -99,8 +96,31 @@ const cases = [
   ['post', `/${H}/something/new`, false],
 ];
 
+const RUN = { hostUid: H, uuid: 'r1' };
+
 it.each(cases)('%s %s → allowed %s', (method, url, allowed) => {
-  expect(allowedWhileRunning(method, url)).toBe(allowed);
+  expect(allowedWhileRunning(method, url, {}, RUN)).toBe(allowed);
+});
+
+it('lets the run stop, undo and clean up only its own job', () => {
+  for (const op of ['cancel', 'rollback', 'cleanup']) {
+    expect(allowedWhileRunning('post', `/${H}/ha/add-nodes/${op}`, { uuid: 'r1' }, RUN)).toBe(true);
+    expect(allowedWhileRunning('post', `/${H}/ha/add-nodes/${op}`, JSON.stringify({ uuid: 'r1' }), RUN)).toBe(true);
+    expect(allowedWhileRunning('post', `/${H}/ha/add-nodes/${op}`, { uuid: 'r2' }, RUN)).toBe(false);
+    expect(allowedWhileRunning('post', `/other-host/ha/add-nodes/${op}`, { uuid: 'r1' }, RUN)).toBe(false);
+    expect(allowedWhileRunning('post', `/${H}/ha/add-nodes/${op}`, undefined, RUN)).toBe(false);
+  }
+});
+
+it('tells a refused change from other errors, in either language and in any form a screen keeps', () => {
+  expect(isHaRunLockedError('An HA node add is running. Changes are blocked until it ends.')).toBe(true);
+  expect(isHaRunLockedError('HA 노드 추가가 실행 중이라 끝날 때까지 변경할 수 없습니다.')).toBe(true);
+  expect(isHaRunLockedError({ __haRunLock: true })).toBe(true);
+  expect(isHaRunLockedError({ response: { data: { type: '/errors/ha/add_nodes_running' } } })).toBe(true);
+  expect(isHaRunLockedError({ message: 'HA 노드 추가가 실행 중이라 끝날 때까지 변경할 수 없습니다.' })).toBe(true);
+  expect(isHaRunLockedError('Database not found')).toBe(false);
+  expect(isHaRunLockedError({ message: 'timeout' })).toBe(false);
+  expect(isHaRunLockedError(null)).toBe(false);
 });
 
 it('reads the path the same with a base URL, a query or /api in front', () => {

@@ -8,6 +8,7 @@ const POLL_MS = 1000;
  * Polls a job (plan or run) for its state, its steps, the plan and the log
  * after `offset` while it is live. `job` is the caller's state: { uuid,
  * job_status, phase, steps, log, offset, ... }; each answer is merged into it.
+ * A failed poll is counted (pollFailures, pollError) until one succeeds again.
  */
 export function useHaJobPolling(hostUid, job, setJob) {
   const live = isJobLive(job);
@@ -30,10 +31,16 @@ export function useHaJobPolling(hostUid, job, setJob) {
             steps: Array.isArray(res.steps) ? res.steps : prev.steps,
             log: prev.log + chunk,
             offset,
+            pollFailures: 0,
+            pollError: null,
           }
           : prev));
       } catch (err) {
-        if (!stopped) setJob((prev) => (prev?.uuid === uuid ? { ...prev, requestError: errorText(err) } : prev));
+        if (!stopped) {
+          setJob((prev) => (prev?.uuid === uuid
+            ? { ...prev, pollFailures: (prev.pollFailures || 0) + 1, pollError: errorText(err) }
+            : prev));
+        }
       }
     }, POLL_MS);
     return () => {
