@@ -1,18 +1,38 @@
-import React, { useCallback, useEffect } from 'react';
+import React, { useCallback, useEffect, useRef } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { Modal } from '../../../../components/ds/layout/Modal';
 import { Button } from '../../../../components/ds/foundation/Button';
 import { useCM } from '../../../../constants/useCM';
 import { setHaRunLock } from '../../../../infrastructure/haRunLock';
-import { closeHaAddNodes, haRunChanged, minimizeHaAddNodes, openHaAddNodes } from '../../haAddNodesSlice';
+import { closeHaAddNodes, haRunChanged, haRunResumed, minimizeHaAddNodes, openHaAddNodes } from '../../haAddNodesSlice';
+import { hostApi } from '../../hostApi';
+import { isJobLive } from './haPocShared';
 import HaAddNodesWizard from './HaAddNodesWizard';
+
+// The run going on, kept in this browser so that a reload (or the app opened again) finds it: { hostUid, uuid }.
+export const HA_RUN_HINT_KEY = 'cwm-ha-add-nodes-run';
+const readHint = () => {
+  try {
+    const hint = JSON.parse(localStorage.getItem(HA_RUN_HINT_KEY));
+    return hint?.hostUid && hint?.uuid ? hint : null;
+  } catch {
+    return null;
+  }
+};
+const writeHint = (hint) => {
+  try {
+    if (hint) localStorage.setItem(HA_RUN_HINT_KEY, JSON.stringify(hint));
+    else localStorage.removeItem(HA_RUN_HINT_KEY);
+  } catch { /* storage unusable: a reload loses the lock */ }
+};
 
 /**
  * POC (HA node add): the wizard in a window over the app. While its run goes
  * on the window cannot be closed and requests that change anything, on any
  * host, are refused (haRunLock). It can be put aside meanwhile: the wizard
  * stays mounted (its polling goes on), a bar at the bottom brings it back,
- * and the app can be read.
+ * and the app can be read. A run going on when the app opens (kept in this
+ * browser) is locked and shown again once its host is connected.
  */
 export default function HaAddNodesModal() {
   const CM = useCM();
@@ -21,13 +41,34 @@ export default function HaAddNodesModal() {
   const running = useSelector((state) => state.haAddNodes?.running);
   const minimized = useSelector((state) => Boolean(state.haAddNodes?.minimized));
   const host = useSelector((state) => (state.host.hosts ?? []).find((h) => h.uid === session?.hostUid));
+  const authorizedHosts = useSelector((state) => state.host.authorizedHosts);
 
   useEffect(() => { setHaRunLock(running); }, [running]);
   // The app's last word on leaving: no lock left behind.
   useEffect(() => () => setHaRunLock(null), []);
 
+  // Once, when the host of a run kept here is connected: still going on → locked and shown; else forgotten.
+  const resumeChecked = useRef(false);
+  useEffect(() => {
+    if (resumeChecked.current || session || running) return;
+    const hint = readHint();
+    if (!hint) {
+      resumeChecked.current = true;
+      return;
+    }
+    if (!authorizedHosts?.includes(hint.hostUid)) return;
+    resumeChecked.current = true;
+    hostApi.haAddNodesStatus(hint.hostUid, hint.uuid, Number.MAX_SAFE_INTEGER)
+      .then((status) => {
+        if (isJobLive(status)) dispatch(haRunResumed(hint));
+        else writeHint(null);
+      })
+      .catch(() => { /* asked again on the next opening */ });
+  }, [authorizedHosts, session, running, dispatch]);
+
   const hostUid = session?.hostUid;
   const onRunChange = useCallback((uuid) => {
+    writeHint(uuid ? { hostUid, uuid } : null);
     dispatch(haRunChanged(uuid ? { hostUid, uuid } : null));
   }, [dispatch, hostUid]);
   const onClose = useCallback(() => dispatch(closeHaAddNodes()), [dispatch]);
@@ -48,7 +89,7 @@ export default function HaAddNodesModal() {
         footer={running ? <Button variant="secondary" onClick={() => dispatch(minimizeHaAddNodes())}>{W.minimize}</Button> : null}
         testId="ha-add-nodes"
       >
-        <HaAddNodesWizard key={`${hostUid}:${session.seq}`} hostUid={hostUid} onRunChange={onRunChange} />
+        <HaAddNodesWizard key={`${hostUid}:${session.seq}`} hostUid={hostUid} onRunChange={onRunChange} resumeUuid={session.resumeUuid} />
       </Modal>
       {minimized && (
         <div

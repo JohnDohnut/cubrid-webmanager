@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useSelector } from 'react-redux';
 import { hostApi } from '../../hostApi';
 import { dbKey } from '../../../database/dbKey';
@@ -50,7 +50,7 @@ const roleOf = (node) => {
   return state === 'replica' || state === 'master' ? state : 'slave';
 };
 
-export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onRunChange }) {
+export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onRunChange, resumeUuid }) {
   const CM = useCM();
   const L = CM.haSlavePoc;
   const W = CM.haAddSlave;
@@ -91,9 +91,14 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
   const [resumed, setResumed] = useState(null);
 
   // The window around it learns when a run (or its undo) goes on and when it ends: changes are refused meanwhile.
+  // Only changes are told (a resumed run is already known as going on).
   const runLiveUuid = isJobLive(runJob) ? runJob.uuid : null;
-  useEffect(() => { onRunChange?.(runLiveUuid); }, [runLiveUuid, onRunChange]);
-  useEffect(() => () => onRunChange?.(null), [onRunChange]);
+  const reportedRun = useRef(null);
+  useEffect(() => {
+    if (runLiveUuid === reportedRun.current) return;
+    reportedRun.current = runLiveUuid;
+    onRunChange?.(runLiveUuid);
+  }, [runLiveUuid, onRunChange]);
 
   useEffect(() => {
     let cancelled = false;
@@ -106,11 +111,23 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
         const found = await Promise.all(recent.map((record) => hostApi.haAddNodesStatus(hostUid, record.uuid, Number.MAX_SAFE_INTEGER)
           .then((status) => ({ record, status }))
           .catch(() => null)));
-        if (!cancelled) setUnfinished(found.filter((f) => f && isUnfinished(f.status)));
+        if (cancelled) return;
+        setUnfinished(found.filter((f) => f && isUnfinished(f.status)));
+        if (!resumeUuid) return;
+        // The run found going on when the app opened: shown at once (its log comes with the polling).
+        const live = found.find((f) => f?.record.uuid === resumeUuid && isJobLive(f.status));
+        if (!live) {
+          onRunChange?.(null);
+          return;
+        }
+        reportedRun.current = resumeUuid;
+        setResumed(live.record);
+        setRunJob({ ...live.status, uuid: resumeUuid, steps: Array.isArray(live.status.steps) ? live.status.steps : [], log: '', offset: 0 });
+        setStep(STEP_PROGRESS);
       })
-      .catch(() => { /* none to show */ });
+      .catch(() => { if (!cancelled && resumeUuid) onRunChange?.(null); });
     return () => { cancelled = true; };
-  }, [hostUid]);
+  }, [hostUid, resumeUuid, onRunChange]);
 
   const openUnfinished = async ({ record }) => {
     setStartError(null);

@@ -7,11 +7,13 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 vi.hoisted(() => {
   window.matchMedia ??= () => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined });
 });
+const mocks = vi.hoisted(() => ({ status: vi.fn() }));
+vi.mock('../../hostApi', () => ({ hostApi: { haAddNodesStatus: mocks.status } }));
 // The wizard itself is tested on its own; here it only reports a run going live and ending.
 vi.mock('./HaAddNodesWizard', () => ({
-  default: ({ hostUid, onRunChange }) => (
+  default: ({ hostUid, onRunChange, resumeUuid }) => (
     <div data-testid="wizard">
-      {hostUid}
+      {hostUid}{resumeUuid ? ` resume ${resumeUuid}` : ''}
       <button type="button" onClick={() => onRunChange('r1')}>live</button>
       <button type="button" onClick={() => onRunChange(null)}>ended</button>
     </div>
@@ -20,20 +22,25 @@ vi.mock('./HaAddNodesWizard', () => ({
 import haAddNodesReducer, { openHaAddNodes } from '../../haAddNodesSlice';
 import { haRunLock } from '../../../../infrastructure/haRunLock';
 import { isAnyModalOpen } from '../../../../infrastructure/hooks/useAnyModalOpen';
-import HaAddNodesModal from './HaAddNodesModal';
+import HaAddNodesModal, { HA_RUN_HINT_KEY } from './HaAddNodesModal';
 
 let container;
 let root;
 let store;
 
+const mount = async () => {
+  await act(async () => root.render(<Provider store={store}><HaAddNodesModal /></Provider>));
+};
+
 beforeEach(async () => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  vi.resetAllMocks();
+  localStorage.removeItem(HA_RUN_HINT_KEY);
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
-  const fixed = { user: () => ({ preferences: { uiLocale: 'en' } }), host: () => ({ hosts: [{ uid: 'h1', alias: 'hamaster' }] }) };
+  const fixed = { user: () => ({ preferences: { uiLocale: 'en' } }), host: () => ({ hosts: [{ uid: 'h1', alias: 'hamaster' }], authorizedHosts: ['h1'] }) };
   store = configureStore({ reducer: { ...fixed, haAddNodes: haAddNodesReducer } });
-  await act(async () => root.render(<Provider store={store}><HaAddNodesModal /></Provider>));
 });
 
 afterEach(async () => {
@@ -48,6 +55,7 @@ const button = (name) => [...document.querySelectorAll('button')].find((b) => b.
 const click = (el) => act(async () => el.click());
 
 it('shows the wizard of the host in a window, which closes while nothing runs', async () => {
+  await mount();
   expect(modal()).toBeNull();
   await act(async () => store.dispatch(openHaAddNodes('h1')));
   expect(modal().textContent).toContain('Add HA nodes: hamaster');
@@ -57,9 +65,11 @@ it('shows the wizard of the host in a window, which closes while nothing runs', 
 });
 
 it('cannot be closed while its run goes on, and locks changes until it ends', async () => {
+  await mount();
   await act(async () => store.dispatch(openHaAddNodes('h1')));
   await click(button('live'));
   expect(store.getState().haAddNodes.running).toEqual({ hostUid: 'h1', uuid: 'r1' });
+  expect(JSON.parse(localStorage.getItem(HA_RUN_HINT_KEY))).toEqual({ hostUid: 'h1', uuid: 'r1' });
   expect(haRunLock()).toEqual({ hostUid: 'h1', uuid: 'r1' });
   expect(closeButton()).toBeNull();
   await act(async () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })));
@@ -67,10 +77,12 @@ it('cannot be closed while its run goes on, and locks changes until it ends', as
 
   await click(button('ended'));
   expect(haRunLock()).toBeNull();
+  expect(localStorage.getItem(HA_RUN_HINT_KEY)).toBeNull();
   expect(closeButton()).not.toBeNull();
 });
 
 it('is put aside during the run without stopping the wizard, and comes back from the bar or when the run ends', async () => {
+  await mount();
   await act(async () => store.dispatch(openHaAddNodes('h1')));
   expect(button('Minimize')).toBeUndefined();
   await click(button('live'));
@@ -95,4 +107,23 @@ it('is put aside during the run without stopping the wizard, and comes back from
   await click(button('ended'));
   expect(modal().parentElement.className).not.toBe('hidden');
   expect(haRunLock()).toBeNull();
+});
+
+it('when the app opens, locks and shows again a run kept in this browser that is still going on', async () => {
+  localStorage.setItem(HA_RUN_HINT_KEY, JSON.stringify({ hostUid: 'h1', uuid: 'r7' }));
+  mocks.status.mockResolvedValue({ uuid: 'r7', job_status: 'running', phase: 'run' });
+  await mount();
+  expect(mocks.status).toHaveBeenCalledWith('h1', 'r7', Number.MAX_SAFE_INTEGER);
+  expect(haRunLock()).toEqual({ hostUid: 'h1', uuid: 'r7' });
+  expect(document.querySelector('[data-testid="wizard"]').textContent).toContain('h1 resume r7');
+  expect(closeButton()).toBeNull();
+});
+
+it('forgets a run kept in this browser that has ended', async () => {
+  localStorage.setItem(HA_RUN_HINT_KEY, JSON.stringify({ hostUid: 'h1', uuid: 'r7' }));
+  mocks.status.mockResolvedValue({ uuid: 'r7', job_status: 'success', phase: 'done' });
+  await mount();
+  expect(haRunLock()).toBeNull();
+  expect(modal()).toBeNull();
+  expect(localStorage.getItem(HA_RUN_HINT_KEY)).toBeNull();
 });

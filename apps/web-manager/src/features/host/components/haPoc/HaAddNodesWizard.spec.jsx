@@ -19,8 +19,9 @@ let container;
 let root;
 // Undo and cleanup are off in the POC; the tests of them switch them on.
 let recovery = false;
-// The window's callback: the live run's uuid, or null.
+// The window's callback: the live run's uuid, or null; and a run to show at once.
 let onRunChange;
+let resumeUuid;
 
 beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -28,6 +29,7 @@ beforeEach(() => {
   mocks.jobs.mockResolvedValue([]);
   recovery = false;
   onRunChange = vi.fn();
+  resumeUuid = undefined;
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
@@ -46,7 +48,7 @@ const render = (database) => act(async () => {
     database,
   };
   const store = configureStore({ reducer: Object.fromEntries(Object.entries(fixed).map(([key, value]) => [key, () => value])) });
-  root.render(<Provider store={store}><HaAddNodesWizard hostUid="h1" recovery={recovery} onRunChange={onRunChange} /></Provider>);
+  root.render(<Provider store={store}><HaAddNodesWizard hostUid="h1" recovery={recovery} onRunChange={onRunChange} resumeUuid={resumeUuid} /></Provider>);
 });
 
 const text = () => container.textContent;
@@ -336,7 +338,7 @@ it('gets a plan, asks for the confirmations it needs, then runs with them and sh
     await poll();
     expect(container.querySelector('[data-testid="ha-job-steps"]').textContent).toContain('Check this serverrunning');
     // The plan did not lock anything; the run does, until it ends.
-    expect(onRunChange.mock.calls.map((c) => c[0])).toEqual([null, 'r1']);
+    expect(onRunChange.mock.calls.map((c) => c[0])).toEqual(['r1']);
     mocks.status.mockResolvedValue({ uuid: 'r1', job_status: 'success', phase: 'done', steps: [], output: '' });
     await poll();
     expect(onRunChange).toHaveBeenLastCalledWith(null);
@@ -492,4 +494,22 @@ it('shows per node why CMS could not log in, when the plan does not start', asyn
   expect(container.querySelector('[data-testid="ha-login-failed-ns1"]')).toBeNull();
   expect(mocks.status).not.toHaveBeenCalled();
   expect(button('Start').disabled).toBe(true);
+});
+
+it('shows at once a run found going on when the app opened, and releases it when it is not going on', async () => {
+  const record = { uuid: 'r9', action: 'run', startedAt: '', newNodes: [], existingNodes: [] };
+  mocks.jobs.mockResolvedValue([record]);
+  mocks.status.mockResolvedValue({ uuid: 'r9', job_status: 'running', phase: 'run', steps: [{ no: 1, stage: 'S1', id: 'precheck', title: 'Check this server', node: '', db: '', state: 'running' }], output: '' });
+  resumeUuid = 'r9';
+  mocks.heartbeat.mockResolvedValue(heartbeat('master'));
+  await render({ haDbNamesByHost: { h1: ['hadb'] }, databasesByHost: { h1: [{ dbname: 'hadb' }] }, activeDatabasesByHost: { h1: ['hadb'] } });
+  expect(container.querySelector('[data-testid="ha-job-steps"]').textContent).toContain('Check this server');
+  expect(onRunChange).not.toHaveBeenCalled();
+
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  mocks.status.mockResolvedValue({ uuid: 'r9', job_status: 'success', phase: 'done', steps: [], output: '' });
+  await render({ haDbNamesByHost: { h1: ['hadb'] }, databasesByHost: { h1: [{ dbname: 'hadb' }] }, activeDatabasesByHost: { h1: ['hadb'] } });
+  expect(onRunChange).toHaveBeenLastCalledWith(null);
+  expect(container.querySelector('[data-testid="ha-job-steps"]')).toBeNull();
 });
