@@ -50,7 +50,7 @@ const roleOf = (node) => {
   return state === 'replica' || state === 'master' ? state : 'slave';
 };
 
-export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY }) {
+export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onRunChange }) {
   const CM = useCM();
   const L = CM.haSlavePoc;
   const W = CM.haAddSlave;
@@ -89,6 +89,11 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY }) {
   // can be undone: { record, status }. A run opened from here holds no password (`resumed`).
   const [unfinished, setUnfinished] = useState([]);
   const [resumed, setResumed] = useState(null);
+
+  // The window around it learns when a run (or its undo) goes on and when it ends: changes are refused meanwhile.
+  const runLiveUuid = isJobLive(runJob) ? runJob.uuid : null;
+  useEffect(() => { onRunChange?.(runLiveUuid); }, [runLiveUuid, onRunChange]);
+  useEffect(() => () => onRunChange?.(null), [onRunChange]);
 
   useEffect(() => {
     let cancelled = false;
@@ -246,7 +251,7 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY }) {
   const sshLabels = (hostLabel) => ({ host: hostLabel, sshPort: L.sshPort, osUser: L.osUser, osPassword: L.osPassword, acceptFingerprint: W.acceptNodeFingerprint });
 
   return (
-    <div className="flex-1 overflow-auto p-6 flex flex-col gap-8 max-w-5xl">
+    <div className="flex flex-col gap-8">
       <div className="pb-6">
         <Steps steps={stepNames} currentStep={step} />
       </div>

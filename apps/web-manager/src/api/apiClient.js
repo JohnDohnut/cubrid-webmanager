@@ -3,6 +3,7 @@ import { nextSeq } from '../infrastructure/utils/singleFlight';
 import { isDesktopApp } from '../features/desktop/isDesktopApp';
 import { getCM, getStoredLocale } from '../constants/useCM';
 import { serverErrorText } from '../infrastructure/errors/serverErrorText';
+import { allowedWhileRunning, haRunLock } from '../infrastructure/haRunLock';
 
 export const hostActions = {
   revokeHostLogin: (hostUid) => ({ type: 'host/revokeHostLogin', payload: hostUid }),
@@ -193,6 +194,19 @@ apiClient.interceptors.request.use((config) => {
   // note further down for why a fixed time window isn't enough.
   config.__issuedAt = Date.now();
   return config;
+});
+
+// POC (HA node add): while a run goes on, a request that changes something
+// is refused here, before it is sent (haRunLock.js lists what may go out).
+export const HA_RUN_LOCKED_TYPE = '/errors/ha/add_nodes_running';
+apiClient.interceptors.request.use((config) => {
+  if (!haRunLock() || allowedWhileRunning(config.method, config.url)) return config;
+  const message = getCM(getStoredLocale()).haAddSlave.runLocked;
+  const error = new Error(message);
+  error.__haRunLock = true;
+  error.config = config;
+  error.response = { status: 423, data: { type: HA_RUN_LOCKED_TYPE, message } };
+  return Promise.reject(error);
 });
 
 // This tab's app session: { expiresAt, expiresIn, user? } or null (see setAppSession).
@@ -680,6 +694,8 @@ apiClient.interceptors.response.use(
     return rawData;
   },
   async (error) => {
+    // Refused before it was sent (a change while an HA node add runs): nothing to count or retry.
+    if (error?.__haRunLock) return Promise.reject(error);
     const originalRequest = error.config;
     const apiData = error.response?.data;
     const statusCode = error.response?.status;

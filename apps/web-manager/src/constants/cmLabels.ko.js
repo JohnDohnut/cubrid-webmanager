@@ -1640,6 +1640,7 @@ export const CM_KO = {
   haAddSlave: {
     menu: 'HA 노드 추가 (POC)',
     tab: (host) => `HA 노드 추가: ${host}`,
+    runLocked: 'HA 노드 추가가 실행 중이라 끝날 때까지 변경할 수 없습니다.',
     stepTarget: '대상',
     stepNewNodes: '추가할 노드',
     stepReplicas: '기존 노드 접속 정보',

@@ -19,12 +19,15 @@ let container;
 let root;
 // Undo and cleanup are off in the POC; the tests of them switch them on.
 let recovery = false;
+// The window's callback: the live run's uuid, or null.
+let onRunChange;
 
 beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   vi.resetAllMocks();
   mocks.jobs.mockResolvedValue([]);
   recovery = false;
+  onRunChange = vi.fn();
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
@@ -43,7 +46,7 @@ const render = (database) => act(async () => {
     database,
   };
   const store = configureStore({ reducer: Object.fromEntries(Object.entries(fixed).map(([key, value]) => [key, () => value])) });
-  root.render(<Provider store={store}><HaAddNodesWizard hostUid="h1" recovery={recovery} /></Provider>);
+  root.render(<Provider store={store}><HaAddNodesWizard hostUid="h1" recovery={recovery} onRunChange={onRunChange} /></Provider>);
 });
 
 const text = () => container.textContent;
@@ -332,6 +335,11 @@ it('gets a plan, asks for the confirmations it needs, then runs with them and sh
     expect(runReq).not.toHaveProperty('checkDbNames');
     await poll();
     expect(container.querySelector('[data-testid="ha-job-steps"]').textContent).toContain('Check this serverrunning');
+    // The plan did not lock anything; the run does, until it ends.
+    expect(onRunChange.mock.calls.map((c) => c[0])).toEqual([null, 'r1']);
+    mocks.status.mockResolvedValue({ uuid: 'r1', job_status: 'success', phase: 'done', steps: [], output: '' });
+    await poll();
+    expect(onRunChange).toHaveBeenLastCalledWith(null);
   } finally {
     vi.useRealTimers();
   }

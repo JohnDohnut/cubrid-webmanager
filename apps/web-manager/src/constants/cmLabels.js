@@ -1569,6 +1569,7 @@ export const CM = {
   haAddSlave: {
     menu: 'Add HA nodes (POC)',
     tab: (host) => `Add HA nodes: ${host}`,
+    runLocked: 'An HA node add is running. Changes are blocked until it ends.',
     stepTarget: 'Target',
     stepNewNodes: 'Nodes to add',
     stepReplicas: 'Existing nodes',
