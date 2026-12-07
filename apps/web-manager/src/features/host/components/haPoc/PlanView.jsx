@@ -3,7 +3,7 @@ import { Checkbox } from '../../../../components/ds/forms/Checkbox';
 import { Typography } from '../../../../components/ds/foundation/Typography';
 import StageSteps from './StageSteps';
 import HostsTable from './HostsTable';
-import { isPromoteStep } from './haPocShared';
+import { isPromoteStep, warningsBesideTables } from './haPocShared';
 
 // POC (HA node add): what CMS's plan (ha_add_nodes, action plan) says it
 // will do, shown before run: the nodes and their roles, the promotion to HA
@@ -85,6 +85,7 @@ export default function PlanView({ plan, W, L, agreed, onAgree, hostsEdits, onEd
   const dbSizes = Array.isArray(plan.databases) ? plan.databases : [];
   const limit = plan.transfer_limit_mb_per_sec;
   const archives = Array.isArray(plan.archive_check?.databases) ? plan.archive_check.databases : [];
+  const warnings = warningsBesideTables(plan);
   return (
     <div className="flex flex-col gap-4 text-13" data-testid="ha-plan">
       <span>{W.planLocal(plan.local?.host ?? '-', plan.local?.state ?? '-')} · {W.planMaster(plan.master_host ?? '-')}</span>
@@ -181,9 +182,9 @@ export default function PlanView({ plan, W, L, agreed, onAgree, hostsEdits, onEd
           </table>
         </div>
       )}
-      {Array.isArray(plan.warnings) && plan.warnings.length > 0 && (
+      {warnings.length > 0 && (
         <div className="flex flex-col gap-1 text-amber-700 dark:text-amber-300" data-testid="ha-plan-warnings">
-          {plan.warnings.map((text) => <span key={text}>{text}</span>)}
+          {warnings.map((text) => <span key={text}>{text}</span>)}
         </div>
       )}
 

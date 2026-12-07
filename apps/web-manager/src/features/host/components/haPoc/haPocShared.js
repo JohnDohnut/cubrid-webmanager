@@ -96,3 +96,19 @@ export const isSshConfirmed = (node) => node.accepted
   && node.check?.result === 'ok'
   && Boolean(node.check?.hostkey_sha256)
   && Boolean(node.ssh.osPassword);
+
+/**
+ * The plan's warning lines without the ones its tables already show (the differences from this
+ * server, the master's archive check, the host name problems): CMS writes each of those also as a
+ * line, in the form rebuilt here. A line in another form stays.
+ */
+export const warningsBesideTables = (plan) => {
+  const notSet = (v) => v || 'not set';
+  const shown = new Set([
+    ...(plan.env_diffs ?? []).map((d) => `${d.host}: ${d.key} differs from this server (there: ${notSet(d.value)}; here: ${notSet(d.local_value)})`),
+    ...(plan.ha_param_diffs ?? []).map((d) => `${d.host}: cubrid_ha.conf ${d.key} differs from this server (there: ${notSet(d.value)}; here: ${notSet(d.local_value)})`),
+    ...(plan.archive_check?.databases ?? []).filter((a) => a.status === 'warn').map((a) => `${a.db} on ${plan.archive_check.master}: ${a.message}`),
+    ...(plan.hosts_table ?? []).filter((h) => h.problem).map((h) => `${h.name}: ${h.message}`),
+  ]);
+  return (Array.isArray(plan.warnings) ? plan.warnings : []).filter((text) => !shown.has(text));
+};

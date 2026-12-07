@@ -175,3 +175,15 @@ it('warns of the differences from this server and of the master archive logs', a
   expect(archive.textContent).toBe('hadbyes2Checkforce_remove_log_archives=yes on the master');
   expect(container.querySelector('[data-testid="ha-plan-archives"]').textContent).toContain('Archive logs on the master (nodeA)');
 });
+
+it('leaves out the warning lines its tables already show, and keeps the others', async () => {
+  const warnings = [
+    'nodeX1: TMPDIR differs from this server (there: not set; here: /tmp)',
+    'nodeX1: cubrid_ha.conf ha_apply_max_mem_size differs from this server (there: 300; here: 500)',
+    'hadb on nodeA: force_remove_log_archives=yes on the master',
+    'nodeX1: no node finds it',
+    'hadb: primary keys not checked (not logged in)',
+  ];
+  await act(async () => root.render(inStore(<PlanView plan={{ ...hostsPlan, warnings }} W={CM.haAddSlave} L={CM.haSlavePoc} agreed={[]} onAgree={vi.fn()} />)));
+  expect(container.querySelector('[data-testid="ha-plan-warnings"]').textContent).toBe('hadb: primary keys not checked (not logged in)');
+});
