@@ -1641,7 +1641,7 @@ export const CM = {
     nameResTitle: 'Host name handling',
     nameResOption: { cubrid_hosts: 'cubrid_hosts.conf (default)', os_hosts: '/etc/hosts (OS)' },
     nameResNote: {
-      cubrid_hosts: 'The job writes every node\'s host name and IP to cubrid_hosts.conf on each node and sets use_user_hosts=yes; CUBRID processes find IPs by host name in that file.',
+      cubrid_hosts: 'The job writes the host names the nodes use (node names, databases.txt hosts, localhost) with their IPs to cubrid_hosts.conf on each node and sets use_user_hosts=yes; CUBRID processes find IPs by host name in that file.',
       os_hosts: 'The OS (/etc/hosts or DNS) finds the IPs: register every node\'s host name on every node before running. The job does not change it.',
     },
     transferLimit: 'Transfer limit (MB/s, 0 = no limit)',

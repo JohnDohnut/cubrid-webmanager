@@ -1712,7 +1712,7 @@ export const CM_KO = {
     nameResTitle: '호스트명 처리 방식',
     nameResOption: { cubrid_hosts: 'cubrid_hosts.conf(기본)', os_hosts: '/etc/hosts(OS)' },
     nameResNote: {
-      cubrid_hosts: '작업이 노드마다 cubrid_hosts.conf에 모든 노드의 호스트명과 IP를 쓰고 use_user_hosts=yes로 설정함. CUBRID 프로세스는 이 파일에서 호스트명으로 IP를 찾음',
+      cubrid_hosts: '작업이 노드마다 cubrid_hosts.conf에 노드가 쓰는 호스트명(노드 이름, databases.txt 호스트, localhost)과 IP를 쓰고 use_user_hosts=yes로 설정함. CUBRID 프로세스는 이 파일에서 호스트명으로 IP를 찾음',
       os_hosts: 'OS(/etc/hosts 또는 DNS)로 IP를 찾음. 실행 전에 모든 노드에 모든 노드의 호스트명을 등록해 두어야 함. 작업은 이 설정을 바꾸지 않음',
     },
     transferLimit: '전송 속도 제한(MB/s, 0이면 제한 없음)',
