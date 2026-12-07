@@ -212,14 +212,14 @@ it('lists the nodes whose cub_master still uses the old host name settings, with
   const job = { uuid: 'u1', job_status: 'success', phase: 'done', steps: [], log: '',
     restart_pending: [
       { host: 'nodeA', reasons: ['hosts_added', 'use_user_hosts_changed'], detail: 'cub_master runs on the old name settings (new names: nodeD)' },
-      { host: 'nodeB', reasons: ['some_new_reason'], detail: '' },
+      { host: 'nodeB', reasons: ['broker_restart', 'some_new_reason'], detail: '' },
     ] };
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} />));
   const box = container.querySelector('[data-testid="ha-job-restart-pending"]');
-  expect(box.textContent).toContain('the new ones apply when cub_master restarts');
+  expect(box.textContent).toContain('the new ones apply when cub_master restarts, and for the broker with cubrid broker restart');
   expect(container.querySelector('[data-testid="ha-job-restart-pending-nodeA"]').textContent)
     .toBe('nodeA: New host names added to cubrid_hosts.conf, use_user_hosts changed to yescub_master runs on the old name settings (new names: nodeD)');
-  expect(container.querySelector('[data-testid="ha-job-restart-pending-nodeB"]').textContent).toBe('nodeB: some_new_reason');
+  expect(container.querySelector('[data-testid="ha-job-restart-pending-nodeB"]').textContent).toBe('nodeB: Broker restart needed (cubrid broker restart), some_new_reason');
 
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...job, restart_pending: [] }} setJob={() => {}} L={CM.haSlavePoc} />));
   expect(container.querySelector('[data-testid="ha-job-restart-pending"]')).toBeNull();
