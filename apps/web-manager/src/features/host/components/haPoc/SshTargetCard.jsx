@@ -4,7 +4,7 @@ import { Input } from '../../../../components/ds/forms/Input';
 import { Checkbox } from '../../../../components/ds/forms/Checkbox';
 import { Button } from '../../../../components/ds/foundation/Button';
 import { Typography } from '../../../../components/ds/foundation/Typography';
-import { STATE_STYLE, errorText, sshTarget } from './haPocShared';
+import { STATE_STYLE, errorText, isIpv4, sshTarget } from './haPocShared';
 import SshProblem from './SshProblem';
 
 // ha_check_ssh results that are not a failure: done, or the key to confirm (the first round).
@@ -15,6 +15,7 @@ const SSH_FIELDS = [
   { key: 'sshPort', type: 'number' },
   { key: 'osUser', autoComplete: 'off' },
   { key: 'osPassword', type: 'password', autoComplete: 'new-password' },
+  { key: 'ip', autoComplete: 'off', optional: true },
 ];
 
 /**
@@ -23,7 +24,8 @@ const SSH_FIELDS = [
  * confirms the key, and the second round logs in with it. The password stays
  * in the caller's state and goes only into that second request.
  *
- * `labels`: { host, sshPort, osUser, osPassword, acceptFingerprint }; `L`: the shared POC labels.
+ * `labels`: { host, sshPort, osUser, osPassword, ip, ipHint, ipInvalid, acceptFingerprint }; `L`: the shared POC labels.
+ * The IP is optional (without a label for it the field is not shown).
  * `hostLocked`: the host comes from the HA settings and cannot be changed here.
  * `causes`/`sshLabels`: a failed check's cause and what to do, by CMS's code.
  */
@@ -61,7 +63,9 @@ export default function SshTargetCard({ hostUid, title, node, onChange, onRemove
   };
 
   const { check } = node;
-  const filled = node.ssh.host.trim() && node.ssh.osUser.trim();
+  const ip = (node.ssh.ip ?? '').trim();
+  const ipBad = Boolean(ip) && !isIpv4(ip);
+  const filled = node.ssh.host.trim() && node.ssh.osUser.trim() && !ipBad;
   return (
     <div className="flex flex-col gap-3">
       {(title || onRemove) && (
@@ -71,18 +75,21 @@ export default function SshTargetCard({ hostUid, title, node, onChange, onRemove
         </div>
       )}
       <div className="grid grid-cols-2 gap-3">
-        {SSH_FIELDS.map(({ key, type, autoComplete }) => (
+        {SSH_FIELDS.filter(({ key, optional }) => !optional || labels[key]).map(({ key, type, autoComplete }) => (
           <Input
             key={key}
             label={labels[key]}
             type={type}
-            value={node.ssh[key]}
+            value={node.ssh[key] ?? ''}
             onChange={setField(key)}
             autoComplete={autoComplete}
             disabled={disabled || (key === 'host' && hostLocked)}
+            error={key === 'ip' && ipBad ? labels.ipInvalid : undefined}
+            data-testid={key === 'ip' ? 'ha-node-ip' : undefined}
           />
         ))}
       </div>
+      {labels.ip && labels.ipHint && <span className="text-12 text-slate-500">{labels.ipHint}</span>}
       <div>
         <Button onClick={runCheck} disabled={!filled || node.checking || disabled}>{node.checking ? L.checking : L.check}</Button>
       </div>

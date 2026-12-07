@@ -1,5 +1,7 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import { Provider } from 'react-redux';
+import { configureStore } from '@reduxjs/toolkit';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import PlanView from './PlanView';
 import { CM } from '../../../../constants/cmLabels';
@@ -59,7 +61,7 @@ it('shows what the plan will do, and asks only for the confirmations not given y
   expect(container.querySelector('[data-testid="ha-plan-node-nodeA"]').textContent).toBe('nodeA (this host)Master11.4.5.1908');
   expect(container.querySelector('[data-testid="ha-plan-node-nodeX1"]').textContent).toBe('nodeX1Slave · new11.4.5.1908');
   expect(container.querySelector('[data-testid="ha-plan-convert"]').textContent).toContain('Of those, back as single databases: hadb2');
-  expect(text).toContain('Backup 64.0 MB, transfer 64.0 MB');
+  expect(text).toContain('Backup at most 64.0 MB, transfer at most 64.0 MB');
   expect(text).toContain('nodeA +1/+1');
   expect(text).toContain('log_max_archives is 0 on nodeA');
   expect(container.querySelector('[data-testid="ha-plan-pk-hadb"]').textContent).toBe('hadbcheckednone');
@@ -109,4 +111,67 @@ it('names a slave or replica backup source and the master the first log comes fr
 
   await act(async () => root.render(<PlanView plan={{ ...fromReplica, backup_source: { host: 'nodeA', state: 'master' } }} W={CM.haAddSlave} L={CM.haSlavePoc} agreed={[]} onAgree={() => {}} />));
   expect(container.querySelector('[data-testid="ha-plan-backup-source"]')).toBeNull();
+});
+
+// The table's inputs read the locale from the store.
+const store = configureStore({ reducer: { user: () => ({ preferences: { uiLocale: 'en' } }) } });
+const inStore = (el) => <Provider store={store}>{el}</Provider>;
+
+// The host name part of a plan (CMS 1db6902): the table, the sizes and times, the differences found.
+const hostsPlan = {
+  ...plan,
+  name_resolution: 'os_hosts',
+  name_resolution_used: 'cubrid_hosts',
+  hosts_table: [
+    { name: 'nodeA', ip: '10.0.0.1', used_by: ['ha_node', 'localhost'], ip_by_node: { nodeA: '10.0.0.1', nodeX1: '10.0.0.1' }, consistent: true, problem: null, message: '' },
+    { name: 'nodeX1', ip: null, used_by: ['ha_node', 'brand_new_use'], ip_by_node: { nodeA: '', nodeX1: '' }, consistent: true, problem: 'unresolved', message: 'no node finds it' },
+  ],
+  transfer_limit_mb_per_sec: 16,
+  databases: [{ db: 'hadb', backup_bytes_max: 272 * 1024 * 1024, transfer_seconds_max: 17, backup_bytes_est: null, transfer_seconds_est: null }],
+  transfer_seconds_max: 4000,
+  env_diffs: [{ host: 'nodeX1', key: 'TMPDIR', value: '', local_value: '/tmp' }],
+  ha_param_diffs: [{ host: 'nodeX1', key: 'ha_apply_max_mem_size', value: '300', local_value: '500' }],
+  archive_check: { master: 'nodeA', databases: [{ db: 'hadb', force_remove_log_archives: 'yes', log_max_archives: 2, archives: 3, archives_per_hour: 1, window_seconds: 620, status: 'warn', message: 'force_remove_log_archives=yes on the master' }] },
+};
+
+it('shows the host name table, which takes corrected IPs only with cubrid_hosts.conf', async () => {
+  const onEditHost = vi.fn();
+  await act(async () => root.render(inStore(<PlanView plan={hostsPlan} W={CM.haAddSlave} L={CM.haSlavePoc} agreed={[]} onAgree={vi.fn()} hostsEdits={{ nodeX1: '10.0.0.2' }} onEditHost={onEditHost} hostsStale />)));
+  expect(container.querySelector('[data-testid="ha-plan-name-res"]').textContent)
+    .toBe('Host name handling: cubrid_hosts.conf (default)/etc/hosts (OS) was chosen, but cubrid_hosts.conf (default) is used: a node already has use_user_hosts=yes.');
+  const row = container.querySelector('[data-testid="ha-plan-hosts-nodeX1"]');
+  expect(row.textContent).toContain('HA node list, brand_new_use');
+  expect(row.textContent).toContain('nodeA: -, nodeX1: -');
+  expect(row.textContent).toContain('IP not foundno node finds it');
+  expect(container.querySelector('[data-testid="ha-plan-hosts-nodeA"]').textContent).toContain('OK');
+  const input = container.querySelector('[data-testid="ha-plan-hosts-ip-nodeX1"]');
+  expect(input.value).toBe('10.0.0.2');
+  expect(container.querySelector('[data-testid="ha-plan-hosts-edited"]').textContent).toBe('IPs changed: get the plan again before running.');
+  await act(async () => [...row.querySelectorAll('button')].find((b) => b.textContent === 'Undo').click());
+  expect(onEditHost).toHaveBeenCalledWith('nodeX1', null);
+
+  await act(async () => root.render(inStore(<PlanView plan={{ ...hostsPlan, name_resolution_used: 'os_hosts', name_resolution: 'os_hosts' }} W={CM.haAddSlave} L={CM.haSlavePoc} agreed={[]} onAgree={vi.fn()} onEditHost={onEditHost} />)));
+  expect(container.querySelector('[data-testid="ha-plan-hosts-ip-nodeX1"]')).toBeNull();
+  expect(container.querySelector('[data-testid="ha-plan-hosts"]').textContent).toContain('Shown only');
+});
+
+it('says the sizes and times are the most, the expected ones may be smaller, and none is a dash', async () => {
+  await act(async () => root.render(inStore(<PlanView plan={hostsPlan} W={CM.haAddSlave} L={CM.haSlavePoc} agreed={[]} onAgree={vi.fn()} />)));
+  const transfer = container.querySelector('[data-testid="ha-plan-transfer"]').textContent;
+  expect(transfer).toContain('Sent to each new node in turn at 16 MB/s.');
+  expect(transfer).toContain('the actual backup can be smaller');
+  expect(container.querySelector('[data-testid="ha-plan-transfer-hadb"]').textContent).toBe('hadb272.0 MB17 s--');
+  expect(transfer).toContain('All databases: at most about 1 h 7 min');
+  await act(async () => root.render(inStore(<PlanView plan={{ ...hostsPlan, transfer_limit_mb_per_sec: 0, transfer_seconds_max: null, databases: [{ ...hostsPlan.databases[0], transfer_seconds_max: null }] }} W={CM.haAddSlave} L={CM.haSlavePoc} agreed={[]} onAgree={vi.fn()} />)));
+  expect(container.querySelector('[data-testid="ha-plan-transfer"]').textContent).toContain('No transfer limit.');
+  expect(container.querySelector('[data-testid="ha-plan-transfer"]').textContent).not.toContain('All databases');
+});
+
+it('warns of the differences from this server and of the master archive logs', async () => {
+  await act(async () => root.render(inStore(<PlanView plan={hostsPlan} W={CM.haAddSlave} L={CM.haSlavePoc} agreed={[]} onAgree={vi.fn()} />)));
+  expect(container.querySelector('[data-testid="ha-plan-env-diffs"]').textContent).toContain('nodeX1TMPDIR(not set)/tmp');
+  expect(container.querySelector('[data-testid="ha-plan-ha-param-diffs"]').textContent).toContain('nodeX1ha_apply_max_mem_size300500');
+  const archive = container.querySelector('[data-testid="ha-plan-archive-hadb"]');
+  expect(archive.textContent).toBe('hadbyes2Checkforce_remove_log_archives=yes on the master');
+  expect(container.querySelector('[data-testid="ha-plan-archives"]').textContent).toContain('Archive logs on the master (nodeA)');
 });

@@ -2,6 +2,7 @@ import React from 'react';
 import { Checkbox } from '../../../../components/ds/forms/Checkbox';
 import { Typography } from '../../../../components/ds/foundation/Typography';
 import StageSteps from './StageSteps';
+import HostsTable from './HostsTable';
 import { isPromoteStep } from './haPocShared';
 
 // POC (HA node add): what CMS's plan (ha_add_nodes, action plan) says it
@@ -14,15 +15,58 @@ import { isPromoteStep } from './haPocShared';
 const cell = 'py-1 pr-6 align-top';
 
 const megabytes = (bytes) => {
+  if (bytes === null || bytes === undefined || bytes === '') return '-';
   const n = Number(bytes);
   return Number.isFinite(n) ? `${(n / 1024 / 1024).toFixed(1)} MB` : '-';
 };
 
+/** A transfer time in seconds as the screen says it ("-" when there is none: no limit, or not known). */
+const duration = (secs, W) => {
+  if (secs === null || secs === undefined || secs === '') return '-';
+  const n = Number(secs);
+  if (!Number.isFinite(n)) return '-';
+  if (n < 60) return W.seconds(n);
+  const min = Math.ceil(n / 60);
+  return min < 60 ? W.minutes(min) : W.hoursMinutes(Math.floor(min / 60), min % 60);
+};
+
+/** A warning table of values that differ from this server's: [{ host, key, value, local_value }]. */
+function DiffTable({ rows, title, keyLabel, W, testId }) {
+  if (!Array.isArray(rows) || rows.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-1" data-testid={testId}>
+      <Typography variant="h4">{title}</Typography>
+      <span className="text-amber-700 dark:text-amber-300">{W.diffsNote}</span>
+      <table className="w-full border-collapse">
+        <thead>
+          <tr className="text-left text-slate-500">
+            <th className={`${cell} font-medium`}>{W.colNode}</th>
+            <th className={`${cell} font-medium`}>{keyLabel}</th>
+            <th className={`${cell} font-medium`}>{W.colThere}</th>
+            <th className={`${cell} font-medium`}>{W.colHere}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((d) => (
+            <tr key={`${d.host}|${d.key}`} className="border-t border-slate-100 dark:border-white/5">
+              <td className={`${cell} font-mono`}>{d.host}</td>
+              <td className={`${cell} font-mono`}>{d.key}</td>
+              <td className={`${cell} font-mono break-all`}>{d.value || W.notSet}</td>
+              <td className={`${cell} font-mono break-all`}>{d.local_value || W.notSet}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 /**
  * `plan`: the status response's plan. `agreed`: the confirmation keys the
- * user gave (here or in the first step); `onAgree(key, on)`.
+ * user gave (here or in the first step); `onAgree(key, on)`. `hostsEdits`,
+ * `onEditHost`, `hostsStale`: the host name table's IPs the user typed (HostsTable).
  */
-export default function PlanView({ plan, W, L, agreed, onAgree }) {
+export default function PlanView({ plan, W, L, agreed, onAgree, hostsEdits, onEditHost, hostsStale = false }) {
   const list = (names) => (Array.isArray(names) && names.length ? names.join(', ') : W.none);
   const roleName = { master: W.roleMaster, slave: W.roleSlave, replica: W.roleReplica };
   const required = Array.isArray(plan.confirm_required) ? plan.confirm_required : [];
@@ -37,6 +81,10 @@ export default function PlanView({ plan, W, L, agreed, onAgree }) {
   const pkChecks = plan.primary_key_check ?? [];
   const pkStatus = { ok: W.pkOk, partial: W.pkPartial, failed: W.pkFailed, not_logged_in: W.pkNotLoggedIn };
   const pkStyle = { ok: 'text-emerald-600', partial: 'text-amber-600', failed: 'text-rose-500', not_logged_in: 'text-slate-500' };
+  const nameLabel = (key) => W.nameResOption[key] ?? key;
+  const dbSizes = Array.isArray(plan.databases) ? plan.databases : [];
+  const limit = plan.transfer_limit_mb_per_sec;
+  const archives = Array.isArray(plan.archive_check?.databases) ? plan.archive_check.databases : [];
   return (
     <div className="flex flex-col gap-4 text-13" data-testid="ha-plan">
       <span>{W.planLocal(plan.local?.host ?? '-', plan.local?.state ?? '-')} · {W.planMaster(plan.master_host ?? '-')}</span>
@@ -46,6 +94,14 @@ export default function PlanView({ plan, W, L, agreed, onAgree }) {
         </span>
       )}
       <span>{W.colDatabase}: {list(plan.db_names)}</span>
+      {plan.name_resolution_used && (
+        <span data-testid="ha-plan-name-res">
+          {W.planNameRes(nameLabel(plan.name_resolution_used))}
+          {plan.name_resolution && plan.name_resolution !== plan.name_resolution_used && (
+            <span className="block text-amber-700 dark:text-amber-300">{W.planNameResChanged(nameLabel(plan.name_resolution), nameLabel(plan.name_resolution_used))}</span>
+          )}
+        </span>
+      )}
 
       <Typography variant="h4">{W.haNodes}</Typography>
       <table className="w-fit border-collapse">
@@ -66,6 +122,15 @@ export default function PlanView({ plan, W, L, agreed, onAgree }) {
           ))}
         </tbody>
       </table>
+
+      <HostsTable
+        rows={plan.hosts_table}
+        W={W}
+        edits={hostsEdits}
+        onEdit={onEditHost}
+        editable={plan.name_resolution_used === 'cubrid_hosts' && Boolean(onEditHost)}
+        stale={hostsStale}
+      />
 
       {plan.convert && (
         <div className="flex flex-col gap-1 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10" data-testid="ha-plan-convert">
@@ -122,7 +187,70 @@ export default function PlanView({ plan, W, L, agreed, onAgree }) {
         </div>
       )}
 
+      <DiffTable rows={plan.env_diffs} title={W.envDiffsTitle} keyLabel={W.colVariable} W={W} testId="ha-plan-env-diffs" />
+      <DiffTable rows={plan.ha_param_diffs} title={W.haParamDiffsTitle} keyLabel={W.colParameter} W={W} testId="ha-plan-ha-param-diffs" />
+      {archives.length > 0 && (
+        <div className="flex flex-col gap-1" data-testid="ha-plan-archives">
+          <Typography variant="h4">{W.archiveTitle(plan.archive_check.master ?? '-')}</Typography>
+          <table className="w-full border-collapse">
+            <thead>
+              <tr className="text-left text-slate-500">
+                <th className={`${cell} font-medium`}>{W.colDatabase}</th>
+                <th className={`${cell} font-medium`}>force_remove_log_archives</th>
+                <th className={`${cell} font-medium`}>log_max_archives</th>
+                <th className={`${cell} font-medium`}>{W.colCheck}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {archives.map((a) => (
+                <tr key={a.db} className="border-t border-slate-100 dark:border-white/5" data-testid={`ha-plan-archive-${a.db}`}>
+                  <td className={`${cell} font-mono`}>{a.db}</td>
+                  <td className={`${cell} font-mono`}>{a.force_remove_log_archives ?? '-'}</td>
+                  <td className={`${cell} font-mono`}>{a.log_max_archives ?? '-'}</td>
+                  <td className={`${cell} ${a.status === 'warn' ? 'text-amber-700 dark:text-amber-300' : 'text-emerald-600'}`}>
+                    {W.archiveStatus[a.status] ?? a.status}
+                    {a.message ? <span className="block text-slate-500 break-all">{a.message}</span> : null}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
       <span>{W.planSizes(megabytes(plan.backup_bytes), megabytes(plan.transfer_bytes))}</span>
+      {dbSizes.length > 0 && (
+        <div className="flex flex-col gap-1" data-testid="ha-plan-transfer">
+          <Typography variant="h4">{W.transferTitle}</Typography>
+          <span>{Number(limit) > 0 ? W.transferAt(limit) : W.transferNoLimit}</span>
+          <span className="text-slate-500">{W.transferNote}</span>
+          <table className="w-fit border-collapse">
+            <thead>
+              <tr className="text-left text-slate-500">
+                <th className={`${cell} font-medium`}>{W.colDatabase}</th>
+                <th className={`${cell} font-medium`}>{W.colMaxSize}</th>
+                <th className={`${cell} font-medium`}>{W.colMaxTime}</th>
+                <th className={`${cell} font-medium`}>{W.colEstSize}</th>
+                <th className={`${cell} font-medium`}>{W.colEstTime}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {dbSizes.map((d) => (
+                <tr key={d.db} className="border-t border-slate-100 dark:border-white/5" data-testid={`ha-plan-transfer-${d.db}`}>
+                  <td className={`${cell} font-mono`}>{d.db}</td>
+                  <td className={cell}>{megabytes(d.backup_bytes_max)}</td>
+                  <td className={cell}>{duration(d.transfer_seconds_max, W)}</td>
+                  <td className={cell}>{megabytes(d.backup_bytes_est)}</td>
+                  <td className={cell}>{duration(d.transfer_seconds_est, W)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {plan.transfer_seconds_max !== null && plan.transfer_seconds_max !== undefined && (
+            <span>{W.transferTotal(duration(plan.transfer_seconds_max, W))}</span>
+          )}
+        </div>
+      )}
       {Array.isArray(plan.process_increase) && plan.process_increase.length > 0 && (
         <span>{W.planProcesses}: {plan.process_increase.map((p) => `${p.host} +${p.copylogdb ?? 0}/+${p.applylogdb ?? 0}`).join(', ')}</span>
       )}

@@ -71,14 +71,25 @@ let nextNodeId = 1;
 /** One node reached over ssh: its inputs, ha_check_ssh's answer, and whether its key was confirmed. */
 export const newSshNode = (host = '') => ({
   id: nextNodeId++,
-  ssh: { host, sshPort: '22', osUser: '', osPassword: '' },
+  // ip: optional; CMS then logs in there (the node's name stays host).
+  ssh: { host, sshPort: '22', osUser: '', osPassword: '', ip: '' },
   check: null, // { result, message, hostkey_sha256, remote_hostname, ... } | { error }
   checking: false,
   accepted: false,
 });
 
-/** The connection-check request body for a node (no password, no key). */
-export const sshTarget = (ssh) => ({ host: ssh.host.trim(), sshPort: Number(ssh.sshPort) || 22, osUser: ssh.osUser.trim() });
+/** The connection-check request body for a node (no password, no key), with its address when one is given. */
+export const sshTarget = (ssh) => {
+  const ip = (ssh.ip ?? '').trim();
+  return { host: ssh.host.trim(), sshPort: Number(ssh.sshPort) || 22, osUser: ssh.osUser.trim(), ...(ip ? { ip } : {}) };
+};
+
+const IPV4 = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
+/** An IPv4 address in dotted form, as CMS takes it. */
+export const isIpv4 = (text) => IPV4.test(String(text ?? '').trim());
+
+/** A node's address is left out or is an IPv4 address. */
+export const nodeIpOk = (node) => !(node.ssh.ip ?? '').trim() || isIpv4(node.ssh.ip);
 
 /** Checked over ssh with the confirmed key: the only state that lets the setup start. */
 export const isSshConfirmed = (node) => node.accepted

@@ -1,3 +1,5 @@
+import { isIpv4 } from './haPocShared';
+
 // POC (HA node add): the wizard's state as the requests to this host's
 // CMS. Passwords only go in here, when the job starts.
 // The shape follows the CMS design draft (ha_add_nodes: a script and the
@@ -10,6 +12,7 @@ const sshNodeBody = (node) => ({
   osUser: node.ssh.osUser.trim(),
   osPassword: node.ssh.osPassword,
   hostKeyFingerprint: node.check?.hostkey_sha256 ?? '',
+  ...((node.ssh.ip ?? '').trim() ? { ip: node.ssh.ip.trim() } : {}),
 });
 
 /**
@@ -34,13 +37,19 @@ export function convertPlan({ picked, running, all }) {
  * restart confirmations go only with run: the ones the plan asked for
  * (confirm_required) that the user agreed to (`confirmKeys`).
  */
-export function buildAddNodesRequest({ newNodes, peers, options, single, dbNames, checkDbNames }, action = 'plan', confirmKeys = []) {
+export function buildAddNodesRequest({ newNodes, peers, options, single, dbNames, checkDbNames, hostsEntries }, action = 'plan', confirmKeys = []) {
   const body = {
     action,
     newNodes: newNodes.map(sshNodeBody),
     existingNodes: peers.map((node) => sshNodeBody({ ...node, role: undefined })),
     startHa: options.startHa !== false,
   };
+  // How the nodes find IPs by host name, the IPs the user gave in the plan's table, and the transfer limit.
+  if (options.nameResolution) body.nameResolution = options.nameResolution;
+  if (Array.isArray(hostsEntries) && hostsEntries.length > 0) body.hostsEntries = hostsEntries;
+  if (options.transferLimit !== undefined && String(options.transferLimit).trim() !== '') {
+    body.transferLimitMbPerSec = Number(options.transferLimit);
+  }
   if (action === 'run') {
     if (confirmKeys.includes('confirm_master_restart')) body.confirmMasterRestart = true;
     if (confirmKeys.includes('confirm_other_db_restart')) body.confirmOtherDbRestart = true;
@@ -74,4 +83,22 @@ export function newNodesProblem(newNodes, takenNames) {
   if (names.some((name, i) => name && names.indexOf(name) !== i)) return 'duplicate';
   if (names.some((name) => takenNames.includes(name))) return 'taken';
   return null;
+}
+
+/**
+ * The plan table's IPs the user typed, as the request takes them: [{ name, ip }] for each one that is
+ * an IPv4 address. They go with every later plan and with the run (the plan then shows them as its
+ * IPs, and without them the run would take the proposed ones again); one still being typed (not an
+ * address yet) is left out and reported in `invalid`; an emptied one is dropped.
+ */
+export function hostsEntriesFrom(edits) {
+  const entries = [];
+  const invalid = [];
+  for (const [name, raw] of Object.entries(edits)) {
+    const ip = String(raw ?? '').trim();
+    if (!ip) continue;
+    if (isIpv4(ip)) entries.push({ name, ip });
+    else invalid.push(name);
+  }
+  return { entries, invalid };
 }

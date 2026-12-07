@@ -88,6 +88,8 @@ export default function HaJobProgress({
   };
 
   const keptPaths = Array.isArray(job?.kept_db_paths) ? job.kept_db_paths : [];
+  // Nodes whose cub_master still runs on the host name settings it read when it started (the job wrote new ones).
+  const restartPending = Array.isArray(job?.restart_pending) ? job.restart_pending.filter((r) => r?.host) : [];
   const steps = Array.isArray(job?.steps) ? job.steps : [];
   const current = steps.find((step) => String(step.no) === String(job.step_no));
   const currentTitle = current ? current.title || current.id : job.step;
@@ -174,6 +176,18 @@ export default function HaJobProgress({
           <Typography variant="label">{L.unrestored}</Typography>
           {job.unrestored.map((item) => (
             <span key={`${item.node}|${item.kind}|${item.path}`} className="font-mono">{item.node} · {item.kind} · {item.path}</span>
+          ))}
+        </div>
+      )}
+      {restartPending.length > 0 && (
+        <div className="flex flex-col gap-1 text-13 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10" data-testid="ha-job-restart-pending">
+          <Typography variant="label">{L.restartPendingTitle}</Typography>
+          <span className="text-amber-700 dark:text-amber-300">{L.restartPendingNote}</span>
+          {restartPending.map((r) => (
+            <span key={r.host} data-testid={`ha-job-restart-pending-${r.host}`}>
+              <b className="font-mono">{r.host}</b>: {(Array.isArray(r.reasons) ? r.reasons : []).map((code) => L.restartReason[code] ?? code).join(', ')}
+              {r.detail ? <span className="block text-slate-500 break-all">{r.detail}</span> : null}
+            </span>
           ))}
         </div>
       )}

@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsBoolean, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, Max, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsBoolean, IsIn, IsInt, IsIP, IsNotEmpty, IsOptional, IsString, Max, Min, ValidateNested } from 'class-validator';
 
 /**
  * Validated request body for HaController's heartbeat-list endpoint.
@@ -41,6 +41,11 @@ export class HaSshCheckDto {
   @IsOptional()
   @IsString()
   hostKeyFingerprint?: string;
+
+  /** The node's IPv4 address: CMS logs in to it there (and checks its host key there); its name stays `host`. */
+  @IsOptional()
+  @IsIP('4')
+  ip?: string;
 }
 
 /** POC: one node reached over ssh (a new node or an existing one), checked with its confirmed host key. */
@@ -65,12 +70,27 @@ export class HaSshNodeDto {
   @IsString()
   @IsNotEmpty()
   hostKeyFingerprint: string;
+
+  /** The node's IPv4 address: CMS logs in to it there (and checks its host key there); its name stays `host`. */
+  @IsOptional()
+  @IsIP('4')
+  ip?: string;
 }
 
 /** POC (HA node add): a server to add, with its role in the HA group. */
 export class HaNewNodeDto extends HaSshNodeDto {
   @IsIn(['slave', 'replica'])
   role: 'slave' | 'replica';
+}
+
+/** POC (HA node add): a host name and the IPv4 address the nodes are to find for it (cubrid_hosts.conf). */
+export class HaHostsEntryDto {
+  @IsString()
+  @IsNotEmpty()
+  name: string;
+
+  @IsIP('4')
+  ip: string;
 }
 
 /**
@@ -125,6 +145,29 @@ export class HaAddNodesDto {
   @IsOptional()
   @IsBoolean()
   startHa?: boolean;
+
+  /**
+   * How the nodes find each other's addresses by host name: cubrid_hosts (the job writes
+   * cubrid_hosts.conf on every node; CMS's default) or os_hosts (the OS: /etc/hosts or DNS, set up by the user).
+   */
+  @IsOptional()
+  @IsIn(['cubrid_hosts', 'os_hosts'])
+  nameResolution?: 'cubrid_hosts' | 'os_hosts';
+
+  /** The addresses the user gave or corrected in the plan's host name table. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(256)
+  @ValidateNested({ each: true })
+  @Type(() => HaHostsEntryDto)
+  hostsEntries?: HaHostsEntryDto[];
+
+  /** MB per second for each backup sent to a new node; 0: no limit. Without it CMS's default applies. */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(99999)
+  transferLimitMbPerSec?: number;
 
   /**
    * plan only: the databases to look for tables without a primary key in

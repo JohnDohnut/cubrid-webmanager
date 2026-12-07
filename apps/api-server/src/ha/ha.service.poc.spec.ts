@@ -97,6 +97,41 @@ describe('HaService HA node add POC', () => {
     expect(JSON.stringify(registry.add.mock.calls[0][2])).not.toContain('pw');
   });
 
+  it('sends the host name settings: each node address, the table corrections, and the transfer limit as text', async () => {
+    await service.addNodes('user', 'h1', {
+      action: 'run',
+      newNodes: [{ ...node('nx1'), role: 'slave', ip: '10.0.0.21' }],
+      existingNodes: [node('hasl1')],
+      nameResolution: 'cubrid_hosts',
+      hostsEntries: [{ name: 'm', ip: '10.0.0.1' }],
+      transferLimitMbPerSec: 0,
+    });
+    expect(sent()).toEqual(expect.objectContaining({
+      new_nodes: [{ role: 'slave', ...cmsNode('nx1'), ip: '10.0.0.21' }],
+      existing_nodes: [cmsNode('hasl1')],
+      name_resolution: 'cubrid_hosts',
+      hosts_entries: [{ name: 'm', ip: '10.0.0.1' }],
+      transfer_limit_mb_per_sec: '0',
+    }));
+    expect(sent().existing_nodes[0]).not.toHaveProperty('ip', expect.anything());
+    // The run's record keeps the address too: an undo reaches the node the same way.
+    expect(registry.add.mock.calls[0][2].newNodes[0]).toMatchObject({ host: 'nx1', ip: '10.0.0.21' });
+  });
+
+  it('leaves the host name settings to CMS when none is given', async () => {
+    await service.addNodes('user', 'h1', { action: 'plan', newNodes: [{ ...node('nx1'), role: 'slave' }], existingNodes: [], hostsEntries: [] });
+    const body = JSON.parse(JSON.stringify(sent()));
+    expect(body).not.toHaveProperty('name_resolution');
+    expect(body).not.toHaveProperty('hosts_entries');
+    expect(body).not.toHaveProperty('transfer_limit_mb_per_sec');
+    expect(body.new_nodes[0]).not.toHaveProperty('ip');
+  });
+
+  it('checks a node over ssh at the address given', async () => {
+    await service.checkSshConnection('user', 'h1', { host: 'nx1', sshPort: 22, osUser: 'cubrid', ip: '10.0.0.21' });
+    expect(sent()).toEqual(expect.objectContaining({ task: 'ha_check_ssh', host: 'nx1', ip: '10.0.0.21' }));
+  });
+
   it('gives a failed node login back per node, with no job and no record, and keeps other failures as errors', async () => {
     cmsClient.postAuthenticated.mockResolvedValue({
       status: 'failure', note: 'ns1: port 22 refused', task: 'ha_add_nodes',

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { buildAddNodesRequest, convertPlan, newNodesProblem, summarizeRequest } from './addNodesRequest';
+import { buildAddNodesRequest, convertPlan, hostsEntriesFrom, newNodesProblem, summarizeRequest } from './addNodesRequest';
 
 const node = (host, role, osPassword = 'pw') => ({ role, ssh: { host: ` ${host} `, sshPort: '22', osUser: 'cubrid', osPassword }, check: { hostkey_sha256: `SHA256:${host}` } });
 const body = (host, role) => ({ ...(role ? { role } : {}), host, sshPort: 22, osUser: 'cubrid', osPassword: 'pw', hostKeyFingerprint: `SHA256:${host}` });
@@ -48,4 +48,29 @@ it('wants at least one new node, each once, none already in the group', () => {
   expect(newNodesProblem([node('a', 'slave'), node('a', 'replica')], ['m'])).toBe('duplicate');
   expect(newNodesProblem([node('m', 'slave')], ['m'])).toBe('taken');
   expect(newNodesProblem([node('a', 'slave'), node('b', 'replica')], ['m'])).toBeNull();
+});
+
+it('sends each node address given, the host name handling, the table IPs and the transfer limit', () => {
+  const withIp = { ...node('ns1', 'slave'), ssh: { ...node('ns1', 'slave').ssh, ip: ' 10.0.0.21 ' } };
+  expect(buildAddNodesRequest({
+    newNodes: [withIp],
+    peers: [node('hasl1', 'slave')],
+    options: { ...options, nameResolution: 'os_hosts', transferLimit: ' 0 ' },
+    hostsEntries: [{ name: 'nodeA', ip: '10.0.0.1' }],
+  }, 'run')).toEqual({
+    action: 'run',
+    newNodes: [{ ...body('ns1', 'slave'), ip: '10.0.0.21' }],
+    existingNodes: [body('hasl1')],
+    startHa: true,
+    nameResolution: 'os_hosts',
+    hostsEntries: [{ name: 'nodeA', ip: '10.0.0.1' }],
+    transferLimitMbPerSec: 0,
+  });
+});
+
+it('takes the typed table IPs that are addresses, keeps the half-typed ones back, and drops the emptied ones', () => {
+  expect(hostsEntriesFrom({ nodeA: '10.0.0.1 ', nodeX1: '10.0.0.', nodeX2: '', nodeX3: '300.1.1.1' })).toEqual({
+    entries: [{ name: 'nodeA', ip: '10.0.0.1' }],
+    invalid: ['nodeX1', 'nodeX3'],
+  });
 });

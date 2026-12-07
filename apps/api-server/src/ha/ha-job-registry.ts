@@ -11,6 +11,8 @@ export interface HaJobNode {
   sshPort: number;
   osUser: string;
   hostKeyFingerprint: string;
+  /** The address the run logged in to it at, when one was given. */
+  ip?: string;
 }
 
 export interface HaJobRecord {

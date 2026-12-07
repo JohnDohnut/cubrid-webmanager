@@ -207,3 +207,20 @@ it('does not say nothing changed when CMS gives no list, nor repeat the message 
   expect(container.querySelector('[data-testid="ha-failure-cause"]').textContent).not.toContain('Detail:');
   expect(container.querySelector('[data-testid="ha-failure-cause"]').textContent).toContain('what changed is still there');
 });
+
+it('lists the nodes whose cub_master still uses the old host name settings, with each reason', async () => {
+  const job = { uuid: 'u1', job_status: 'success', phase: 'done', steps: [], log: '',
+    restart_pending: [
+      { host: 'nodeA', reasons: ['hosts_added', 'use_user_hosts_changed'], detail: 'cub_master runs on the old name settings (new names: nodeD)' },
+      { host: 'nodeB', reasons: ['some_new_reason'], detail: '' },
+    ] };
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} />));
+  const box = container.querySelector('[data-testid="ha-job-restart-pending"]');
+  expect(box.textContent).toContain('the new ones apply when cub_master restarts');
+  expect(container.querySelector('[data-testid="ha-job-restart-pending-nodeA"]').textContent)
+    .toBe('nodeA: New host names added to cubrid_hosts.conf, use_user_hosts changed to yescub_master runs on the old name settings (new names: nodeD)');
+  expect(container.querySelector('[data-testid="ha-job-restart-pending-nodeB"]').textContent).toBe('nodeB: some_new_reason');
+
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...job, restart_pending: [] }} setJob={() => {}} L={CM.haSlavePoc} />));
+  expect(container.querySelector('[data-testid="ha-job-restart-pending"]')).toBeNull();
+});

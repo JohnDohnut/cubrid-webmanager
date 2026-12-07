@@ -543,3 +543,86 @@ it('keeps a resumed run whose state cannot be read, says so after a few tries, a
     vi.useRealTimers();
   }
 });
+
+it('takes a node IP only as IPv4, and checks the node over ssh at it', async () => {
+  mocks.heartbeat.mockResolvedValue(heartbeat('master'));
+  mocks.check.mockImplementation(okCheck);
+  await render(one);
+  await click(nextButton());
+  const r = container.querySelector('[data-testid="ha-new-node-1"]');
+  await type(labelled(r, 'Host (node name)'), 'ns1');
+  await type(labelled(r, 'OS user'), 'cubrid');
+  await type(labelled(r, 'OS password'), 'pw');
+  await type(labelled(r, 'IP address'), '10.0.0');
+  expect(r.textContent).toContain('Not an IPv4 address');
+  expect([...r.querySelectorAll('button')].find((b) => b.textContent === 'Check connection').disabled).toBe(true);
+  await type(labelled(r, 'IP address'), '10.0.0.21');
+  await click([...r.querySelectorAll('button')].find((b) => b.textContent === 'Check connection'));
+  expect(mocks.check.mock.calls[0][1]).toEqual({ host: 'ns1', sshPort: 22, osUser: 'cubrid', ip: '10.0.0.21' });
+  await click([...r.querySelectorAll('input[type=checkbox]')].find((i) => i.closest('label')?.textContent.includes('server\'s key')));
+  expect(mocks.check.mock.calls[1][1]).toMatchObject({ host: 'ns1', ip: '10.0.0.21', hostKeyFingerprint: 'SHA256:ns1' });
+  expect(nextButton().disabled).toBe(false);
+});
+
+it('sends the host name handling and the transfer limit, and plans again with the IPs given in the table before running', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    await toSummary(haDb);
+    await click(button('Previous'));
+    const names = container.querySelector('[data-testid="ha-name-resolution"]');
+    expect(names.textContent).toContain('cubrid_hosts.conf on each node and sets use_user_hosts=yes');
+    await click([...names.querySelectorAll('button')].find((b) => b.textContent === '/etc/hosts (OS)'));
+    expect(names.textContent).toContain('register every node\'s host name on every node before running');
+    const limit = container.querySelector('[data-testid="ha-transfer-limit"] input');
+    expect(limit.value).toBe('16');
+    await type(limit, '1.5');
+    expect(nextButton().disabled).toBe(true);
+    await type(limit, '0');
+    await click(nextButton());
+
+    // The plan stops on a host name it cannot find; its table comes with it.
+    const table = [
+      { name: 'hamaster', ip: '10.0.0.1', used_by: ['ha_node', 'localhost'], ip_by_node: { hamaster: '10.0.0.1' }, consistent: true, problem: null, message: '' },
+      { name: 'ns1', ip: null, used_by: ['ha_node'], ip_by_node: { hamaster: '', ns1: '' }, consistent: true, problem: 'unresolved', message: '' },
+    ];
+    mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
+    mocks.status.mockResolvedValue({ uuid: 'p1', job_status: 'fail', phase: 'done', error: 'hosts_unresolved', message: 'ns1: no node finds it', output: '', steps: [],
+      plan: { name_resolution: 'os_hosts', name_resolution_used: 'cubrid_hosts', hosts_table: table, steps: [] } });
+    await click(button('Get the plan'));
+    expect(mocks.start.mock.calls[0][1]).toMatchObject({ action: 'plan', nameResolution: 'os_hosts', transferLimitMbPerSec: 0 });
+    expect(mocks.start.mock.calls[0][1]).not.toHaveProperty('hostsEntries');
+    await poll();
+    const failed = container.querySelector('[data-testid="ha-plan-failed-hosts"]');
+    expect(failed.textContent).toContain('Give or correct the IPs in the table');
+    const ip = container.querySelector('[data-testid="ha-plan-failed-hosts-table-ip-ns1"]');
+    await type(ip, '10.0.0.');
+    expect(button('Get the plan again').disabled).toBe(true);
+    await type(ip, '10.0.0.21');
+    expect(button('Get the plan again').disabled).toBe(false);
+
+    mocks.start.mockResolvedValueOnce({ uuid: 'p2', job_status: 'running' });
+    mocks.status.mockResolvedValue({ uuid: 'p2', job_status: 'success', phase: 'done', steps: [], output: '',
+      plan: { local: { host: 'hamaster', state: 'master' }, master_host: 'hamaster', db_names: ['hadb'], nodes: [], confirm_required: [], changes: [], steps: [],
+        name_resolution: 'os_hosts', name_resolution_used: 'cubrid_hosts',
+        hosts_table: [table[0], { ...table[1], ip: '10.0.0.21', used_by: ['ha_node', 'request'], ip_by_node: { hamaster: '', ns1: '' }, problem: null }] } });
+    await click(button('Get the plan again'));
+    expect(mocks.start.mock.calls[1][1].hostsEntries).toEqual([{ name: 'ns1', ip: '10.0.0.21' }]);
+    await poll();
+    expect(button('Start').disabled).toBe(false);
+
+    // A change after the plan holds the run back until the plan is asked again with it.
+    const planIp = container.querySelector('[data-testid="ha-plan-hosts-ip-ns1"]');
+    await type(planIp, '10.0.0.22');
+    expect(button('Start').disabled).toBe(true);
+    expect(container.querySelector('[data-testid="ha-plan-hosts-edited"]')).not.toBeNull();
+    await type(planIp, '10.0.0.21');
+    expect(button('Start').disabled).toBe(false);
+
+    mocks.start.mockResolvedValueOnce({ uuid: 'r1', job_status: 'running' });
+    mocks.status.mockResolvedValue({ uuid: 'r1', job_status: 'running', phase: 'run', steps: [], output: '' });
+    await click(button('Start'));
+    expect(mocks.start.mock.calls[2][1]).toMatchObject({ action: 'run', nameResolution: 'os_hosts', transferLimitMbPerSec: 0, hostsEntries: [{ name: 'ns1', ip: '10.0.0.21' }] });
+  } finally {
+    vi.useRealTimers();
+  }
+});

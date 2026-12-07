@@ -216,6 +216,7 @@ export class HaService extends BaseService {
       os_user: request.osUser,
       os_password: request.hostKeyFingerprint ? request.osPassword : undefined,
       hostkey_sha256: request.hostKeyFingerprint,
+      ip: request.ip || undefined,
     }), SSH_CHECK_TIMEOUT_MS);
   }
 
@@ -249,6 +250,7 @@ export class HaService extends BaseService {
       os_user: n.osUser,
       os_password: n.osPassword,
       hostkey_sha256: n.hostKeyFingerprint,
+      ip: n.ip || undefined,
     };
   }
 
@@ -294,12 +296,15 @@ export class HaService extends BaseService {
       confirm_new_node_db_restart: yes(request.confirmNewNodeDbRestart),
       rollback_convert: promoting ? (request.rollbackConvert ? 'yes' : 'no') : undefined,
       start_ha: request.startHa === false ? 'no' : 'yes',
+      name_resolution: request.nameResolution,
+      hosts_entries: request.hostsEntries?.length ? request.hostsEntries.map((e) => ({ name: e.name, ip: e.ip })) : undefined,
+      transfer_limit_mb_per_sec: request.transferLimitMbPerSec === undefined ? undefined : String(request.transferLimitMbPerSec),
       db_accounts: accounts,
     })));
     // A run is kept (without passwords) so it can be found again after the browser closed.
     const uuid = (res as { uuid?: unknown })?.uuid;
     if (run && typeof uuid === 'string' && uuid) {
-      const reach = (n: HaSshNodeDto): HaJobNode => ({ host: n.host, sshPort: n.sshPort, osUser: n.osUser, hostKeyFingerprint: n.hostKeyFingerprint });
+      const reach = (n: HaSshNodeDto): HaJobNode => ({ host: n.host, sshPort: n.sshPort, osUser: n.osUser, hostKeyFingerprint: n.hostKeyFingerprint, ...(n.ip ? { ip: n.ip } : {}) });
       await this.jobRegistry.add(userId, hostUid, {
         uuid,
         action: 'run',

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { pathProblems } from './haPocShared';
+import { isIpv4, newSshNode, nodeIpOk, pathProblems, sshTarget } from './haPocShared';
 
 it('splits a plan check failure by path, and leaves other texts alone', () => {
   expect(pathProblems('haslave cannot write: /d/ha_add_nodes_backup (/d is not writable) /d/hadb (/d is not writable) ')).toEqual([
@@ -18,4 +18,14 @@ it('counts a job as going on only while CMS says running, so no other state hold
     expect(isJobLive({ uuid: 'u', job_status: st, phase: 'rollback' })).toBe(false);
   }
   expect(isJobLive({ job_status: 'running' })).toBe(false);
+});
+
+it('takes a node address only as IPv4, and sends it with the connection check when given', () => {
+  expect(['10.0.0.1', ' 192.168.3.84 ', '0.0.0.0', '255.255.255.255'].every(isIpv4)).toBe(true);
+  expect(['', '10.0.0', '10.0.0.256', '01.2.3.4', 'nodeA', '::1', '1.2.3.4.5'].some(isIpv4)).toBe(false);
+  const node = newSshNode('nx1');
+  expect(nodeIpOk(node)).toBe(true);
+  expect(sshTarget({ ...node.ssh, osUser: 'cubrid' })).toEqual({ host: 'nx1', sshPort: 22, osUser: 'cubrid' });
+  expect(sshTarget({ ...node.ssh, osUser: 'cubrid', ip: ' 10.0.0.21 ' })).toEqual({ host: 'nx1', sshPort: 22, osUser: 'cubrid', ip: '10.0.0.21' });
+  expect(nodeIpOk({ ...node, ssh: { ...node.ssh, ip: '10.0.0' } })).toBe(false);
 });
