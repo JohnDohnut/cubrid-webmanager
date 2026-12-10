@@ -51,6 +51,39 @@ export class HaJobRegistry {
     }
   }
 
+  /**
+   * This user's runs on every host started since `sinceMs` (epoch ms), with the host and the kind of job
+   * (a file named <host>.apply-config.json holds settings apply runs).
+   */
+  async recent(userId: string, sinceMs: number): Promise<{ hostUid: string; kind: 'add-nodes' | 'apply-config'; record: HaJobRecord }[]> {
+    const dir = path.dirname(this.file(userId, 'x'));
+    let names: string[];
+    try {
+      names = await fs.readdir(dir);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return [];
+      throw err;
+    }
+    const found: { hostUid: string; kind: 'add-nodes' | 'apply-config'; record: HaJobRecord }[] = [];
+    for (const name of names.filter((n) => n.endsWith('.json'))) {
+      const apply = name.endsWith('.apply-config.json');
+      const hostUid = decodeURIComponent(name.slice(0, -(apply ? '.apply-config.json' : '.json').length));
+      let records: unknown;
+      try {
+        records = JSON.parse(await fs.readFile(path.join(dir, name), 'utf8'));
+      } catch {
+        continue;
+      }
+      for (const record of Array.isArray(records) ? records : []) {
+        const started = Date.parse(record?.startedAt);
+        if (typeof record?.uuid === 'string' && Number.isFinite(started) && started >= sinceMs) {
+          found.push({ hostUid, kind: apply ? 'apply-config' : 'add-nodes', record });
+        }
+      }
+    }
+    return found;
+  }
+
   async add(userId: string, hostUid: string, record: HaJobRecord): Promise<void> {
     const file = this.file(userId, hostUid);
     const records = [record, ...(await this.list(userId, hostUid)).filter((r) => r.uuid !== record.uuid)].slice(0, KEEP);

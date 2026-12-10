@@ -18,6 +18,7 @@ import PlanView from './PlanView';
 import AutoRollbackOption from './AutoRollbackOption';
 import HostsTable from './HostsTable';
 import UnfinishedJobs from './UnfinishedJobs';
+import BusyOwner from './BusyOwner';
 import DiffTable from './DiffTable';
 import HaJobProgress from './HaJobProgress';
 import { useHaJobPolling } from './useHaJobPolling';
@@ -104,6 +105,8 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
   const [startError, setStartError] = useState(null);
   // CMS could not log in to every node for the plan or the run (nothing started).
   const [loginFailure, setLoginFailure] = useState(null);
+  // A start refused because another job holds the group: that job, to open.
+  const [busy, setBusy] = useState(null);
   useHaJobPolling(hostUid, planJob, setPlanJob);
   // Runs started on this host earlier (another tab, a closed browser) that are still going or
   // can be undone: { record, status }. A run opened from here holds no password (`resumed`).
@@ -284,7 +287,13 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
     setStartError(null);
     try {
       setLoginFailure(null);
+      setBusy(null);
       const res = await hostApi.haAddNodesStart(hostUid, buildAddNodesRequest({ ...request, options: optionsNow }, action, agreed));
+      if (res?.busy) {
+        setBusy(res);
+        if (action === 'plan') setPlanJob(null);
+        return;
+      }
       if (res?.login_failed) {
         setLoginFailure(res);
         if (action === 'plan') setPlanJob(null);
@@ -641,6 +650,7 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
               })}
             </div>
           )}
+          <BusyOwner busy={busy} W={W} />
           {loginFailure && (
             <NodeLoginFailure failure={loginFailure} causes={W.sshCauses} labels={W.sshLabels} title={W.loginFailedTitle} testId="ha-login-failed" />
           )}

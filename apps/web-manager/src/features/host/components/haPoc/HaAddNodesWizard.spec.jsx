@@ -488,6 +488,20 @@ it('lists a full restart whose old master did not become active, and reaches its
   expect(stalled.querySelector('[data-testid="ha-job-stalled-undo"]').disabled).toBe(false);
 });
 
+it('shows the job that holds the group when the start is refused as busy, with a way to open it when it is on one of this user\'s hosts', async () => {
+  await toSummary(haDb);
+  mocks.start.mockResolvedValueOnce({ busy: true, error: 'busy', message: 'held', lock_owner: { hostUid: 'h1', uuid: 'o1', task: 'ha_add_nodes', status: 'rollback_blocked' } });
+  await click(button('Get the plan'));
+  const box = container.querySelector('[data-testid="ha-busy"]');
+  expect(box.querySelector('[data-testid="ha-busy-owner"]').textContent).toBe('HA node add · hamaster · rollback_blocked');
+  expect(box.querySelector('[data-testid="ha-busy-open"]').textContent).toBe('Open that job');
+  // CMS naming a node that is not one of this user's hosts: told, with no button.
+  mocks.start.mockResolvedValueOnce({ busy: true, error: 'busy', message: 'held', lock_owner: { host: 'nodeZ', uuid: 'o2', task: 'ha_add_nodes', status: 'running' } });
+  await click(button('Get the plan'));
+  expect(container.querySelector('[data-testid="ha-busy-open"]')).toBeNull();
+  expect(container.querySelector('[data-testid="ha-busy"]').textContent).toContain('Wait until it ends');
+});
+
 it('shows no unfinished runs when every one ended', async () => {
   mocks.heartbeat.mockResolvedValue(heartbeat('master'));
   mocks.jobs.mockResolvedValue([{ uuid: 'u1', action: 'run', startedAt: 't', newNodes: [], existingNodes: [] }]);

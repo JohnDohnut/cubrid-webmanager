@@ -31,7 +31,7 @@ it('says at once that a change was refused while an HA node add runs, whatever f
   expect(container.textContent).toContain('HA 노드 추가가 실행 중이라 끝날 때까지 변경할 수 없습니다.');
   expect(container.textContent).not.toContain('작업을 완료할 수 없습니다');
 
-  await render('en', { error: { message: 'x', response: { data: { type: '/errors/ha/add_nodes_running' } } }, message: 'Could not stop' });
+  await render('en', { error: { message: 'x', response: { data: { type: '/errors/ha/job_running' } } }, message: 'Could not stop' });
   expect(container.textContent).toContain('An HA node add is running. Changes are blocked until it ends.');
   expect(container.textContent).not.toContain('Could not stop');
 });

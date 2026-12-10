@@ -116,7 +116,7 @@ it('tells a refused change from other errors, in either language and in any form
   expect(isHaRunLockedError('An HA node add is running. Changes are blocked until it ends.')).toBe(true);
   expect(isHaRunLockedError('HA 노드 추가가 실행 중이라 끝날 때까지 변경할 수 없습니다.')).toBe(true);
   expect(isHaRunLockedError({ __haRunLock: true })).toBe(true);
-  expect(isHaRunLockedError({ response: { data: { type: '/errors/ha/add_nodes_running' } } })).toBe(true);
+  expect(isHaRunLockedError({ response: { data: { type: '/errors/ha/job_running' } } })).toBe(true);
   expect(isHaRunLockedError({ message: 'HA 노드 추가가 실행 중이라 끝날 때까지 변경할 수 없습니다.' })).toBe(true);
   expect(isHaRunLockedError('Database not found')).toBe(false);
   expect(isHaRunLockedError({ message: 'timeout' })).toBe(false);

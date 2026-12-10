@@ -4,6 +4,7 @@ import { HostService } from '@host';
 import { DatabaseUserService } from '@database/user/database-user.service';
 import { CmsError } from '@error/cms/cms-error';
 import { HaJobNode, HaJobRegistry } from './ha-job-registry';
+import { HaGroupGuard, HaJobKind } from './ha-group-guard';
 import { Injectable } from '@nestjs/common';
 import { HaAddNodesCleanupDto, HaAddNodesDto, HaAddNodesJobDto, HaAddNodesRollbackDto, HaNewNodeDto, HaSshCheckDto, HaSshNodeDto } from '@type/index';
 import {
@@ -46,7 +47,8 @@ export class HaService extends BaseService {
     protected readonly hostService: HostService,
     protected readonly cmsClient: CmsHttpsClientService,
     private readonly databaseUserService: DatabaseUserService,
-    private readonly jobRegistry: HaJobRegistry
+    private readonly jobRegistry: HaJobRegistry,
+    private readonly groupGuard: HaGroupGuard
   ) {
     super(hostService, cmsClient);
   }
@@ -192,6 +194,15 @@ export class HaService extends BaseService {
     return request;
   }
 
+  /** A job's state only (no log), for the group guard: the status task of its kind. */
+  private jobState(userId: string, hostUid: string, uuid: string, kind: HaJobKind) {
+    const fields = { uuid, offset: String(Number.MAX_SAFE_INTEGER) };
+    const request = kind === 'apply-config'
+      ? this.pocRequest('ha_apply_config', { action: 'status', ...fields })
+      : this.pocRequest(HA_NODES_TASKS.status, fields);
+    return this.pocCall(userId, hostUid, request) as Promise<{ job_status?: unknown; nodes?: unknown }>;
+  }
+
   private async pocCall(userId: string, hostUid: string, request: CmsPocRequest, timeoutMs?: number) {
     const response = await this.executeCmsRequest<CmsPocRequest, Record<string, unknown>>(
       userId,
@@ -231,6 +242,17 @@ export class HaService extends BaseService {
       return await call();
     } catch (err) {
       const response = err instanceof CmsError ? err.additionalData?.response : undefined;
+      // Another job holds the lock (busy): as data too, with the job that holds it when CMS names it.
+      const note = typeof response?.note === 'string' ? response.note : '';
+      if (response && (response.error === 'busy' || note.startsWith('busy'))) {
+        return {
+          busy: true,
+          error: 'busy',
+          message: response.message ?? note,
+          error_action: response.error_action,
+          lock_owner: response.lock_owner,
+        };
+      }
       if (!response || !Array.isArray(response.node_checks)) throw err;
       return {
         login_failed: true,
@@ -285,6 +307,10 @@ export class HaService extends BaseService {
     const run = request.action === 'run';
     const yes = (on?: boolean) => (run && on ? 'yes' : undefined);
     const promoting = (request.dbNames?.length ?? 0) > 0;
+    // Another job on this group (this host, or one of these nodes) first: refused as data, with that job.
+    const nodeNames = [...request.newNodes, ...request.existingNodes].map((n) => n.host);
+    const busy = await this.groupGuard.check(userId, hostUid, nodeNames, (u, h, id, kind) => this.jobState(u, h, id, kind));
+    if (busy) return busy;
     const accounts = run ? undefined : await this.liveDbAccounts(userId, hostUid, request.checkDbNames);
     const res = await this.withLoginFailure(() => this.pocCall(userId, hostUid, this.pocRequest(HA_NODES_TASKS.addNodes, {
       action: request.action,
@@ -316,6 +342,7 @@ export class HaService extends BaseService {
         newNodes: request.newNodes.map((n) => ({ role: n.role, ...reach(n) })),
         existingNodes: request.existingNodes.map(reach),
       });
+      this.groupGuard.started(userId, hostUid, 'add-nodes', uuid, nodeNames);
     }
     return res;
   }
