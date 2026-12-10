@@ -7,11 +7,11 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 vi.hoisted(() => {
   window.matchMedia ??= () => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined });
 });
-const mocks = vi.hoisted(() => ({ heartbeat: vi.fn(), check: vi.fn(), start: vi.fn(), status: vi.fn(), jobs: vi.fn(), rollback: vi.fn() }));
+const mocks = vi.hoisted(() => ({ heartbeat: vi.fn(), check: vi.fn(), start: vi.fn(), status: vi.fn(), jobs: vi.fn(), rollback: vi.fn(), held: vi.fn() }));
 vi.mock('../../../../api/apiClient', () => ({ default: { defaults: { headers: { common: {} } } } }));
 vi.mock('../../../server/monitoringApi', () => ({ monitoringApi: { getHaHeartbeatList: mocks.heartbeat } }));
 vi.mock('../../hostApi', () => ({
-  hostApi: { haAddNodesCheck: mocks.check, haAddNodesStart: mocks.start, haAddNodesStatus: mocks.status, haAddNodesJobs: mocks.jobs, haAddNodesRollback: mocks.rollback },
+  hostApi: { haAddNodesCheck: mocks.check, haAddNodesStart: mocks.start, haAddNodesStatus: mocks.status, haAddNodesJobs: mocks.jobs, haAddNodesRollback: mocks.rollback, haHeldJobs: mocks.held },
 }));
 import HaAddNodesWizard from './HaAddNodesWizard';
 
@@ -27,6 +27,8 @@ beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   vi.resetAllMocks();
   mocks.jobs.mockResolvedValue([]);
+  // A CMS without action jobs by default: the list comes from NCA's records.
+  mocks.held.mockRejectedValue(new Error('unknown action'));
   recovery = false;
   onRunChange = vi.fn();
   resumeUuid = undefined;
@@ -500,6 +502,80 @@ it('shows the job that holds the group when the start is refused as busy, with a
   await click(button('Get the plan'));
   expect(container.querySelector('[data-testid="ha-busy-open"]')).toBeNull();
   expect(container.querySelector('[data-testid="ha-busy"]').textContent).toContain('Wait until it ends');
+});
+
+it('lists the jobs CMS says hold the HA lock, with NCA\'s record for the undo, the other kind opened in its window, and another node\'s group lock', async () => {
+  mocks.heartbeat.mockResolvedValue(heartbeat('master'));
+  const record = { uuid: 'j1', action: 'run', startedAt: '2026-12-11T01:00:00Z', newNodes: [{ role: 'slave', host: 'ns1', sshPort: 22, osUser: 'cubrid', hostKeyFingerprint: 'SHA256:s' }], existingNodes: [] };
+  mocks.jobs.mockResolvedValue([record, { ...record, uuid: 'old' }]);
+  mocks.held.mockResolvedValue({
+    jobs: [
+      { uuid: 'j1', task: 'ha_add_nodes', action: 'run', job_status: 'fail', error: 'ssh_failed', group_down: true, started_at: 1765414800 },
+      { uuid: 'j9', task: 'ha_add_nodes', action: 'run', job_status: 'interrupted', started_at: 1765414000 },
+      { uuid: 'a1', task: 'ha_apply_config', action: 'run', job_status: 'rollback_blocked', started_at: 1765414000 },
+    ],
+    group_lock: { host: 'nodeB', uuid: 'g1', task: 'ha_apply_config', since: 1765414000 },
+    lock: '',
+  });
+  await render(haDb);
+  expect(mocks.status).not.toHaveBeenCalled();
+  const row = (uuid) => container.querySelector(`[data-testid="ha-unfinished-${uuid}"]`);
+  expect(row('j1').textContent).toContain('ns1');
+  expect(row('j1').textContent).toContain('HA group stopped');
+  expect(row('old')).toBeNull();
+  // Not started from this NCA: listed, its undo not offered from here.
+  expect(row('j9').textContent).toContain('(not started from this NCA)');
+  // The other kind: opened in its own window (not in the node add's build).
+  expect(row('a1').textContent).toContain('HA settings apply');
+  expect(row('a1').querySelector('button')).toBeNull();
+  expect(container.querySelector('[data-testid="ha-group-lock-owner"]').textContent).toBe('HA settings apply · nodeB');
+
+  mocks.status.mockResolvedValue({ uuid: 'j9', action: 'run', job_status: 'interrupted', phase: 'done', steps: [], output: '' });
+  await click([...row('j9').querySelectorAll('button')].find((b) => b.textContent === 'Open'));
+  expect(container.querySelector('[data-testid="ha-no-record"]')).not.toBeNull();
+  expect(container.querySelector('[data-testid="ha-job-undo"]')).toBeNull();
+});
+
+it('shows the job that holds the HA group lock when the plan ends busy', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    await toSummary(haDb);
+    mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
+    mocks.status.mockResolvedValue({ uuid: 'p1', job_status: 'fail', phase: 'done', steps: [], output: '', error: 'busy', message: 'nodeB holds it',
+      lock_owner: { host: 'nodeB', uuid: 'o1', task: 'ha_add_nodes', status: 'running', hostUid: 'h1' } });
+    await click(button('Get the plan'));
+    await poll();
+    expect(container.querySelector('[data-testid="ha-plan-busy-owner"]').textContent).toBe('HA node add · hamaster · running');
+    expect(container.querySelector('[data-testid="ha-plan-busy"]').textContent).toContain('try again in a moment');
+    expect(container.querySelector('[data-testid="ha-plan-busy-open"]')).not.toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('agrees to take the stale group locks over in their own box, and sends it with the run', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    await toSummary(haDb);
+    mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
+    mocks.status.mockResolvedValue({ uuid: 'p1', job_status: 'success', phase: 'done', steps: [], output: '', plan: {
+      local: { host: 'hamaster', state: 'master' }, master_host: 'hamaster', db_names: ['hadb'], nodes: [], convert: null, changes: [], steps: [],
+      confirm_required: ['clear_stale_locks'], stale_locks: [{ node: 'hasl1', holder_host: 'nodeZ', uuid: 'x1', task: 'ha_add_nodes', status: 'fail' }],
+    } });
+    await click(button('Get the plan'));
+    await poll();
+    expect(container.querySelector('[data-testid="ha-plan-stale-lock-hasl1"]').textContent).toBe('hasl1nodeZx1HA node addfail');
+    expect(container.querySelector('[data-testid="ha-plan-confirm"]')).toBeNull();
+    expect(button('Start').disabled).toBe(true);
+    await click(container.querySelector('[data-testid="ha-plan-stale-locks"] input[type="checkbox"]'));
+    expect(button('Start').disabled).toBe(false);
+    mocks.start.mockResolvedValueOnce({ uuid: 'r1', job_status: 'running' });
+    mocks.status.mockResolvedValue({ uuid: 'r1', job_status: 'running', phase: 'run', steps: [], output: '' });
+    await click(button('Start'));
+    expect(mocks.start.mock.calls[1][1]).toMatchObject({ action: 'run', clearStaleLocks: true });
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('shows no unfinished runs when every one ended', async () => {

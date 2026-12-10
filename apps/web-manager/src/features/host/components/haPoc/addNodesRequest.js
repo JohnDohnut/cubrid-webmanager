@@ -61,6 +61,8 @@ export function buildAddNodesRequest({ newNodes, peers, options, single, dbNames
     if (confirmKeys.includes('confirm_master_restart')) body.confirmMasterRestart = true;
     if (confirmKeys.includes('confirm_other_db_restart')) body.confirmOtherDbRestart = true;
     if (confirmKeys.includes('confirm_new_node_db_restart')) body.confirmNewNodeDbRestart = true;
+    // The HA group lock ended jobs left on nodes, taken over (the plan's stale_locks, agreed).
+    if (confirmKeys.includes('clear_stale_locks')) body.clearStaleLocks = true;
   } else if (checkDbNames?.length) {
     // The databases to look for tables without a primary key in (the server adds the live logins).
     body.checkDbNames = checkDbNames;

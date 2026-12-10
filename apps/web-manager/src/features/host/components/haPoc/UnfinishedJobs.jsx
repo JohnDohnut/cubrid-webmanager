@@ -4,11 +4,13 @@ import { Typography } from '../../../../components/ds/foundation/Typography';
 import { STATE_STYLE } from './haPocShared';
 
 /**
- * POC (HA node add, HA settings apply): this host's runs that still go on or wait for an undo
- * (isUnfinishedJob): { record, status } each, opened with `onOpen(item)`. `nodesOf(record)`: the
- * nodes named per run (the new ones for a node add, the others for a settings apply).
+ * POC (HA node add, HA settings apply): this host's runs that still go on or hold the HA lock until they
+ * are undone: { record, status, task? } each (CMS's held jobs, with NCA's record of the run when there is
+ * one: record.noRecord when not, so its undo cannot be asked from here), opened with `onOpen(item)` when
+ * `canOpen(item)`. `nodesOf(record)`: the nodes named per run (the new ones for a node add, the others for
+ * a settings apply).
  */
-export default function UnfinishedJobs({ items, onOpen, W, L, nodesOf, error, testId = 'ha-unfinished' }) {
+export default function UnfinishedJobs({ items, onOpen, canOpen = () => true, W, L, nodesOf, error, testId = 'ha-unfinished' }) {
   const rows = Array.isArray(items) ? items.filter((u) => u?.record && typeof u.record.uuid === 'string' && u.record.uuid) : [];
   if (rows.length === 0) return null;
   const when = (text) => {
@@ -25,8 +27,11 @@ export default function UnfinishedJobs({ items, onOpen, W, L, nodesOf, error, te
           <span className="font-mono">{u.record.uuid.slice(0, 8)}</span>
           <span>{when(u.record.startedAt)}</span>
           <span>{(Array.isArray(nodesOf(u.record)) ? nodesOf(u.record) : []).map((n) => n?.host).filter(Boolean).join(', ')}</span>
+          {u.task && <span>{W.busyTask[u.task] ?? String(u.task)}</span>}
           <span className={STATE_STYLE[u.status?.job_status] ?? ''}>{stateText(u.status)}</span>
-          <Button size="sm" variant="secondary" onClick={() => onOpen(u)}>{W.unfinishedOpen}</Button>
+          {u.status?.group_down === true && <span className="text-rose-600 dark:text-rose-300">{W.unfinishedGroupDown}</span>}
+          {u.record.noRecord && <span className="text-slate-500">{W.unfinishedNoRecord}</span>}
+          {canOpen(u) && <Button size="sm" variant="secondary" onClick={() => onOpen(u)}>{W.unfinishedOpen}</Button>}
         </div>
       ))}
       {error && <span className="text-rose-500">{error}</span>}

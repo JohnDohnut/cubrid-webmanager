@@ -133,6 +133,26 @@ export const todoLines = (known, cmsLine, labels) => {
   return { todo: cms || known?.todo || '', cms: '' };
 };
 
+/**
+ * The unfinished runs as CMS lists them (action jobs: the jobs that hold the HA lock, either kind), each
+ * with NCA's record of the run (its nodes, for an undo) when there is one, else a record of its uuid and
+ * start only (noRecord). `held`: CMS's answer; `records`: NCA's records of this host's runs.
+ */
+export const unfinishedFromHeld = (held, records) => {
+  const kept = (Array.isArray(records) ? records : []).filter((r) => r && typeof r.uuid === 'string');
+  return rowsOf(held?.jobs).filter((j) => typeof j.uuid === 'string' && j.uuid).map((j) => ({
+    record: kept.find((r) => r.uuid === j.uuid) ?? {
+      uuid: j.uuid,
+      startedAt: Number(j.started_at) > 0 ? new Date(Number(j.started_at) * 1000).toISOString() : '',
+      newNodes: [],
+      existingNodes: [],
+      noRecord: true,
+    },
+    status: j,
+    task: typeof j.task === 'string' && j.task ? j.task : undefined,
+  }));
+};
+
 export const isJobLive = (job) => Boolean(job?.uuid) && job?.job_status === 'running';
 
 export function errorText(err) {

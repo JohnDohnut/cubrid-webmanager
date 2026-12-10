@@ -11,7 +11,7 @@ import { Typography } from '../../../../components/ds/foundation/Typography';
 import { Steps } from '../../../../components/ds/layout/Steps';
 import { useCM } from '../../../../constants/useCM';
 import SshTargetCard from './SshTargetCard';
-import { NOT_WATCHED, POC_RECOVERY, STATE_STYLE, errorText, isJobLive, isUnfinishedJob, isSshConfirmed, newSshNode, nodeIpOk, pathProblems, stepTitle } from './haPocShared';
+import { NOT_WATCHED, POC_RECOVERY, STATE_STYLE, errorText, isJobLive, isUnfinishedJob, unfinishedFromHeld, isSshConfirmed, newSshNode, nodeIpOk, pathProblems, stepTitle } from './haPocShared';
 import BulkSshTools from './BulkSshTools';
 import SshProblem, { NodeLoginFailure } from './SshProblem';
 import PlanView from './PlanView';
@@ -19,6 +19,7 @@ import AutoRollbackOption from './AutoRollbackOption';
 import HostsTable from './HostsTable';
 import UnfinishedJobs from './UnfinishedJobs';
 import BusyOwner from './BusyOwner';
+import { useHaJobOpener } from './haJobOpener';
 import DiffTable from './DiffTable';
 import HaJobProgress from './HaJobProgress';
 import { useHaJobPolling } from './useHaJobPolling';
@@ -111,6 +112,8 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
   // Runs started on this host earlier (another tab, a closed browser) that are still going or
   // can be undone: { record, status }. A run opened from here holds no password (`resumed`).
   const [unfinished, setUnfinished] = useState([]);
+  // The HA group lock on this host held by a job of another node (not one of this host's jobs).
+  const [groupLock, setGroupLock] = useState(null);
   const [resumed, setResumed] = useState(null);
 
   // The window around it learns when a run (or its undo) goes on and when it ends: changes are refused meanwhile.
@@ -125,20 +128,37 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
     onRunChange?.(runLiveUuid, !runLiveUuid && notWatched ? { stillRunning: true } : undefined);
   }, [runLiveUuid, notWatched, onRunChange]);
 
+  // CMS's list of the jobs that hold the HA lock first (either kind, and the group lock of another node's job),
+  // NCA's records for their nodes; without CMS's list, this host's records and each one's state.
   useEffect(() => {
     let cancelled = false;
-    hostApi.haAddNodesJobs(hostUid)
-      .then(async (records) => {
-        const recent = (Array.isArray(records) ? records : []).slice(0, RESUME_LOOKUP);
-        // The state only (offset past the log's end: no log).
-        const found = await Promise.all(recent.map((record) => hostApi.haAddNodesStatus(hostUid, record.uuid, Number.MAX_SAFE_INTEGER)
-          .then((status) => ({ record, status }))
-          .catch(() => null)));
-        if (!cancelled) setUnfinished(found.filter((f) => f && isUnfinishedJob(f.status)));
+    const fromRecords = (records) => {
+      const recent = (Array.isArray(records) ? records : []).slice(0, RESUME_LOOKUP);
+      // The state only (offset past the log's end: no log).
+      return Promise.all(recent.map((record) => hostApi.haAddNodesStatus(hostUid, record.uuid, Number.MAX_SAFE_INTEGER)
+        .then((status) => ({ record, status }))
+        .catch(() => null)))
+        .then((found) => found.filter((f) => f && isUnfinishedJob(f.status)));
+    };
+    Promise.all([hostApi.haHeldJobs(hostUid).catch(() => null), hostApi.haAddNodesJobs(hostUid).catch(() => [])])
+      .then(async ([held, records]) => {
+        const fromCms = held && Array.isArray(held.jobs);
+        const items = fromCms ? unfinishedFromHeld(held, records) : await fromRecords(records);
+        if (cancelled) return;
+        setUnfinished(items);
+        const lock = held?.group_lock;
+        setGroupLock(lock && typeof lock.uuid === 'string' && lock.uuid && !items.some((u) => u.record.uuid === lock.uuid) ? lock : null);
       })
       .catch(() => { /* none to show */ });
     return () => { cancelled = true; };
   }, [hostUid]);
+  const opener = useHaJobOpener();
+  // A job of the other kind opens in its own window; this kind's here.
+  const otherKind = (u) => Boolean(u.task) && u.task !== 'ha_add_nodes';
+  const openItem = (u) => (otherKind(u)
+    ? opener({ hostUid, uuid: u.record.uuid, task: u.task, status: u.status?.job_status })?.()
+    : openUnfinished(u));
+  const canOpenItem = (u) => !otherKind(u) || Boolean(opener({ hostUid, uuid: u.record.uuid, task: u.task, status: u.status?.job_status }));
 
   // The run found going on when the app opened (or this window mounted again): shown at once, its log
   // coming with the polling. Its own state decides; this host's list of runs only adds the nodes an undo
@@ -351,7 +371,10 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
       </div>
 
       {step === STEP_TARGET && !runJob && (
-        <UnfinishedJobs items={unfinished} onOpen={openUnfinished} W={W} L={L} nodesOf={(r) => r.newNodes} error={startError} />
+        <>
+          <UnfinishedJobs items={unfinished} onOpen={openItem} canOpen={canOpenItem} W={W} L={L} nodesOf={(r) => r.newNodes} error={startError} />
+          {groupLock && <BusyOwner busy={{ lock_owner: { ...groupLock, status: '' }, message: '' }} W={W} testId="ha-group-lock" />}
+        </>
       )}
 
       {step === STEP_TARGET && (
@@ -569,6 +592,7 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
                 {/* The failed step's own detail says it per node below; the message only when no step does. */}
                 {planFailures.length === 0 && envMismatch.length === 0 && planJob.message ? `: ${planJob.message}` : ''}
               </span>
+              {planJob.error === 'busy' && <BusyOwner busy={planJob} W={W} testId="ha-plan-busy" />}
               {String(planJob.error ?? '').startsWith('hosts_') && hostsRows.length > 0 && (
                 <div className="flex flex-col gap-2 pt-2" data-testid="ha-plan-failed-hosts">
                   <span className="text-amber-700 dark:text-amber-300">{W.hostsFailedNote}</span>
@@ -685,8 +709,10 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
       {step === STEP_PROGRESS && runJob && (
         <section className="flex flex-col gap-3">
           <Typography variant="h3">{W.stepProgress}</Typography>
+          {resumed?.noRecord && <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-no-record">{W.unfinishedNoRecordNote}</span>}
           <HaJobProgress
             hostUid={hostUid}
+            W={W}
             job={runJob}
             setJob={setRunJob}
             L={L}
@@ -694,7 +720,7 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
             causes={W.sshCauses}
             sshLabels={W.sshLabels}
             cleanupNodes={resumed ? [] : jobNodes.newNodes}
-            rollbackNodes={resumed ? { newNodes: resumed.newNodes, existingNodes: resumed.existingNodes } : jobNodes}
+            rollbackNodes={resumed ? (resumed.noRecord ? null : { newNodes: resumed.newNodes, existingNodes: resumed.existingNodes }) : jobNodes}
             passwordsKnown={!resumed}
             recovery={recovery}
           />

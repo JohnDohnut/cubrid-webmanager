@@ -42,7 +42,7 @@ describe('HaService', () => {
         { provide: CmsHttpsClientService, useValue: cmsClient },
         { provide: DatabaseUserService, useValue: { isDbLoginActive: jest.fn() } },
         { provide: HaJobRegistry, useValue: { add: jest.fn(), list: jest.fn() } },
-        { provide: HaGroupGuard, useValue: { check: jest.fn().mockResolvedValue(null), started: jest.fn() } },
+        { provide: HaGroupGuard, useValue: { check: jest.fn().mockResolvedValue(null), started: jest.fn(), hostOf: jest.fn() } },
       ],
     }).compile();
 

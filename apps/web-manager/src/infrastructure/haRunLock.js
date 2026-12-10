@@ -53,7 +53,7 @@ const ALLOWED_WHILE_RUNNING = [
   new RegExp(`^${HOST}/ha/heartbeat-list$`),
   new RegExp(`^${HOST}/cms-config/stat-dump/${HOST}/watcher/(start|stop)$`),
   // Reading runs (not a second start).
-  new RegExp(`^${HOST}/ha/add-nodes/(check-connection|jobs|status)$`),
+  new RegExp(`^${HOST}/ha/add-nodes/(check-connection|jobs|held|status)$`),
 ];
 
 // What the run itself may do to its own job (on its host, with its uuid): stop it, undo it, clean up after it.

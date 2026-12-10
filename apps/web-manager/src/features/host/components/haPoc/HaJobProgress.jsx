@@ -10,6 +10,7 @@ import StageSteps from './StageSteps';
 import SshProblem, { NodeLoginFailure } from './SshProblem';
 import RelogModal from './RelogModal';
 import AbandonNodeModal from './AbandonNodeModal';
+import BusyOwner from './BusyOwner';
 import ReplicationChecks from './ReplicationChecks';
 
 /**
@@ -20,7 +21,7 @@ import ReplicationChecks from './ReplicationChecks';
  * `recovery`: undo and cleanup shown (off in the POC, see POC_RECOVERY).
  */
 export default function HaJobProgress({
-  hostUid, job, setJob, L, cleanupNodes = [], rollbackNodes = null, passwordsKnown = true, promoting = false, causes = {}, sshLabels,
+  hostUid, job, setJob, L, W, cleanupNodes = [], rollbackNodes = null, passwordsKnown = true, promoting = false, causes = {}, sshLabels,
   recovery = POC_RECOVERY,
 }) {
   const [cleanup, setCleanup] = useState(null);
@@ -188,6 +189,8 @@ export default function HaJobProgress({
       {Array.isArray(job.db_names) && job.db_names.length > 0 && (
         <span className="text-13">{L.databases}: {job.db_names.join(', ')}</span>
       )}
+      {/* Refused because another job holds the HA group lock: that job, to open. */}
+      {W && !live && job.error === 'busy' && <BusyOwner busy={job} W={W} testId="ha-job-busy" />}
       {/* A known cause (or CMS's own action line): the node, the cause and what to do; otherwise CMS's text. */}
       {/* (The top-level `action` is plan/run; what to do is `error_action`.) */}
       {ENDED_UNWELL.has(job.job_status) && sshLabels ? (

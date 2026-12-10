@@ -76,6 +76,16 @@ export class HaController {
   }
 
   /**
+   * POC: the jobs of this host's CMS that hold the HA lock (either kind), and its HA group lock.
+   *
+   * @route POST /:hostUid/ha/add-nodes/held
+   */
+  @Post('add-nodes/held')
+  async heldJobs(@Request() req, @Param('hostUid') hostUid: string) {
+    return await this.haService.heldJobs(req.user.sub, hostUid);
+  }
+
+  /**
    * POC: a job's state, steps, plan and new log.
    *
    * @route POST /:hostUid/ha/add-nodes/status
