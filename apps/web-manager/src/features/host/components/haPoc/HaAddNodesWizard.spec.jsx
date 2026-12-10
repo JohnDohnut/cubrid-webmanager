@@ -525,9 +525,8 @@ it('lists the jobs CMS says hold the HA lock, with NCA\'s record for the undo, t
   expect(row('old')).toBeNull();
   // Not started from this NCA: listed, its undo not offered from here.
   expect(row('j9').textContent).toContain('(not started from this NCA)');
-  // The other kind: opened in its own window (not in the node add's build).
+  // The other kind: named, and opened in its own window where this build has one.
   expect(row('a1').textContent).toContain('HA settings apply');
-  expect(row('a1').querySelector('button')).toBeNull();
   expect(container.querySelector('[data-testid="ha-group-lock-owner"]').textContent).toBe('HA settings apply · nodeB');
 
   mocks.status.mockResolvedValue({ uuid: 'j9', action: 'run', job_status: 'interrupted', phase: 'done', steps: [], output: '' });
