@@ -128,10 +128,9 @@ export default function HaApplyConfigPanel({ hostUid, file, before = '', after =
     setLoginFailure(null);
     try {
       const { existingNodes } = buildAddNodesRequest({ newNodes: [], peers, options: {} });
-      const body = { action, existingNodes, changedKeys };
+      // The automatic undo goes with the plan too (it says what an undo does); later applies nothing, so there is nothing to undo.
+      const body = { action, existingNodes, changedKeys, autoRollback: action === 'run' ? !later && autoRollback : autoRollback };
       if (action === 'run') {
-        // Later applies nothing, so there is nothing to undo.
-        body.autoRollback = !later && autoRollback;
         if (later) body.restartLater = true;
         else {
           if (agreed.includes('confirm_node_restart')) body.confirmNodeRestart = true;

@@ -224,6 +224,7 @@ describe('HaService HA node add POC', () => {
       existing_nodes: [cmsNode('hasl1')],
       changed_keys: [{ host: 'm', file: 'cubrid_ha.conf', key: 'ha_apply_max_mem_size' }],
       master_active_idle_sec: '90',
+      auto_rollback: 'no',
       token: 't',
     });
     cmsClient.postAuthenticated.mockClear();

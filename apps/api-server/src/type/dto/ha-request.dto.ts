@@ -321,7 +321,7 @@ export class HaApplyConfigDto {
   @IsBoolean()
   restartLater?: boolean;
 
-  /** run only: on a failure or cancel the job undoes what it changed (off: it stops there and reports). */
+  /** On a failure or cancel the run undoes what it changed (off: it stops there and reports); the plan says what that does. */
   @IsOptional()
   @IsBoolean()
   autoRollback?: boolean;

@@ -85,12 +85,14 @@ it('plans with the keys the save changed, asks to agree to the node restart, the
         order: [{ host: 'nodeA', action: 'hb_restart' }],
         full_restart: { needed: false },
         confirm_required: ['confirm_node_restart'],
+        auto_rollback: { supported: true, requested: false, rollback_restarts_group: false, rollback_effect: 'starts HA again only where it does not run', not_undone: [{ code: 'master_start_stalled', why: 'stalled why' }, { code: 'rollback_blocked', why: 'blocked why' }] },
       } });
     await click(button('Get the plan'));
     expect(mocks.start.mock.calls[0][1]).toEqual({
       action: 'plan',
       existingNodes: [{ host: 'nodeB', sshPort: 22, osUser: 'cubrid', osPassword: 'pw', hostKeyFingerprint: 'SHA256:nodeB' }],
       changedKeys: [{ host: 'nodeA', file: 'cubrid_ha.conf', key: 'ha_apply_max_mem_size' }],
+      autoRollback: false,
     });
     await poll();
     expect(container.querySelector('[data-testid="ha-apply-overall"]').textContent).toBe('Needed: Restart of some nodes');
@@ -100,12 +102,12 @@ it('plans with the keys the save changed, asks to agree to the node restart, the
     expect(button('Start').disabled).toBe(true);
     await click(container.querySelector('[data-testid="ha-apply-node-restart-confirm"]'));
     expect(button('Start').disabled).toBe(false);
-    // The automatic undo, off at first; no full restart here, so neither note.
+    // The automatic undo, off at first; no full restart here, so no second interruption.
     const auto = container.querySelector('[data-testid="ha-auto-rollback"]');
     expect(auto.querySelector('input').checked).toBe(false);
     await click(auto.querySelector('input'));
     expect(auto.querySelector('[data-testid="ha-auto-rollback-group"]')).toBeNull();
-    expect(auto.querySelector('[data-testid="ha-auto-rollback-stalled"]')).toBeNull();
+    expect(auto.querySelector('[data-testid="ha-auto-rollback-effect"]').textContent).toBe('An undo: starts HA again only where it does not run');
 
     mocks.start.mockResolvedValueOnce({ uuid: 'r1', job_status: 'running' });
     mocks.status.mockResolvedValue({ uuid: 'r1', job_status: 'success', phase: 'done', steps: [], output: '',
@@ -136,6 +138,7 @@ it('runs with restart_later and no agreement when the user applies later', async
     mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
     mocks.status.mockResolvedValue({ uuid: 'p1', job_status: 'success', phase: 'done', steps: [], output: '',
       plan: { overall: 'full_restart', changes: [], nodes: [], order: [], confirm_required: ['confirm_full_restart'],
+        auto_rollback: { supported: true, requested: false, rollback_restarts_group: true, rollback_effect: 'stops every node of the HA group and starts it again', not_undone: [{ code: 'master_start_stalled', why: 'stalled why' }, { code: 'rollback_blocked', why: 'blocked why' }] },
         full_restart: { needed: true, chosen: true, reasons: [], stop_order: ['nodeB', 'nodeA'], start_order: ['nodeA', 'nodeB'], rollback_restarts_group: true, nodes: [] } } });
     await click(button('Get the plan'));
     expect(mocks.start.mock.calls[0][1]).toEqual(expect.objectContaining({ changedKeys: [] }));
@@ -148,8 +151,8 @@ it('runs with restart_later and no agreement when the user applies later', async
     // Applying now with the automatic undo: the group restarts again on an undo, and a stalled old master is not undone.
     await click(container.querySelector('[data-testid="ha-auto-rollback"] input'));
     expect(container.querySelector('[data-testid="ha-auto-rollback-group"]')).not.toBeNull();
-    expect(container.querySelector('[data-testid="ha-auto-rollback-stalled"]').textContent)
-      .toBe('If the old master does not become active, the run stops there without undoing.');
+    expect(container.querySelector('[data-testid="ha-auto-rollback-not-undone-master_start_stalled"]').textContent)
+      .toBe('The old master does not become active in the full restart: the run stops therestalled why');
     // Later applies nothing: no undo to offer, none sent.
     await click(container.querySelector('[data-testid="ha-apply-later"]'));
     expect(container.querySelector('[data-testid="ha-auto-rollback"]')).toBeNull();

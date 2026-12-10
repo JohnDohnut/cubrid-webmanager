@@ -152,13 +152,7 @@ export default function ApplyPlanView({ plan, A, W, L, later, onChoose, agreed, 
                 />
               )}
               {onAutoRollback && (
-                <AutoRollbackOption
-                  checked={autoRollback}
-                  onChange={onAutoRollback}
-                  restartsGroup={Boolean(plan.full_restart?.needed && plan.full_restart.rollback_restarts_group)}
-                  masterRestart={Boolean(plan.full_restart?.needed)}
-                  W={W}
-                />
+                <AutoRollbackOption info={plan.auto_rollback} checked={autoRollback} onChange={onAutoRollback} W={W} />
               )}
             </>
           )}
