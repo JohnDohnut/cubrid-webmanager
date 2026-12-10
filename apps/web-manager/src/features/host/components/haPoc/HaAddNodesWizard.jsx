@@ -11,12 +11,13 @@ import { Typography } from '../../../../components/ds/foundation/Typography';
 import { Steps } from '../../../../components/ds/layout/Steps';
 import { useCM } from '../../../../constants/useCM';
 import SshTargetCard from './SshTargetCard';
-import { NOT_WATCHED, POC_RECOVERY, STATE_STYLE, UNDO_ON_REQUEST, errorText, isJobLive, isSshConfirmed, newSshNode, nodeIpOk, pathProblems } from './haPocShared';
+import { NOT_WATCHED, POC_RECOVERY, STATE_STYLE, errorText, isJobLive, isUnfinishedJob, isSshConfirmed, newSshNode, nodeIpOk, pathProblems } from './haPocShared';
 import BulkSshTools from './BulkSshTools';
 import SshProblem, { NodeLoginFailure } from './SshProblem';
 import PlanView from './PlanView';
 import AutoRollbackOption from './AutoRollbackOption';
 import HostsTable from './HostsTable';
+import UnfinishedJobs from './UnfinishedJobs';
 import DiffTable from './DiffTable';
 import HaJobProgress from './HaJobProgress';
 import { useHaJobPolling } from './useHaJobPolling';
@@ -123,8 +124,6 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
 
   useEffect(() => {
     let cancelled = false;
-    const isUnfinished = (st) => isJobLive(st) || UNDO_ON_REQUEST.has(st?.job_status)
-      || (st?.job_status === 'rollback_failed' && Array.isArray(st.unrestored) && st.unrestored.length > 0);
     hostApi.haAddNodesJobs(hostUid)
       .then(async (records) => {
         const recent = (Array.isArray(records) ? records : []).slice(0, RESUME_LOOKUP);
@@ -132,7 +131,7 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
         const found = await Promise.all(recent.map((record) => hostApi.haAddNodesStatus(hostUid, record.uuid, Number.MAX_SAFE_INTEGER)
           .then((status) => ({ record, status }))
           .catch(() => null)));
-        if (!cancelled) setUnfinished(found.filter((f) => f && isUnfinished(f.status)));
+        if (!cancelled) setUnfinished(found.filter((f) => f && isUnfinishedJob(f.status)));
       })
       .catch(() => { /* none to show */ });
     return () => { cancelled = true; };
@@ -342,21 +341,8 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
         <Steps steps={stepNames} currentStep={step} />
       </div>
 
-      {step === STEP_TARGET && !runJob && unfinished.length > 0 && (
-        <section className="flex flex-col gap-2 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10 text-13" data-testid="ha-unfinished">
-          <Typography variant="h4">{W.unfinishedTitle}</Typography>
-          <span className="text-amber-700 dark:text-amber-300">{W.unfinishedNote}</span>
-          {unfinished.map((u) => (
-            <div key={u.record.uuid} className="flex items-center gap-3" data-testid={`ha-unfinished-${u.record.uuid}`}>
-              <span className="font-mono">{u.record.uuid.slice(0, 8)}</span>
-              <span>{new Date(u.record.startedAt).toLocaleString()}</span>
-              <span>{u.record.newNodes.map((n) => n.host).join(', ')}</span>
-              <span className={STATE_STYLE[u.status.job_status] ?? ''}>{u.status.job_status}</span>
-              <Button size="sm" variant="secondary" onClick={() => openUnfinished(u)}>{W.unfinishedOpen}</Button>
-            </div>
-          ))}
-          {startError && <span className="text-rose-500">{startError}</span>}
-        </section>
+      {step === STEP_TARGET && !runJob && (
+        <UnfinishedJobs items={unfinished} onOpen={openUnfinished} W={W} L={L} nodesOf={(r) => r.newNodes} error={startError} />
       )}
 
       {step === STEP_TARGET && (

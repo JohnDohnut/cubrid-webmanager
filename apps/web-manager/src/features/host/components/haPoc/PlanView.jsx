@@ -5,7 +5,7 @@ import StageSteps from './StageSteps';
 import HostsTable from './HostsTable';
 import DiffTable from './DiffTable';
 import FullRestartBox from './FullRestartBox';
-import { isPromoteStep, warningsBesideTables } from './haPocShared';
+import { isPromoteStep, rowsOf, warningsBesideTables } from './haPocShared';
 
 // POC (HA node add): what CMS's plan (ha_add_nodes, action plan) says it
 // will do, shown before run: the nodes and their roles, the promotion to HA
@@ -51,21 +51,21 @@ export default function PlanView({
     confirm_new_node_db_restart: W.newNodeDbConfirm,
   };
   const steps = plan.steps ?? [];
-  const newNodeDbs = (plan.new_node_databases ?? []).filter((n) => (n.running?.length ?? 0) + (n.staying_single?.length ?? 0) > 0);
-  const paths = plan.node_paths ?? [];
-  const pkChecks = plan.primary_key_check ?? [];
+  const newNodeDbs = rowsOf(plan.new_node_databases).filter((n) => (n.running?.length ?? 0) + (n.staying_single?.length ?? 0) > 0);
+  const paths = rowsOf(plan.node_paths);
+  const pkChecks = rowsOf(plan.primary_key_check);
   const pkStatus = { ok: W.pkOk, partial: W.pkPartial, failed: W.pkFailed, not_logged_in: W.pkNotLoggedIn };
   const pkStyle = { ok: 'text-emerald-600', partial: 'text-amber-600', failed: 'text-rose-500', not_logged_in: 'text-slate-500' };
   const nameLabel = (key) => W.nameResOption[key] ?? key;
-  const dbSizes = Array.isArray(plan.databases) ? plan.databases : [];
+  const dbSizes = rowsOf(plan.databases);
   const limit = plan.transfer_limit_mb_per_sec;
-  const archives = Array.isArray(plan.archive_check?.databases) ? plan.archive_check.databases : [];
+  const archives = rowsOf(plan.archive_check?.databases);
   const warnings = warningsBesideTables(plan);
   // Existing nodes that find names with the OS while the job writes cubrid_hosts.conf (they switch, and the group restarts).
-  const existingHosts = new Set((plan.nodes ?? []).filter((n) => !n.new).map((n) => n.host));
-  const existingNames = (plan.name_nodes ?? []).filter((n) => existingHosts.has(n.host));
+  const existingHosts = new Set(rowsOf(plan.nodes).filter((n) => !n.new).map((n) => n.host));
+  const existingNames = rowsOf(plan.name_nodes).filter((n) => existingHosts.has(n.host));
   const switching = !plan.convert && plan.name_resolution_used === 'cubrid_hosts' && existingNames.some((n) => !n.use_user_hosts);
-  const serviceRows = Array.isArray(plan.service_heartbeat?.nodes) ? plan.service_heartbeat.nodes : [];
+  const serviceRows = rowsOf(plan.service_heartbeat?.nodes);
   return (
     <div className="flex flex-col gap-4 text-13" data-testid="ha-plan">
       <span>{W.planLocal(plan.local?.host ?? '-', plan.local?.state ?? '-')} · {W.planMaster(plan.master_host ?? '-')}</span>
@@ -94,7 +94,7 @@ export default function PlanView({
           </tr>
         </thead>
         <tbody>
-          {(plan.nodes ?? []).map((node) => (
+          {rowsOf(plan.nodes).map((node) => (
             <tr key={node.host} className="border-t border-slate-100 dark:border-white/5" data-testid={`ha-plan-node-${node.host}`}>
               <td className={`${cell} font-mono`}>{node.host}{node.local ? ` (${W.thisHost})` : ''}</td>
               <td className={cell}>{roleName[node.role] ?? node.role}{node.new ? ` · ${W.planNew}` : ''}</td>
@@ -284,8 +284,8 @@ export default function PlanView({
           )}
         </div>
       )}
-      {Array.isArray(plan.process_increase) && plan.process_increase.length > 0 && (
-        <span>{W.planProcesses}: {plan.process_increase.map((p) => `${p.host} +${p.copylogdb ?? 0}/+${p.applylogdb ?? 0}`).join(', ')}</span>
+      {rowsOf(plan.process_increase).length > 0 && (
+        <span>{W.planProcesses}: {rowsOf(plan.process_increase).map((p) => `${p.host} +${p.copylogdb ?? 0}/+${p.applylogdb ?? 0}`).join(', ')}</span>
       )}
 
       {paths.length > 0 && (
@@ -330,7 +330,7 @@ export default function PlanView({
           </tr>
         </thead>
         <tbody>
-          {(plan.changes ?? []).map((c) => (
+          {rowsOf(plan.changes).map((c) => (
             <tr key={`${c.host}|${c.file}|${c.key}`} className="border-t border-slate-100 dark:border-white/5">
               <td className={`${cell} font-mono`}>{c.host}</td>
               <td className={`${cell} font-mono`}>{c.file}</td>

@@ -2,6 +2,7 @@ import React from 'react';
 import { Checkbox } from '../../../../components/ds/forms/Checkbox';
 import { Button } from '../../../../components/ds/foundation/Button';
 import { Typography } from '../../../../components/ds/foundation/Typography';
+import { rowsOf } from './haPocShared';
 
 const cell = 'py-1 pr-6 align-top';
 const list = (names, none = '-') => (Array.isArray(names) && names.length ? names.join(', ') : none);
@@ -15,8 +16,8 @@ const list = (names, none = '-') => (Array.isArray(names) && names.length ? name
 export default function FullRestartBox({ fullRestart, masterHost, W, L, later, onChoose, agreed, onAgree, planning = false }) {
   if (!fullRestart?.needed) return null;
   const master = masterHost || '-';
-  const nodes = Array.isArray(fullRestart.nodes) ? fullRestart.nodes : [];
-  const reasons = Array.isArray(fullRestart.reasons) ? fullRestart.reasons : [];
+  const nodes = rowsOf(fullRestart.nodes);
+  const reasons = rowsOf(fullRestart.reasons);
   return (
     <div className="flex flex-col gap-2 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10" data-testid="ha-plan-full-restart">
       <Typography variant="h4">{W.fullRestartTitle}</Typography>

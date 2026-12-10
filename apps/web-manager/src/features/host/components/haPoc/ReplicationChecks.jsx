@@ -1,5 +1,6 @@
 import React from 'react';
 import { Typography } from '../../../../components/ds/foundation/Typography';
+import { rowsOf } from './haPocShared';
 
 const cell = 'py-0.5 pr-4 align-top';
 
@@ -11,7 +12,7 @@ const cell = 'py-0.5 pr-4 align-top';
  * it), and CMS's message as it is.
  */
 export default function ReplicationChecks({ checks, L }) {
-  const rows = Array.isArray(checks) ? checks : [];
+  const rows = rowsOf(checks);
   if (rows.length === 0) return null;
   return (
     <div className="flex flex-col gap-1 text-13" data-testid="ha-job-repl-checks">

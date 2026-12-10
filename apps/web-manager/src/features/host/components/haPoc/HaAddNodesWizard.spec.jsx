@@ -473,6 +473,21 @@ it('finds a run left unfinished on this host and undoes it, asking the passwords
   expect(nodes.existingNodes.map((n) => [n.host, Boolean(n.osPassword)])).toEqual([['hasl1', true]]);
 });
 
+it('lists a full restart whose old master did not become active, and reaches its undo after the second interruption is agreed', async () => {
+  mocks.heartbeat.mockResolvedValue(heartbeat('master'));
+  const record = { uuid: 'st1', action: 'run', startedAt: '2026-12-11T01:00:00Z', newNodes: [{ role: 'slave', host: 'ns1', sshPort: 22, osUser: 'cubrid', hostKeyFingerprint: 'SHA256:s' }], existingNodes: [{ host: 'hasl1', sshPort: 22, osUser: 'cubrid', hostKeyFingerprint: 'SHA256:e' }] };
+  mocks.jobs.mockResolvedValue([record]);
+  mocks.status.mockResolvedValue({ uuid: 'st1', action: 'run', job_status: 'fail', error: 'master_start_stalled', phase: 'done', steps: [], output: '' });
+  await render(haDb);
+  const banner = container.querySelector('[data-testid="ha-unfinished-st1"]');
+  expect(banner.textContent).toContain('The old master did not become active');
+  await click([...banner.querySelectorAll('button')].find((b) => b.textContent === 'Open'));
+  const stalled = container.querySelector('[data-testid="ha-job-stalled"]');
+  expect(stalled.querySelector('[data-testid="ha-job-stalled-undo"]').disabled).toBe(true);
+  await click(stalled.querySelector('input[type="checkbox"]'));
+  expect(stalled.querySelector('[data-testid="ha-job-stalled-undo"]').disabled).toBe(false);
+});
+
 it('shows no unfinished runs when every one ended', async () => {
   mocks.heartbeat.mockResolvedValue(heartbeat('master'));
   mocks.jobs.mockResolvedValue([{ uuid: 'u1', action: 'run', startedAt: 't', newNodes: [], existingNodes: [] }]);

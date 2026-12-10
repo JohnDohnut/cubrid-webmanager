@@ -108,6 +108,15 @@ export function undoneResult(job) {
   return job.undone === 'no' ? 'no' : null;
 }
 
+/**
+ * A run still to look at from this host's list: going on, stopped with its lock held until an undo
+ * (interrupted, rollback_blocked), an undo that left lines to do, or a full restart whose old master
+ * did not become active (the service is down until the group is started again or the run undone).
+ */
+export const isUnfinishedJob = (st) => isJobLive(st) || UNDO_ON_REQUEST.has(st?.job_status)
+  || (st?.job_status === 'rollback_failed' && Array.isArray(st.unrestored) && st.unrestored.length > 0)
+  || (st?.job_status === 'fail' && st?.error === 'master_start_stalled');
+
 export const isJobLive = (job) => Boolean(job?.uuid) && job?.job_status === 'running';
 
 export function errorText(err) {
@@ -149,13 +158,16 @@ export const isSshConfirmed = (node) => node.accepted
  * server, the master's archive check, the host name problems): CMS writes each of those also as a
  * line, in the form rebuilt here. A line in another form stays.
  */
+/** The rows of a table CMS gives: an array, without the entries that are not objects (null and the like). */
+export const rowsOf = (value) => (Array.isArray(value) ? value.filter((row) => row && typeof row === 'object') : []);
+
 export const warningsBesideTables = (plan) => {
   const notSet = (v) => v || 'not set';
   const shown = new Set([
-    ...(plan.env_diffs ?? []).map((d) => `${d.host}: ${d.key} differs from this server (there: ${notSet(d.value)}; here: ${notSet(d.local_value)})`),
-    ...(plan.ha_param_diffs ?? []).map((d) => `${d.host}: cubrid_ha.conf ${d.key} differs from this server (there: ${notSet(d.value)}; here: ${notSet(d.local_value)})`),
-    ...(plan.archive_check?.databases ?? []).filter((a) => a.status === 'warn').map((a) => `${a.db} on ${plan.archive_check.master}: ${a.message}`),
-    ...(plan.hosts_table ?? []).filter((h) => h.problem).map((h) => `${h.name}: ${h.message}`),
+    ...rowsOf(plan.env_diffs).map((d) => `${d.host}: ${d.key} differs from this server (there: ${notSet(d.value)}; here: ${notSet(d.local_value)})`),
+    ...rowsOf(plan.ha_param_diffs).map((d) => `${d.host}: cubrid_ha.conf ${d.key} differs from this server (there: ${notSet(d.value)}; here: ${notSet(d.local_value)})`),
+    ...rowsOf(plan.archive_check?.databases).filter((a) => a.status === 'warn').map((a) => `${a.db} on ${plan.archive_check.master}: ${a.message}`),
+    ...rowsOf(plan.hosts_table).filter((h) => h.problem).map((h) => `${h.name}: ${h.message}`),
   ]);
-  return (Array.isArray(plan.warnings) ? plan.warnings : []).filter((text) => !shown.has(text));
+  return (Array.isArray(plan.warnings) ? plan.warnings : []).filter((text) => typeof text === 'string' && !shown.has(text));
 };
