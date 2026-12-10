@@ -151,6 +151,39 @@ it('says where a cancelled run stopped, and that nothing changed', async () => {
   expect(container.querySelector('[data-testid="ha-failure-running"]')).toBeNull();
 });
 
+it('says what the automatic undo did, without the change list or a cancel\'s "nothing was undone" once it ran', async () => {
+  const W = CM.haAddSlave;
+  const base = { uuid: 'u1', action: 'run', phase: 'done', steps: [], changes: [], log: '', error_action: 'Nothing was undone; see the changes so far' };
+  const show = async (job) => {
+    await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...base, ...job }} setJob={() => {}} L={CM.haSlavePoc} causes={W.sshCauses} sshLabels={W.sshLabels} />));
+    const line = container.querySelector('[data-testid="ha-failure-undone"]');
+    return { undone: line?.dataset.undone ?? null, text: line?.textContent ?? null, changed: Boolean(container.querySelector('[data-testid="ha-failure-changed"]')) };
+  };
+  expect(await show({ job_status: 'cancelled', error: 'cancelled', undone: 'yes' }))
+    .toEqual({ undone: 'yes', text: 'The changes were undone automatically.', changed: false });
+  expect(container.querySelector('[data-testid="ha-failure-cause"]').textContent).not.toContain('Nothing was undone');
+  expect(await show({ job_status: 'fail', error: 'ssh_failed', undone: 'yes' })).toMatchObject({ undone: 'yes', changed: false });
+  expect(await show({ job_status: 'rollback_failed', error: 'ssh_failed', undone: 'partly' }))
+    .toEqual({ undone: 'partly', text: 'Undone automatically, but a node does not run HA again.', changed: false });
+  expect(await show({ job_status: 'rollback_failed', error: 'ssh_failed', undone: 'yes' })).toMatchObject({ undone: 'failed', changed: false });
+  expect(await show({ job_status: 'rollback_blocked', error: 'no_response', undone: 'yes' })).toMatchObject({ undone: 'blocked', changed: false });
+  expect(await show({ job_status: 'fail', error: 'master_start_stalled', undone: 'no' }))
+    .toEqual({ undone: 'stalled', text: 'The old master did not become active: stopped without undoing.', changed: true });
+  expect(await show({ job_status: 'fail', error: 'ssh_failed', undone: 'no' })).toMatchObject({ undone: 'no', changed: true });
+  // After an automatic undo CMS gives a failure with no step: the failed step is named instead.
+  await show({
+    job_status: 'fail', error: 'ssh_failed', undone: 'yes', step_count: 5,
+    failure: { no: 0, stage: '', step: '', node: '', command: '', cause: 'ssh_failed', stderr: '', action: '' },
+    steps: [
+      { no: 2, stage: 'S2', id: 'new_config', title: 'Prepare the new node', node: 'ns1', db: '', state: 'rolled_back' },
+      { no: 3, stage: 'S3', id: 'send_backup', title: 'Send the backup', node: 'ns1', db: 'hadb', state: 'failed' },
+    ],
+  });
+  expect(container.querySelector('[data-testid="ha-failure-step"]').textContent).toBe('Stopped at: Step 3 / 5 (S3) Send the backup · ns1 · hadb');
+  // An undo asked afterwards (action rollback) is not the run's own: no line.
+  expect(await show({ action: 'rollback', job_status: 'rolled_back', error: '', undone: 'no' })).toMatchObject({ undone: null });
+});
+
 it('shows no undo for an interrupted run in the POC', async () => {
   const job = { uuid: 'u1', job_status: 'interrupted', phase: 'done', steps: [], log: '' };
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} rollbackNodes={{ newNodes: [], existingNodes: [] }} />));

@@ -15,6 +15,7 @@ import { NOT_WATCHED, POC_RECOVERY, STATE_STYLE, UNDO_ON_REQUEST, errorText, isJ
 import BulkSshTools from './BulkSshTools';
 import SshProblem, { NodeLoginFailure } from './SshProblem';
 import PlanView from './PlanView';
+import AutoRollbackOption from './AutoRollbackOption';
 import HostsTable from './HostsTable';
 import DiffTable from './DiffTable';
 import HaJobProgress from './HaJobProgress';
@@ -88,6 +89,7 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
   // restartLater: a full restart the plan asks for is left to the user (chosen on the plan).
   const [options, setOptions] = useState({
     startHa: true, rollbackConvert: false, nameResolution: NAME_RESOLUTIONS[0], transferLimit: TRANSFER_LIMIT_DEFAULT, serviceHeartbeat: true, restartLater: false,
+    autoRollback: false,
   });
   // The plan's host name table: the IPs the user typed ({ name: text }); and what the last plan was asked
   // with that can change on the plan (those IPs, the full restart choice).
@@ -669,6 +671,16 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
               fullRestartLater={Boolean(planJob.plan.full_restart?.needed && !planJob.plan.full_restart.chosen)}
               onChooseFullRestart={chooseFullRestart}
               planning={starting}
+            />
+          )}
+          {planReady && (
+            <AutoRollbackOption
+              checked={options.autoRollback}
+              onChange={(on) => setOptions((prev) => ({ ...prev, autoRollback: on }))}
+              restartsGroup={Boolean(planJob.plan.full_restart?.chosen && planJob.plan.full_restart.rollback_restarts_group)}
+              masterRestart={Boolean(planJob.plan.full_restart?.needed && planJob.plan.full_restart.chosen)}
+              W={W}
+              disabled={starting}
             />
           )}
           {startError && <span className="text-13 text-rose-500">{startError}</span>}

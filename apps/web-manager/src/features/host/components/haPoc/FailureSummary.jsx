@@ -1,11 +1,16 @@
 import React from 'react';
 import { Typography } from '../../../../components/ds/foundation/Typography';
+import { undoneResult } from './haPocShared';
 
-// POC (HA node add): where a run stopped (failed or cancelled) and what it
-// had changed by then. Undoing is out of the POC: this is what the user needs
-// to set things right by hand. CMS gives: failure{no, stage, step, node,
-// command, cause, stderr, action}, changes[] (in the order made; kind file,
-// folder or process), remote_maybe_running[], and undone (no in the POC).
+// POC (HA node add, HA settings apply): where a run stopped (failed or
+// cancelled), whether its automatic undo ran and how it ended, and without
+// one what it had changed by then (what the user needs to set things right by
+// hand). CMS gives: failure{no, stage, step, node, command, cause, stderr,
+// action}, changes[] (in the order made; kind file, folder or process; written
+// only when nothing was undone), remote_maybe_running[], and undone (yes,
+// partly or no).
+
+const UNDONE_STYLE = { yes: 'text-emerald-600', no: 'text-slate-600 dark:text-slate-300', stalled: 'text-amber-700 dark:text-amber-300' };
 
 const cell = 'py-0.5 pr-6 align-top';
 
@@ -15,7 +20,9 @@ const cell = 'py-0.5 pr-6 align-top';
  */
 export default function FailureSummary({ job, L, causes = {}, sshLabels }) {
   const steps = Array.isArray(job.steps) ? job.steps : [];
-  const f = job.failure && typeof job.failure === 'object' ? job.failure : null;
+  // CMS fills failure only when the run stopped without an undo; after an automatic one it comes with no step
+  // (no 0, step ''), which is taken as none.
+  const f = job.failure && typeof job.failure === 'object' && (Number(job.failure.no) > 0 || job.failure.step) ? job.failure : null;
   // The step it stopped at: CMS's failure, else the failed step, else (a cancel) the one it was on.
   const stepAt = steps.find((s) => s.state === 'failed') ?? steps.find((s) => String(s.no) === String(job.step_no)) ?? null;
   const at = f
@@ -25,7 +32,11 @@ export default function FailureSummary({ job, L, causes = {}, sshLabels }) {
   const known = causes[job.error];
   // failure.cause is a code like the top-level error: its words first.
   const cause = causes[f?.cause]?.cause || known?.cause || f?.cause || job.error;
-  const todo = job.error_action || f?.action || known?.todo;
+  // What the automatic undo did; once it ran, the change list is not written (the steps show what was undone),
+  // and a cancel's "nothing was undone" no longer holds.
+  const undone = undoneResult(job);
+  const autoUndone = Boolean(undone) && undone !== 'no' && undone !== 'stalled';
+  const todo = cancelled && autoUndone ? null : job.error_action || f?.action || known?.todo;
   // The detail only when it says more than the message beside the cause.
   const rawDetail = f?.stderr || job.detail || stepAt?.detail || '';
   const detail = rawDetail && rawDetail !== job.message ? rawDetail : '';
@@ -43,7 +54,11 @@ export default function FailureSummary({ job, L, causes = {}, sshLabels }) {
   return (
     <div className="flex flex-col gap-3 p-3 rounded border border-rose-300 bg-rose-50 dark:bg-rose-500/10 text-13" data-testid="ha-failure">
       <Typography variant="h4">{cancelled ? L.stoppedTitle : L.failedTitle}</Typography>
-      {job.undone === 'no' && <span className="text-slate-600 dark:text-slate-300">{L.notUndone}</span>}
+      {undone && (
+        <span className={UNDONE_STYLE[undone] ?? 'text-rose-600 dark:text-rose-300'} data-testid="ha-failure-undone" data-undone={undone}>
+          {undone === 'no' ? L.notUndone : L.undone[undone]}
+        </span>
+      )}
       {at && (
         <span data-testid="ha-failure-step">
           {L.stoppedAt}: {L.stepOf(at.no, job.step_count || steps.length)} {at.stage ? `(${at.stage}) ` : ''}{at.title || at.id}
@@ -68,30 +83,32 @@ export default function FailureSummary({ job, L, causes = {}, sshLabels }) {
           ))}
         </div>
       )}
-      <div className="flex flex-col gap-1" data-testid="ha-failure-changed">
-        <span className="font-medium">{L.changedTitle}</span>
-        {!reported ? (
-          <span className="text-amber-700 dark:text-amber-300">{L.changedUnknown}</span>
-        ) : byNode.length === 0 ? (
-          <span className="text-slate-500">{L.changedNone}</span>
-        ) : (
-          <table className="w-full border-collapse">
-            <tbody>
-              {byNode.map((b) => b.items.map((c, i) => (
-                <tr key={`${b.node}|${i}`} className={i === 0 ? 'border-t border-rose-200 dark:border-white/10' : ''} data-testid={`ha-failure-changed-${b.node}`}>
-                  <td className={`${cell} font-mono font-bold`}>{i === 0 ? b.node : ''}</td>
-                  <td className={`${cell} text-slate-500`}>{c.stage || ''}</td>
-                  <td className={cell}>{L.changeKind[c.kind] ?? c.kind ?? ''}{c.step ? ` · ${c.step}` : ''}</td>
-                  <td className={`${cell} break-all`}>
-                    <span className="font-mono">{c.path || ''}</span>
-                    {c.detail && <span className="block text-slate-500">{c.detail}</span>}
-                  </td>
-                </tr>
-              )))}
-            </tbody>
-          </table>
-        )}
-      </div>
+      {!autoUndone && (
+        <div className="flex flex-col gap-1" data-testid="ha-failure-changed">
+          <span className="font-medium">{L.changedTitle}</span>
+          {!reported ? (
+            <span className="text-amber-700 dark:text-amber-300">{L.changedUnknown}</span>
+          ) : byNode.length === 0 ? (
+            <span className="text-slate-500">{L.changedNone}</span>
+          ) : (
+            <table className="w-full border-collapse">
+              <tbody>
+                {byNode.map((b) => b.items.map((c, i) => (
+                  <tr key={`${b.node}|${i}`} className={i === 0 ? 'border-t border-rose-200 dark:border-white/10' : ''} data-testid={`ha-failure-changed-${b.node}`}>
+                    <td className={`${cell} font-mono font-bold`}>{i === 0 ? b.node : ''}</td>
+                    <td className={`${cell} text-slate-500`}>{c.stage || ''}</td>
+                    <td className={cell}>{L.changeKind[c.kind] ?? c.kind ?? ''}{c.step ? ` · ${c.step}` : ''}</td>
+                    <td className={`${cell} break-all`}>
+                      <span className="font-mono">{c.path || ''}</span>
+                      {c.detail && <span className="block text-slate-500">{c.detail}</span>}
+                    </td>
+                  </tr>
+                )))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
     </div>
   );
 }

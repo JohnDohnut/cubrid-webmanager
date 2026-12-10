@@ -653,6 +653,13 @@ it('sends the service heartbeat choice, plans again for a full restart left for 
     expect(button('Start').disabled).toBe(true);
     await click(container.querySelector('[data-testid="ha-plan-full-restart"] input[type="checkbox"]'));
     expect(button('Start').disabled).toBe(false);
+    // The automatic undo: off at first; on, it says the undo restarts the group again and a stalled master is not undone.
+    const auto = () => container.querySelector('[data-testid="ha-auto-rollback"]');
+    expect(auto().querySelector('input').checked).toBe(false);
+    expect(auto().querySelector('[data-testid="ha-auto-rollback-group"]')).toBeNull();
+    await click(auto().querySelector('input'));
+    expect(auto().querySelector('[data-testid="ha-auto-rollback-group"]').textContent).toBe('Undoing may interrupt the service once more.');
+    expect(auto().querySelector('[data-testid="ha-auto-rollback-stalled"]')).not.toBeNull();
 
     // Later: the plan is asked again with it, and the run goes without the restart.
     mocks.start.mockResolvedValueOnce({ uuid: 'p2', job_status: 'running' });
@@ -661,12 +668,16 @@ it('sends the service heartbeat choice, plans again for a full restart left for 
     expect(mocks.start.mock.calls[1][1]).toMatchObject({ action: 'plan', restartLater: true, serviceHeartbeat: false });
     await poll();
     expect(container.querySelector('[data-testid="ha-full-restart-later-note"]')).not.toBeNull();
+    // No full restart in this run: neither note; the choice stays.
+    expect(auto().querySelector('input').checked).toBe(true);
+    expect(auto().querySelector('[data-testid="ha-auto-rollback-group"]')).toBeNull();
+    expect(auto().querySelector('[data-testid="ha-auto-rollback-stalled"]')).toBeNull();
     expect(button('Start').disabled).toBe(false);
     mocks.start.mockResolvedValueOnce({ uuid: 'r1', job_status: 'running' });
     mocks.status.mockResolvedValue({ uuid: 'r1', job_status: 'running', phase: 'run', steps: [], output: '' });
     await click(button('Start'));
     const run = mocks.start.mock.calls[2][1];
-    expect(run).toMatchObject({ action: 'run', restartLater: true, serviceHeartbeat: false });
+    expect(run).toMatchObject({ action: 'run', restartLater: true, serviceHeartbeat: false, autoRollback: true });
     expect(run).not.toHaveProperty('confirmFullRestart');
   } finally {
     vi.useRealTimers();

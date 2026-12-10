@@ -175,6 +175,11 @@ export class HaAddNodesDto {
   @IsBoolean()
   restartLater?: boolean;
 
+  /** run only: on a failure or cancel the job undoes what it changed (off: it stops there and reports). */
+  @IsOptional()
+  @IsBoolean()
+  autoRollback?: boolean;
+
   /** Whether the nodes the job sets up get heartbeat in cubrid.conf [service] service= (CMS's default: yes). */
   @IsOptional()
   @IsBoolean()
