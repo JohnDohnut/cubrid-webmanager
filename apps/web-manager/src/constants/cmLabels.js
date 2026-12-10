@@ -1767,6 +1767,8 @@ export const CM = {
     sshLabels: { cause: 'Cause', todo: 'To do', detail: 'Detail' },
     // CMS's error codes (the v5 list). CMS's own action line wins over these.
     sshCauses: {
+      repl_not_verified: { cause: 'The new node does not copy or apply the master\'s log', todo: 'Check its heartbeat status and the copylogdb and applylogdb error logs in $CUBRID/log.' },
+      repl_not_caught_up: { cause: 'The new node did not catch up with the master in time', todo: 'Check the network and the copylogdb and applylogdb error logs in $CUBRID/log, or check again later with a longer wait.' },
       master_start_stalled: { cause: 'The old master did not become active in the full restart', todo: 'Check the old master\'s HA state and logs; do not start another node first.' },
       node_env_mismatch: { cause: 'A node\'s account or paths differ from this server', todo: 'Use the same account and paths as this server on every node.' },
       local_ssh_missing: { cause: 'No ssh tool on this server', todo: 'Install the missing program on the server CMS runs on' },
@@ -1875,6 +1877,9 @@ export const CM = {
     versions: 'Version (that server / this master)',
     remoteDatabases: 'Its $CUBRID_DATABASES',
     replicaSection: 'Replicas',
+    replChecksTitle: 'Replication from the master',
+    replCols: ['Node', 'Database', 'Result', 'Target (master log end)', 'Master log end now', 'Copied to', 'Applied to', 'Copy delay (pages)', 'Apply delay (pages)', 'Message'],
+    replVerified: { yes: 'Verified', no: 'Not verified' },
     replicaTitle: (n) => `Replica ${n}`,
     replicaHost: 'Replica host',
     addReplica: 'Enter an existing replica',

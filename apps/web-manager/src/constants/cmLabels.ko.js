@@ -1838,6 +1838,8 @@ export const CM_KO = {
     sshLabels: { cause: '원인', todo: '할 일', detail: '상세' },
     // CMS 오류 코드(v5 목록). CMS가 action을 주면 그것을 할 일로 씀.
     sshCauses: {
+      repl_not_verified: { cause: '새 노드가 Master 로그를 복사하거나 반영하지 않음', todo: '그 노드의 heartbeat 상태와 $CUBRID/log의 copylogdb·applylogdb 오류 로그를 확인함' },
+      repl_not_caught_up: { cause: '새 노드가 시간 안에 Master를 따라잡지 못함', todo: '네트워크와 $CUBRID/log의 copylogdb·applylogdb 오류 로그를 확인하거나, 더 긴 대기 시간으로 나중에 다시 확인함' },
       master_start_stalled: { cause: '전체 재시작 중 옛 Master가 active가 되지 않음', todo: '옛 Master의 HA 상태와 로그를 확인함. 다른 노드를 먼저 시작하지 않음' },
       node_env_mismatch: { cause: '이 서버와 계정·경로가 다른 노드가 있음', todo: '모든 노드를 이 서버와 같은 계정·경로로 맞춤' },
       local_ssh_missing: { cause: '이 서버에 ssh 연결 도구가 없음', todo: 'CMS가 설치된 서버에 빠진 실행 파일을 설치함' },
@@ -1946,6 +1948,9 @@ export const CM_KO = {
     versions: '버전(그 서버 / 이 Master)',
     remoteDatabases: '그 서버의 $CUBRID_DATABASES',
     replicaSection: 'Replica',
+    replChecksTitle: 'Master로부터의 복제 확인',
+    replCols: ['노드', '데이터베이스', '결과', '목표(Master 로그 끝)', '지금 Master 로그 끝', '복사한 위치', '반영한 위치', '복사 지연(페이지)', '반영 지연(페이지)', '메시지'],
+    replVerified: { yes: '확인됨', no: '확인 안 됨' },
     replicaTitle: (n) => `Replica ${n}`,
     replicaHost: 'Replica 호스트',
     addReplica: '기존 Replica 직접 입력',

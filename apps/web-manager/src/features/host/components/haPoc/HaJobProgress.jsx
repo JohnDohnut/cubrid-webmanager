@@ -9,6 +9,7 @@ import { useHaJobPolling } from './useHaJobPolling';
 import StageSteps from './StageSteps';
 import SshProblem, { NodeLoginFailure } from './SshProblem';
 import RelogModal from './RelogModal';
+import ReplicationChecks from './ReplicationChecks';
 
 /**
  * A run's state, its steps under their stage groups, the log and cancel; for
@@ -225,6 +226,7 @@ export default function HaJobProgress({
           ))}
         </div>
       )}
+      <ReplicationChecks checks={job.replication_checks} L={L} />
       {keptPaths.length > 0 && (
         <div className="flex flex-col gap-1 text-13">
           <Typography variant="label">{L.keptDbPaths}</Typography>
