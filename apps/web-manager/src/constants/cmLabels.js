@@ -1835,7 +1835,8 @@ export const CM = {
     planAgain: 'Get the plan again',
     planRunning: 'Making the plan',
     planFailed: 'The plan failed',
-    sshLabels: { cause: 'Cause', todo: 'To do', detail: 'Detail' },
+    // ownTodo: off in English, where CMS's own line is shown as it is.
+    sshLabels: { cause: 'Cause', todo: 'To do', detail: 'Detail', ownTodo: false },
     // CMS's error codes (the v5 list). CMS's own action line wins over these.
     sshCauses: {
       confirm_node_restart: { cause: 'The node restarts were not agreed to', todo: 'Agree to them, or apply later by hand.' },

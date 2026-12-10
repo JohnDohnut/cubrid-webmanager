@@ -334,3 +334,31 @@ it('shows per node and database whether it replicates from the master, with the 
   expect(container.querySelector('[data-testid="ha-job-repl-check-nodeX1-hadb3"]').textContent).toContain('VerifiedThe applied position reached the target');
   expect(container.querySelector('[data-testid="ha-failure-cause"]').textContent).toContain('did not catch up with the master in time');
 });
+
+it('says what to do by the code in Korean, keeping CMS\'s own line below as its detail; in English CMS\'s line as it is', async () => {
+  const { CM_KO } = await import('../../../../constants/cmLabels.ko');
+  const { NodeLoginFailure } = await import('./SshProblem');
+  const job = {
+    uuid: 'u1', action: 'run', job_status: 'fail', phase: 'done', steps: [], changes: [], log: '',
+    error: 'no_answer', message: 'haxs1: no answer in 30 s', error_action: 'Check haxs1', undone: 'no',
+  };
+  const K = CM_KO.haAddSlave;
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM_KO.haSlavePoc} causes={K.sshCauses} sshLabels={K.sshLabels} />));
+  const cause = container.querySelector('[data-testid="ha-failure-cause"]').textContent;
+  expect(cause).toContain(`할 일: ${K.sshCauses.no_answer.todo}`);
+  expect(container.querySelector('[data-testid="ha-failure-cms-todo"]').textContent).toBe('상세: Check haxs1');
+
+  const W = CM.haAddSlave;
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} causes={W.sshCauses} sshLabels={W.sshLabels} />));
+  expect(container.querySelector('[data-testid="ha-failure-cause"]').textContent).toContain('To do: Check haxs1');
+  expect(container.querySelector('[data-testid="ha-failure-cms-todo"]')).toBeNull();
+
+  // Per node, as a failed login shows it.
+  const failure = { error: 'auth_failed', node_checks: [{ node: 'hasl1', code: 'auth_failed', message: 'hasl1: Permission denied', action: 'Check the password of cubrid on hasl1' }] };
+  await act(async () => root.render(<NodeLoginFailure failure={failure} causes={K.sshCauses} labels={K.sshLabels} title="t" testId="nl" />));
+  expect(container.querySelector('[data-testid="nl-hasl1"]').textContent)
+    .toBe(`hasl1 · 원인: ${K.sshCauses.auth_failed.cause}할 일: ${K.sshCauses.auth_failed.todo}상세: Check the password of cubrid on hasl1상세: hasl1: Permission denied`);
+  // A code without our words: CMS's line stays the line to do.
+  await act(async () => root.render(<NodeLoginFailure failure={{ error: 'x', node_checks: [{ node: 'n1', code: 'new_code', message: '', action: 'Do this' }] }} causes={K.sshCauses} labels={K.sshLabels} title="t" testId="nl" />));
+  expect(container.querySelector('[data-testid="nl-n1"]').textContent).toBe('n1 · 원인: new_code할 일: Do this');
+});

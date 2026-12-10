@@ -20,11 +20,11 @@ export default function BusyOwner({ busy, W, openers, testId = 'ha-busy' }) {
       <Typography variant="h4">{W.busyTitle}</Typography>
       {owner && (
         <span data-testid={`${testId}-owner`}>
-          {W.busyTask[owner.task] ?? owner.task} · <b className="font-mono">{host?.alias || host?.address || owner.host || owner.hostUid || '-'}</b>
+          {W.busyTask[owner.task] ?? String(owner.task ?? '-')} · <b className="font-mono">{host?.alias || host?.address || String(owner.host || owner.hostUid || '-')}</b>
           {owner.status ? ` · ${owner.status}` : ''}
         </span>
       )}
-      {busy.message && <span className="text-slate-500 break-all">{busy.message}</span>}
+      {typeof busy.message === 'string' && busy.message && <span className="text-slate-500 break-all">{busy.message}</span>}
       {open ? (
         <div>
           <Button size="sm" variant="secondary" onClick={open} data-testid={`${testId}-open`}>{W.busyOpen}</Button>
