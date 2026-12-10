@@ -20,11 +20,11 @@ const ADD_NODES_API = { status: hostApi.haAddNodesStatus, cancel: hostApi.haAddN
  * the new nodes (`cleanupNodes`: their logins, which that request needs
  * again). `promoting`: a single server's promotion is part of the run.
  * `recovery`: undo and cleanup shown (off in the POC, see POC_RECOVERY). `api`: { status, cancel, rollback }
- * of the job's task.
+ * of the job's task. `stalledNote`: what the undo of a stalled full restart does, when not the node add's.
  */
 export default function HaJobProgress({
   hostUid, job, setJob, L, cleanupNodes = [], rollbackNodes = null, passwordsKnown = true, promoting = false, causes = {}, sshLabels,
-  recovery = POC_RECOVERY, api = ADD_NODES_API,
+  recovery = POC_RECOVERY, api = ADD_NODES_API, stalledNote,
 }) {
   const [cleanup, setCleanup] = useState(null);
   const [relogOpen, setRelogOpen] = useState(false);
@@ -156,7 +156,7 @@ export default function HaJobProgress({
       {stalled && (
         <div className="flex flex-col gap-2 p-3 rounded border border-rose-300 bg-rose-50 dark:bg-rose-500/10 text-13" data-testid="ha-job-stalled">
           <Typography variant="h4">{L.stalledTitle}</Typography>
-          <span>{L.stalledNote}</span>
+          <span>{stalledNote ?? L.stalledNote}</span>
           {rollbackNodes && (
             <>
               <Checkbox label={L.stalledConfirm} checked={stallUndoAgreed} onChange={(e) => setStallUndoAgreed(e.target.checked)} />

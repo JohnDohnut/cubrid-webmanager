@@ -3,6 +3,8 @@ import { Checkbox } from '../../../../components/ds/forms/Checkbox';
 import { Button } from '../../../../components/ds/foundation/Button';
 import { Typography } from '../../../../components/ds/foundation/Typography';
 import FullRestartBox from '../haPoc/FullRestartBox';
+import DiffTable from '../haPoc/DiffTable';
+import { warningsBesideTables } from '../haPoc/haPocShared';
 
 const cell = 'py-1 pr-6 align-top';
 
@@ -20,6 +22,9 @@ export default function ApplyPlanView({ plan, A, W, L, later, onChoose, agreed, 
   const refused = plan.overall === 'refused';
   const nothing = plan.overall === 'none';
   const roleName = { master: W.roleMaster, slave: W.roleSlave, replica: W.roleReplica };
+  const warnings = warningsBesideTables(plan);
+  // "*": the file changed after cub_master started, but which key is not known (found by its time).
+  const keyText = (key) => (key === '*' ? A.unknownKey : key);
   return (
     <div className="flex flex-col gap-4 text-13" data-testid="ha-apply-plan">
       <span data-testid="ha-apply-overall">
@@ -29,7 +34,7 @@ export default function ApplyPlanView({ plan, A, W, L, later, onChoose, agreed, 
         <div className="flex flex-col gap-1 p-3 rounded border border-rose-300 bg-rose-50 dark:bg-rose-500/10" data-testid="ha-apply-refused">
           <Typography variant="h4">{A.refusedTitle}</Typography>
           {changes.filter((c) => c.needed === 'refuse').map((c) => (
-            <span key={`${c.host}|${c.file}|${c.key}`}><b className="font-mono">{c.host} · {c.key}</b>{c.reason ? `: ${c.reason}` : ''}</span>
+            <span key={`${c.host}|${c.file}|${c.key}`}><b className="font-mono">{c.host} · {keyText(c.key)}</b>{c.reason ? `: ${c.reason}` : ''}</span>
           ))}
           <span>{A.refusedNote}</span>
         </div>
@@ -52,12 +57,15 @@ export default function ApplyPlanView({ plan, A, W, L, later, onChoose, agreed, 
                 <tr key={`${c.host}|${c.file}|${c.key}`} className="border-t border-slate-100 dark:border-white/5" data-testid={`ha-apply-change-${c.host}-${c.key}`}>
                   <td className={`${cell} font-mono`}>{c.host}</td>
                   <td className={`${cell} font-mono`}>{c.file}</td>
-                  <td className={`${cell} font-mono`}>{c.key}</td>
-                  <td className={`${cell} font-mono break-all`}>{c.running_value || W.notSet}</td>
+                  <td className={`${cell} ${c.key === '*' ? 'text-amber-700 dark:text-amber-300' : 'font-mono'}`}>{keyText(c.key)}</td>
+                  <td className={`${cell} font-mono break-all`}>{c.running_value || (c.detected_by === 'start_time' ? '-' : W.notSet)}</td>
                   <td className={`${cell} font-mono break-all`}>{c.file_value || W.notSet}</td>
                   <td className={cell}>{A.detectedBy[c.detected_by] ?? c.detected_by ?? '-'}</td>
                   <td className={`${cell} ${c.needed === 'refuse' ? 'text-rose-500' : ''}`}>{A.needed[c.needed] ?? c.needed ?? '-'}</td>
-                  <td className={`${cell} text-slate-500 break-all`}>{c.reason || ''}</td>
+                  <td className={`${cell} text-slate-500 break-all`}>
+                    {c.key === '*' && <span className="block text-amber-700 dark:text-amber-300">{A.unknownKeyNote}</span>}
+                    {c.reason || ''}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -80,7 +88,7 @@ export default function ApplyPlanView({ plan, A, W, L, later, onChoose, agreed, 
                   <td className={`${cell} font-mono`}>{n.host}</td>
                   <td className={cell}>{roleName[n.role] ?? n.role ?? '-'}</td>
                   <td className={cell}>{A.needed[n.needed] ?? A.overall[n.needed] ?? n.needed ?? '-'}</td>
-                  <td className={`${cell} font-mono`}>{Array.isArray(n.why) && n.why.length ? n.why.join(', ') : '-'}</td>
+                  <td className={`${cell} font-mono`}>{Array.isArray(n.why) && n.why.length ? n.why.map(keyText).join(', ') : '-'}</td>
                 </tr>
               ))}
             </tbody>
@@ -93,11 +101,21 @@ export default function ApplyPlanView({ plan, A, W, L, later, onChoose, agreed, 
           <Typography variant="h4">{A.orderTitle}</Typography>
           <ol className="flex flex-col gap-0.5 list-decimal pl-5">
             {order.map((o, i) => (
-              <li key={`${o.host}|${o.action}|${i}`}><span className="font-mono">{o.host}</span>: {A.action[o.action] ?? o.action}</li>
+              <li key={`${o.host}|${o.action}|${i}`}>
+                {o.host ? <><span className="font-mono">{o.host}</span>: </> : null}{A.action[o.action] ?? o.action}
+              </li>
             ))}
           </ol>
         </div>
       )}
+
+      {warnings.length > 0 && (
+        <div className="flex flex-col gap-1 text-amber-700 dark:text-amber-300" data-testid="ha-apply-warnings">
+          {warnings.map((text) => <span key={text}>{text}</span>)}
+        </div>
+      )}
+      <DiffTable rows={plan.env_diffs} title={W.envDiffsTitle} keyLabel={W.colVariable} W={W} testId="ha-apply-env-diffs" />
+      <DiffTable rows={plan.ha_param_diffs} title={W.haParamDiffsTitle} keyLabel={W.colParameter} W={W} testId="ha-apply-ha-param-diffs" />
 
       {!refused && !nothing && (
         <div className="flex flex-col gap-2">
@@ -110,7 +128,7 @@ export default function ApplyPlanView({ plan, A, W, L, later, onChoose, agreed, 
             <>
               <FullRestartBox
                 fullRestart={plan.full_restart}
-                masterHost={plan.full_restart?.start_order?.[0]}
+                masterHost={plan.master_host || plan.full_restart?.start_order?.[0]}
                 W={W}
                 L={L}
                 later={false}
@@ -120,6 +138,9 @@ export default function ApplyPlanView({ plan, A, W, L, later, onChoose, agreed, 
                 agreed={agreed.includes('confirm_full_restart')}
                 onAgree={(on) => onAgree('confirm_full_restart', on)}
               />
+              {(plan.full_restart?.needed || required.includes('confirm_node_restart')) && (
+                <span className="text-slate-500" data-testid="ha-apply-undo-note">{A.undoNote}</span>
+              )}
               {required.includes('confirm_node_restart') && (
                 <Checkbox
                   label={A.nodeRestartConfirm}

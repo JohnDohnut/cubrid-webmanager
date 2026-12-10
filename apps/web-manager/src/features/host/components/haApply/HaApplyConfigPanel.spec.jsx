@@ -195,3 +195,69 @@ it('shows at once a run found going on when the app opened, with its nodes from 
   await render({ resumeUuid: 'r9', onRunChange });
   expect(onRunChange).toHaveBeenCalledWith(null);
 });
+
+it('spells out a file changed after cub_master started with its key unknown, a full restart without a node, and what an undo does', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    mocks.heartbeat.mockResolvedValue(beat);
+    mocks.check.mockImplementation(okCheck);
+    await render({ saved: false });
+    await confirmPeer();
+    mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
+    mocks.status.mockResolvedValue({ uuid: 'p1', job_status: 'success', phase: 'done', steps: [], output: '',
+      plan: {
+        mode: 'apply', local: { host: 'nodeA', state: 'master' }, master_host: 'nodeA', overall: 'full_restart', restart_later: false,
+        changes: [
+          { host: 'nodeA', file: 'cubrid_ha.conf', key: '*', running_value: '', file_value: '', detected_by: 'start_time', needed: 'full_restart', reason: 'changed after cub_master started' },
+          { host: 'nodeA', file: 'databases.txt', key: 'hadb', running_value: '', file_value: '', detected_by: 'editor', needed: 'none', reason: 'read whenever a database is looked up' },
+        ],
+        nodes: [{ host: 'nodeA', role: 'master', needed: 'full_restart', why: ['*'] }, { host: 'nodeB', role: 'slave', needed: 'none', why: [] }],
+        order: [{ host: '', action: 'full_restart' }],
+        full_restart: { needed: true, chosen: true, stop_order: ['nodeB', 'nodeA'], start_order: ['nodeA', 'nodeB'], master_active_idle_sec: 60, nodes: [{ host: 'nodeA', broker: true, manager: true, gateway: false, other_databases: [] }] },
+        confirm_required: ['confirm_full_restart'],
+        env_mismatch: [], env_diffs: [{ host: 'nodeB', key: 'TMPDIR', value: '', local_value: '/tmp' }], ha_param_diffs: [],
+        warnings: ['nodeB: TMPDIR differs from this server (there: not set; here: /tmp)', 'paramdump not read on nodeB'],
+      } });
+    await click(button('Get the plan'));
+    await poll();
+    const unknown = container.querySelector('[data-testid="ha-apply-change-nodeA-*"]').textContent;
+    expect(unknown).toContain('(key not known)');
+    expect(unknown).toContain('The file changed after cub_master started, but which key is not known.');
+    expect(unknown).toContain('Changed after start');
+    expect(container.querySelector('[data-testid="ha-apply-change-nodeA-hadb"]').textContent).toContain('Nothing');
+    expect(container.querySelector('[data-testid="ha-apply-node-nodeA"]').textContent).toBe('nodeAMasterFull restart(key not known)');
+    expect(container.querySelector('[data-testid="ha-apply-order"] li').textContent.trim()).toBe('Full restart');
+    expect(container.querySelector('[data-testid="ha-apply-warnings"]').textContent).toBe('paramdump not read on nodeB');
+    expect(container.querySelector('[data-testid="ha-apply-env-diffs"]').textContent).toContain('nodeBTMPDIR(not set)/tmp');
+    expect(container.querySelector('[data-testid="ha-apply-undo-note"]').textContent).toBe('An undo does not put the settings files back as they were; it only starts the nodes or the group again.');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('lists the nodes whose account or paths differ when the plan refuses them, and names a busy group', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    mocks.heartbeat.mockResolvedValue(beat);
+    mocks.check.mockImplementation(okCheck);
+    await render({ saved: false });
+    await confirmPeer();
+    mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
+    mocks.status.mockResolvedValue({ uuid: 'p1', job_status: 'fail', phase: 'done', error: 'node_env_mismatch', message: 'nodeB: $HOME differs', steps: [], output: '',
+      plan: { env_mismatch: [{ host: 'nodeB', key: '$HOME', value: '/home/b', local_value: '/home/cubrid' }] } });
+    await click(button('Get the plan'));
+    await poll();
+    const failed = container.querySelector('[data-testid="ha-apply-plan-failed"]').textContent;
+    expect(failed).toContain('A node\'s account or paths differ from this server');
+    expect(failed).not.toContain('$HOME differs');
+    expect(container.querySelector('[data-testid="ha-apply-env-mismatch-nodeB"]').textContent).toBe('nodeB$HOME/home/b/home/cubrid');
+
+    mocks.start.mockResolvedValueOnce({ uuid: 'p2', job_status: 'running' });
+    mocks.status.mockResolvedValue({ uuid: 'p2', job_status: 'fail', phase: 'done', error: 'busy', message: 'another job holds the lock', steps: [], output: '' });
+    await click(button('Get the plan again'));
+    await poll();
+    expect(container.querySelector('[data-testid="ha-apply-plan-failed"]').textContent).toBe('The plan failed: Another HA job is running on this group: another job holds the lock');
+  } finally {
+    vi.useRealTimers();
+  }
+});

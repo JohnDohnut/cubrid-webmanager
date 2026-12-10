@@ -14,6 +14,7 @@ import { useHaJobPolling } from '../haPoc/useHaJobPolling';
 import { NOT_WATCHED, errorText, isJobLive, isSshConfirmed, newSshNode, nodeIpOk } from '../haPoc/haPocShared';
 import { buildAddNodesRequest } from '../haPoc/addNodesRequest';
 import ApplyPlanView from './ApplyPlanView';
+import DiffTable from '../haPoc/DiffTable';
 import { confChangedKeys } from './confChangedKeys';
 
 // POC (HA settings apply, CMS ha_apply_config): after cubrid_ha.conf or databases.txt is saved on a node of
@@ -114,6 +115,8 @@ export default function HaApplyConfigPanel({ hostUid, file, before = '', after =
   const plan = planJob && !isJobLive(planJob) ? planJob.plan : null;
   const planReady = Boolean(plan) && (planJob.job_status === 'success' || planJob.error === 'config_change_refused');
   const required = planReady && Array.isArray(plan.confirm_required) ? plan.confirm_required : [];
+  // Nodes whose account or paths differ from this server (node_env_mismatch): the refusal's table.
+  const envMismatch = planJob && !isJobLive(planJob) && !planReady && Array.isArray(planJob.plan?.env_mismatch) ? planJob.plan.env_mismatch : [];
   const canRun = planReady && planJob.job_status === 'success' && !['none', 'refused'].includes(plan.overall)
     && (later || required.every((key) => agreed.includes(key))) && !runJob;
 
@@ -170,6 +173,7 @@ export default function HaApplyConfigPanel({ hostUid, file, before = '', after =
           rollbackNodes={resumed ? { newNodes: [], existingNodes: resumed.existingNodes ?? [] } : { newNodes: [], existingNodes }}
           passwordsKnown={!resumed}
           api={APPLY_API}
+          stalledNote={A.stalledNote}
         />
       </div>
     );
@@ -216,9 +220,13 @@ export default function HaApplyConfigPanel({ hostUid, file, before = '', after =
           ))}
           {planJob && isJobLive(planJob) && <span className="text-amber-600" data-testid="ha-apply-plan-running">{A.planRunning}</span>}
           {planJob && !isJobLive(planJob) && !planReady && (
-            <span className="text-rose-500" data-testid="ha-apply-plan-failed">
-              {A.planFailed}: {[planJob.error || planJob.job_status, planJob.message].filter(Boolean).join(': ')}
-            </span>
+            <div className="flex flex-col gap-2" data-testid="ha-apply-plan-failed">
+              <span className="text-rose-500">
+                {A.planFailed}: {W.sshCauses[planJob.error]?.cause ?? planJob.error ?? planJob.job_status}
+                {envMismatch.length === 0 && planJob.message ? `: ${planJob.message}` : ''}
+              </span>
+              <DiffTable rows={envMismatch} title={W.envMismatchTitle} keyLabel={W.colItem} note={W.envMismatchNote} W={W} tone="rose" testId="ha-apply-env-mismatch" />
+            </div>
           )}
           {loginFailure && <NodeLoginFailure failure={loginFailure} causes={W.sshCauses} labels={W.sshLabels} title={W.loginFailedTitle} testId="ha-apply-login-failed" />}
           {planReady && (
