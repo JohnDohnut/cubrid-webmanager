@@ -62,7 +62,7 @@ export default function HaApplyConfigPanel({ hostUid, saves = [], warnings = [],
   const [plannedLater, setPlannedLater] = useState(false);
   // This host's apply runs still going on or waiting for an undo: { record, status }.
   const [unfinished, setUnfinished] = useState([]);
-  const saved = saves.length > 0;
+  const saved = Array.isArray(saves) && saves.length > 0;
   // A run opened again after the browser closed: its nodes' logins from this host's list, no password.
   const [resumed, setResumed] = useState(null);
   useHaJobPolling(hostUid, planJob, setPlanJob, APPLY_API.status);
@@ -125,7 +125,7 @@ export default function HaApplyConfigPanel({ hostUid, saves = [], warnings = [],
   // The keys every save changed, each once.
   const changedKeys = useMemo(() => {
     const seen = new Map();
-    for (const s of saves) {
+    for (const s of (Array.isArray(saves) ? saves : []).filter(Boolean)) {
       for (const k of confChangedKeys({ before: s.before, after: s.after, host: ha.self || host?.address || '', file: s.file })) {
         seen.set(`${k.host}|${k.file}|${k.key}`, k);
       }
