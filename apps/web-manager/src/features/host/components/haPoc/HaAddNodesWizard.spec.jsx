@@ -535,6 +535,13 @@ it('keeps a resumed run whose state cannot be read, says so after a few tries, a
     const notice = container.querySelector('[data-testid="ha-job-poll-failing"]');
     expect(notice.textContent).toContain("The job's state could not be read 5 times in a row: no such job: r9");
     await click([...notice.querySelectorAll('button')].find((b) => b.textContent === 'Stop watching'));
+    // Asked first: it may still run, and changes stay blocked; kept watching when the user says so.
+    expect(notice.querySelector('[data-testid="ha-job-stop-confirm"]').textContent).toContain('Changes stay blocked until it is known to have ended');
+    expect(onRunChange).not.toHaveBeenCalled();
+    await click([...notice.querySelectorAll('button')].find((b) => b.textContent === 'Keep watching'));
+    expect(notice.querySelector('[data-testid="ha-job-stop-confirm"]')).toBeNull();
+    await click([...notice.querySelectorAll('button')].find((b) => b.textContent === 'Stop watching'));
+    await click(notice.querySelector('[data-testid="ha-job-stop-yes"]'));
     // Told as no longer watched (it may still run in CMS), not as ended.
     expect(onRunChange).toHaveBeenLastCalledWith(null, { stillRunning: true });
     expect(container.querySelector('[data-testid="ha-job-not-watched"]')).not.toBeNull();

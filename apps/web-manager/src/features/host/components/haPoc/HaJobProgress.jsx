@@ -30,6 +30,10 @@ export default function HaJobProgress({
   const [retryHosts, setRetryHosts] = useState([]);
   // The old master did not become active in the full restart: the undo restarts the group once more, agreed first.
   const [stallUndoAgreed, setStallUndoAgreed] = useState(false);
+  // An undo request on its way: its buttons are off until it is answered.
+  const [undoing, setUndoing] = useState(false);
+  // Stop watching asked once: confirmed before the run is let go (its lock stays, see useHaRunHint).
+  const [stopAsked, setStopAsked] = useState(false);
   const logRef = useRef(null);
   useHaJobPolling(hostUid, job, setJob);
 
@@ -70,15 +74,19 @@ export default function HaJobProgress({
     ...retryHosts,
   ])];
   // An interrupted or blocked job is undone from its record on request, and one whose undo
-  // left lines to do; then it is polled again.
-  const canUndo = recovery && Boolean(rollbackNodes)
-    && (UNDO_ON_REQUEST.has(job?.job_status) || (job?.job_status === 'rollback_failed' && (unrestoredNodes.length > 0 || lostNodes.length > 0)));
+  // left lines to do; then it is polled again. An interrupted one also in the POC: CMS keeps its lock
+  // (every HA job on the host is refused) until it is undone.
+  const interrupted = job?.job_status === 'interrupted';
+  const canUndo = Boolean(rollbackNodes) && (interrupted || (recovery
+    && (UNDO_ON_REQUEST.has(job?.job_status) || (job?.job_status === 'rollback_failed' && (unrestoredNodes.length > 0 || lostNodes.length > 0)))));
   const stalled = job?.job_status === 'fail' && job?.error === 'master_start_stalled';
   // An undo stopped on a command that may still run on a node (rollback_blocked): which node and command, and
   // the undo again once it has ended (shown in the POC too: the other HA jobs stay locked until then).
   const blocked = job?.job_status === 'rollback_blocked';
   const startUndo = () => (askHosts.length > 0 ? setRelogOpen(true) : rollback());
   const rollback = async (nodes = rollbackNodes) => {
+    if (undoing) return;
+    setUndoing(true);
     try {
       const res = await hostApi.haAddNodesRollback(hostUid, job.uuid, nodes);
       if (res?.login_failed) {
@@ -93,6 +101,8 @@ export default function HaJobProgress({
       setJob((prev) => ({ ...prev, job_status: 'running', phase: 'rollback', requestError: null }));
     } catch (err) {
       setJob((prev) => ({ ...prev, requestError: errorText(err) }));
+    } finally {
+      setUndoing(false);
     }
   };
 
@@ -113,10 +123,10 @@ export default function HaJobProgress({
         </span>
         <Button size="sm" variant="secondary" onClick={cancel} disabled={!live || job.phase === 'rollback'}>{L.cancel}</Button>
         {canUndo && !blocked && (
-          <Button size="sm" variant="secondary" onClick={startUndo}>{L.rollback}</Button>
+          <Button size="sm" variant="secondary" onClick={startUndo} disabled={undoing} data-testid="ha-job-undo">{L.rollback}</Button>
         )}
       </div>
-      {recovery && job.job_status === 'interrupted' && <span className="text-13 text-amber-700 dark:text-amber-300">{L.interruptedNote}</span>}
+      {interrupted && rollbackNodes && <span className="text-13 text-amber-700 dark:text-amber-300">{L.interruptedNote}</span>}
       {blocked && (
         <div className="flex flex-col gap-2 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10 text-13" data-testid="ha-job-blocked">
           <Typography variant="h4">{L.blockedTitle}</Typography>
@@ -128,7 +138,7 @@ export default function HaJobProgress({
           <span className="text-amber-700 dark:text-amber-300">{L.blockedTodo}</span>
           {rollbackNodes && (
             <div>
-              <Button size="sm" variant="secondary" onClick={startUndo} disabled={live} data-testid="ha-job-blocked-undo">{L.blockedRetry}</Button>
+              <Button size="sm" variant="secondary" onClick={startUndo} disabled={live || undoing} data-testid="ha-job-blocked-undo">{L.blockedRetry}</Button>
             </div>
           )}
         </div>
@@ -175,7 +185,7 @@ export default function HaJobProgress({
             <>
               <Checkbox label={L.stalledConfirm} checked={stallUndoAgreed} onChange={(e) => setStallUndoAgreed(e.target.checked)} />
               <div>
-                <Button size="sm" variant="secondary" onClick={startUndo} disabled={!stallUndoAgreed} data-testid="ha-job-stalled-undo">{L.stalledUndo}</Button>
+                <Button size="sm" variant="secondary" onClick={startUndo} disabled={!stallUndoAgreed || undoing} data-testid="ha-job-stalled-undo">{L.stalledUndo}</Button>
               </div>
             </>
           )}
@@ -190,9 +200,19 @@ export default function HaJobProgress({
         <div className="flex flex-col gap-2 p-3 rounded border border-rose-300 bg-rose-50 dark:bg-rose-500/10 text-13" data-testid="ha-job-poll-failing">
           <span className="text-rose-600 dark:text-rose-300">{L.pollFailing(job.pollFailures, job.pollError)}</span>
           <span>{L.pollFailingHint}</span>
-          <div>
-            <Button size="sm" variant="secondary" onClick={() => setJob((prev) => ({ ...prev, job_status: NOT_WATCHED }))}>{L.stopWatching}</Button>
-          </div>
+          {stopAsked ? (
+            <div className="flex flex-col gap-2" data-testid="ha-job-stop-confirm">
+              <span className="text-amber-700 dark:text-amber-300">{L.stopWatchingConfirm}</span>
+              <div className="flex gap-2">
+                <Button size="sm" variant="secondary" onClick={() => setStopAsked(false)}>{L.keepWatching}</Button>
+                <Button size="sm" variant="secondary" onClick={() => setJob((prev) => ({ ...prev, job_status: NOT_WATCHED }))} data-testid="ha-job-stop-yes">{L.stopWatchingYes}</Button>
+              </div>
+            </div>
+          ) : (
+            <div>
+              <Button size="sm" variant="secondary" onClick={() => setStopAsked(true)} data-testid="ha-job-stop">{L.stopWatching}</Button>
+            </div>
+          )}
         </div>
       )}
       {job.job_status === NOT_WATCHED && <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-job-not-watched">{L.notWatchedNote}</span>}

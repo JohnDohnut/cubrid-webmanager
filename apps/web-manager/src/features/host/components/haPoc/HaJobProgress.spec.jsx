@@ -191,11 +191,22 @@ it('says what the automatic undo did, without the change list or a cancel\'s "no
   expect(await show({ action: 'rollback', job_status: 'rolled_back', error: '', undone: 'no' })).toMatchObject({ undone: null });
 });
 
-it('shows no undo for an interrupted run in the POC', async () => {
-  const job = { uuid: 'u1', job_status: 'interrupted', phase: 'done', steps: [], log: '' };
-  await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} rollbackNodes={{ newNodes: [], existingNodes: [] }} />));
-  expect([...container.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Cancel']);
-  expect(container.textContent).not.toContain('The job stopped mid-way');
+it('offers the undo of an interrupted run in the POC too (CMS keeps its lock until then), once at a time', async () => {
+  let job = { uuid: 'u1', job_status: 'interrupted', phase: 'done', steps: [], log: '' };
+  const setJob = (fn) => { job = typeof fn === 'function' ? fn(job) : fn; };
+  let answer;
+  mocks.rollback.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+  const nodes = { newNodes: [], existingNodes: [{ host: 'hasl1', sshPort: 22, osUser: 'cubrid', osPassword: 'pw' }] };
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={setJob} L={CM.haSlavePoc} rollbackNodes={nodes} />));
+  expect(container.textContent).toContain('The job stopped mid-way');
+  const undo = container.querySelector('[data-testid="ha-job-undo"]');
+  await act(async () => undo.click());
+  // While the request is on its way, the button is off.
+  expect(undo.disabled).toBe(true);
+  await act(async () => undo.click());
+  expect(mocks.rollback).toHaveBeenCalledTimes(1);
+  await act(async () => answer({ uuid: 'u1' }));
+  expect(job).toMatchObject({ job_status: 'running', phase: 'rollback' });
 });
 
 it('asks again only for the passwords of the nodes it lost before undoing, and keeps none', async () => {
