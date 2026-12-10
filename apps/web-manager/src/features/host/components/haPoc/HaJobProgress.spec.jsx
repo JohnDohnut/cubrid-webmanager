@@ -256,11 +256,13 @@ it('shows the full restart phases and its downtime, and undoes a stalled old mas
 it('shows per node and database whether it replicates from the master, with the log positions and delays', async () => {
   const job = { uuid: 'u1', job_status: 'fail', phase: 'done', error: 'repl_not_caught_up', message: 'nodeX1 hadb: behind', steps: [], log: '',
     replication_checks: [
-      { node: 'nodeX1', db_name: 'hadb', replication_verified: false, target_lsa: '120|4096', master_eof_lsa: '130|0', copied_append_lsa: '118|0', applied_final_lsa: '110|512', copy_delay_pages: '2', apply_delay_pages: '10', message: 'not caught up in 300 s' },
-      { node: 'nodeX1', db_name: 'hadb2', replication_verified: true, target_lsa: '50|0', master_eof_lsa: '50|0', copied_append_lsa: '50|0', applied_final_lsa: '50|0', copy_delay_pages: '0', apply_delay_pages: '0', message: '' },
+      { node: 'nodeX1', db_name: 'hadb', replication_verified: false, target_lsa: '120|4096', master_eof_lsa: '130|0', copied_append_lsa: '118|0', applied_final_lsa: '110|512', copy_delay_pages: '2', apply_delay_pages: '10', message: 'replication record (type 39) at 112|80 not applied yet' },
+      { node: 'nodeX1', db_name: 'hadb2', replication_verified: true, basis: 'no_replication_records', target_lsa: '50|0', master_eof_lsa: '50|0', copied_append_lsa: '50|0', applied_final_lsa: '49|0', copy_delay_pages: '0', apply_delay_pages: '1', message: '' },
+      { node: 'nodeX1', db_name: 'hadb3', replication_verified: true, basis: 'applied_lsa', target_lsa: '70|0', master_eof_lsa: '70|0', copied_append_lsa: '70|0', applied_final_lsa: '70|0', copy_delay_pages: '0', apply_delay_pages: '0', message: '' },
     ] };
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} causes={CM.haAddSlave.sshCauses} sshLabels={CM.haAddSlave.sshLabels} />));
-  expect(container.querySelector('[data-testid="ha-job-repl-check-nodeX1-hadb"]').textContent).toBe('nodeX1hadbNot verified120|4096130|0118|0110|512210not caught up in 300 s');
-  expect(container.querySelector('[data-testid="ha-job-repl-check-nodeX1-hadb2"]').textContent).toContain('Verified');
+  expect(container.querySelector('[data-testid="ha-job-repl-check-nodeX1-hadb"]').textContent).toBe('nodeX1hadbNot verified-120|4096130|0118|0110|512210replication record (type 39) at 112|80 not applied yet');
+  expect(container.querySelector('[data-testid="ha-job-repl-check-nodeX1-hadb2"]').textContent).toContain('VerifiedNo replication record to apply up to the target');
+  expect(container.querySelector('[data-testid="ha-job-repl-check-nodeX1-hadb3"]').textContent).toContain('VerifiedThe applied position reached the target');
   expect(container.querySelector('[data-testid="ha-failure-cause"]').textContent).toContain('did not catch up with the master in time');
 });

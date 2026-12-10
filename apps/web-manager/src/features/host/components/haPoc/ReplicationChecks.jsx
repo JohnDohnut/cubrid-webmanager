@@ -6,7 +6,9 @@ const cell = 'py-0.5 pr-4 align-top';
 /**
  * POC (HA): whether each node replicates from the master after the job (status replication_checks):
  * per node and database, verified or not, the master's log end it was judged against (target_lsa) and
- * where the node copied and applied to (LSA "pageid|offset"), the delays in pages, and CMS's message.
+ * where the node copied and applied to (LSA "pageid|offset"), the delays in pages, what the result was judged by
+ * (basis: applied_lsa, the applied position reached the target; no_replication_records, nothing to apply up to
+ * it), and CMS's message as it is.
  */
 export default function ReplicationChecks({ checks, L }) {
   const rows = Array.isArray(checks) ? checks : [];
@@ -26,6 +28,7 @@ export default function ReplicationChecks({ checks, L }) {
               <td className={`${cell} font-mono`}>{c.node || '-'}</td>
               <td className={`${cell} font-mono`}>{c.db_name || '-'}</td>
               <td className={`${cell} ${c.replication_verified ? 'text-emerald-600' : 'text-rose-500'}`}>{L.replVerified[c.replication_verified ? 'yes' : 'no']}</td>
+              <td className={cell}>{c.basis ? (L.replBasis[c.basis] ?? c.basis) : '-'}</td>
               {['target_lsa', 'master_eof_lsa', 'copied_append_lsa', 'applied_final_lsa', 'copy_delay_pages', 'apply_delay_pages'].map((key) => (
                 <td key={key} className={`${cell} font-mono`}>{c[key] === undefined || c[key] === null || c[key] === '' ? '-' : String(c[key])}</td>
               ))}
