@@ -1,6 +1,6 @@
 import React from 'react';
 import { Typography } from '../../../../components/ds/foundation/Typography';
-import { stepTitle, undoneResult } from './haPocShared';
+import { stepTitle, todoLines, undoneResult } from './haPocShared';
 
 // POC (HA node add, HA settings apply): where a run stopped (failed or
 // cancelled), what its automatic undo did (and where an undo failed), and
@@ -37,7 +37,7 @@ export default function FailureSummary({ job, L, causes = {}, sshLabels }) {
   const cause = causes[f?.cause]?.cause || known?.cause || f?.cause || job.error;
   const undone = undoneResult(job);
   const autoUndone = UNDO_RAN.has(undone);
-  const todo = cancelled && autoUndone ? null : job.error_action || f?.action || known?.todo;
+  const { todo, cms: cmsTodo } = cancelled && autoUndone ? { todo: '', cms: '' } : todoLines(known, job.error_action || f?.action, sshLabels);
   // The detail only when it says more than the message beside the cause.
   const rawDetail = f?.stderr || job.detail || stepAt?.detail || '';
   const detail = rawDetail && rawDetail !== job.message ? rawDetail : '';
@@ -83,6 +83,7 @@ export default function FailureSummary({ job, L, causes = {}, sshLabels }) {
           </span>
           {f?.command && <span className="font-mono break-all">{L.failedCommand}: {f.command}</span>}
           {todo && <span>{sshLabels.todo}: {todo}</span>}
+          {cmsTodo && <span className="text-slate-500 break-all" data-testid="ha-failure-cms-todo">{sshLabels.detail}: {cmsTodo}</span>}
           {detail && <span className="font-mono text-slate-600 dark:text-slate-300 break-all">{sshLabels.detail}: {detail}</span>}
         </div>
       )}

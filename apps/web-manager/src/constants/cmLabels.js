@@ -1779,7 +1779,8 @@ export const CM = {
     planAgain: 'Get the plan again',
     planRunning: 'Making the plan',
     planFailed: 'The plan failed',
-    sshLabels: { cause: 'Cause', todo: 'To do', detail: 'Detail' },
+    // ownTodo: off in English, where CMS's own line is shown as it is.
+    sshLabels: { cause: 'Cause', todo: 'To do', detail: 'Detail', ownTodo: false },
     // CMS's error codes (the v5 list). CMS's own action line wins over these.
     sshCauses: {
       repl_not_verified: { cause: 'The new node does not copy or apply the master\'s log', todo: 'Check its heartbeat status and the copylogdb and applylogdb error logs in $CUBRID/log.' },

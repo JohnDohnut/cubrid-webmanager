@@ -120,6 +120,17 @@ export const isUnfinishedJob = (st) => isJobLive(st) || UNDO_ON_REQUEST.has(st?.
 /** A step's title: ours by its id when there is one (`titles`: L.stepTitles), CMS's otherwise. */
 export const stepTitle = (step, titles) => (step?.id && titles?.[step.id]) || step?.title || step?.id || '';
 
+/**
+ * The "what to do" line of a CMS code: ours by the code when the labels say so (`ownTodo`, the Korean
+ * ones), with CMS's own line (which may name the node or the command) kept as its detail; CMS's line
+ * otherwise, or ours when CMS gives none. `known`: { cause, todo } of the code; `cmsLine`: CMS's line.
+ */
+export const todoLines = (known, cmsLine, labels) => {
+  const cms = typeof cmsLine === 'string' ? cmsLine.trim() : '';
+  if (labels?.ownTodo && known?.todo) return { todo: known.todo, cms: cms && cms !== known.todo ? cms : '' };
+  return { todo: cms || known?.todo || '', cms: '' };
+};
+
 export const isJobLive = (job) => Boolean(job?.uuid) && job?.job_status === 'running';
 
 export function errorText(err) {

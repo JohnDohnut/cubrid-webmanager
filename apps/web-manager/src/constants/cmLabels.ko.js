@@ -1850,7 +1850,8 @@ export const CM_KO = {
     planAgain: '계획 다시 받기',
     planRunning: '계획을 만드는 중',
     planFailed: '계획 실패',
-    sshLabels: { cause: '원인', todo: '할 일', detail: '상세' },
+    // ownTodo: the "what to do" line in these words by CMS's code, CMS's own line kept below as its detail.
+    sshLabels: { cause: '원인', todo: '할 일', detail: '상세', ownTodo: true },
     // CMS 오류 코드(v5 목록). CMS가 action을 주면 그것을 할 일로 씀.
     sshCauses: {
       repl_not_verified: { cause: '새 노드가 Master 로그를 복사하거나 반영하지 않음', todo: '그 노드의 heartbeat 상태와 $CUBRID/log의 copylogdb·applylogdb 오류 로그를 확인함' },
