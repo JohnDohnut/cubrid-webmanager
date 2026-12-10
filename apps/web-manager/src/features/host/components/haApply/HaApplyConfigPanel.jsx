@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSelector } from 'react-redux';
 import { hostApi } from '../../hostApi';
 import { monitoringApi } from '../../../server/monitoringApi';
@@ -11,7 +11,7 @@ import BulkSshTools from '../haPoc/BulkSshTools';
 import { NodeLoginFailure } from '../haPoc/SshProblem';
 import HaJobProgress from '../haPoc/HaJobProgress';
 import { useHaJobPolling } from '../haPoc/useHaJobPolling';
-import { errorText, isJobLive, isSshConfirmed, newSshNode, nodeIpOk } from '../haPoc/haPocShared';
+import { NOT_WATCHED, errorText, isJobLive, isSshConfirmed, newSshNode, nodeIpOk } from '../haPoc/haPocShared';
 import { buildAddNodesRequest } from '../haPoc/addNodesRequest';
 import ApplyPlanView from './ApplyPlanView';
 import { confChangedKeys } from './confChangedKeys';
@@ -30,9 +30,10 @@ const roleOf = (node) => {
 /**
  * `file`: the file saved (cubrid_ha.conf, databases.txt); `before` / `after`: its text as loaded and as
  * saved (the keys changed go with the plan; none when it is opened without a save). `warnings`: the save's.
- * `onRunChange(live)`: a job goes on (the window around it stays open meanwhile).
+ * `onRunChange(uuid | null, { stillRunning }?)`: its run goes on or ended (changes are refused meanwhile).
+ * `resumeUuid`: a run found going on when the app opened, shown at once.
  */
-export default function HaApplyConfigPanel({ hostUid, file, before = '', after = '', saved = false, warnings = [], onRunChange }) {
+export default function HaApplyConfigPanel({ hostUid, file, before = '', after = '', saved = false, warnings = [], onRunChange, resumeUuid }) {
   const CM = useCM();
   const A = CM.haApplyConfig;
   const W = CM.haAddSlave;
@@ -47,7 +48,43 @@ export default function HaApplyConfigPanel({ hostUid, file, before = '', after =
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState(null);
   const [loginFailure, setLoginFailure] = useState(null);
+  // A run opened again after the browser closed: its nodes' logins from this host's list, no password.
+  const [resumed, setResumed] = useState(null);
   useHaJobPolling(hostUid, planJob, setPlanJob, APPLY_API.status);
+
+  // The window learns when the run (or its undo) goes on and ends, as the node add's does.
+  const runLiveUuid = isJobLive(runJob) ? runJob.uuid : null;
+  const notWatched = runJob?.job_status === NOT_WATCHED;
+  const reportedRun = useRef(null);
+  useEffect(() => {
+    if (runLiveUuid === reportedRun.current) return;
+    reportedRun.current = runLiveUuid;
+    onRunChange?.(runLiveUuid, !runLiveUuid && notWatched ? { stillRunning: true } : undefined);
+  }, [runLiveUuid, notWatched, onRunChange]);
+
+  useEffect(() => {
+    if (!resumeUuid) return undefined;
+    let cancelled = false;
+    const show = (status, record) => {
+      reportedRun.current = resumeUuid;
+      setResumed(record ?? { uuid: resumeUuid, newNodes: [], existingNodes: [] });
+      setRunJob({ job_status: 'running', ...status, uuid: resumeUuid, steps: Array.isArray(status?.steps) ? status.steps : [], log: '', offset: 0 });
+    };
+    Promise.all([
+      hostApi.haApplyConfigStatus(hostUid, resumeUuid, Number.MAX_SAFE_INTEGER),
+      hostApi.haApplyConfigJobs(hostUid).catch(() => []),
+    ])
+      .then(([status, records]) => {
+        if (cancelled) return;
+        if (!isJobLive({ ...status, uuid: resumeUuid })) {
+          onRunChange?.(null);
+          return;
+        }
+        show(status, (Array.isArray(records) ? records : []).find((r) => r?.uuid === resumeUuid));
+      })
+      .catch((err) => { if (!cancelled) show({ pollFailures: 1, pollError: errorText(err) }); });
+    return () => { cancelled = true; };
+  }, [hostUid, resumeUuid, onRunChange]);
 
   useEffect(() => {
     let cancelled = false;
@@ -67,7 +104,6 @@ export default function HaApplyConfigPanel({ hostUid, file, before = '', after =
   }, [hostUid]);
 
   const live = isJobLive(planJob) || isJobLive(runJob);
-  useEffect(() => { onRunChange?.(live); }, [live, onRunChange]);
 
   const isHa = ha.done && !ha.error && Boolean(ha.self) && ha.nodes.length > 0;
   const changedKeys = useMemo(
@@ -131,7 +167,8 @@ export default function HaApplyConfigPanel({ hostUid, file, before = '', after =
           L={L}
           causes={W.sshCauses}
           sshLabels={W.sshLabels}
-          rollbackNodes={{ newNodes: [], existingNodes }}
+          rollbackNodes={resumed ? { newNodes: [], existingNodes: resumed.existingNodes ?? [] } : { newNodes: [], existingNodes }}
+          passwordsKnown={!resumed}
           api={APPLY_API}
         />
       </div>

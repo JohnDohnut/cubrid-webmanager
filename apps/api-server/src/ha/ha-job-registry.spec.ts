@@ -26,4 +26,12 @@ describe('HaJobRegistry', () => {
     expect(await reg.list('u', 'other')).toEqual([]);
     expect(await reg.list('v', 'h')).toEqual([]);
   });
+
+  it('keeps the HA settings apply runs apart from the node add runs', async () => {
+    const reg = new HaJobRegistry();
+    await reg.add('u', 'h', record('add1'));
+    await reg.add('u', 'h', record('apply1'), 'apply-config');
+    expect((await reg.list('u', 'h')).map((r) => r.uuid)).toEqual(['add1']);
+    expect((await reg.list('u', 'h', 'apply-config')).map((r) => r.uuid)).toEqual(['apply1']);
+  });
 });

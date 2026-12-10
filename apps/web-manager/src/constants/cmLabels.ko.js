@@ -1645,6 +1645,7 @@ export const CM_KO = {
   haApplyConfig: {
     title: (host) => `HA 설정 적용: ${host}`,
     apply: '적용',
+    runningBar: (host) => `${host}에서 HA 설정 적용 실행 중. 끝날 때까지 변경할 수 없습니다.`,
     savedNote: '저장됨. 실행 중인 프로세스는 적용하기 전까지 예전 값을 씀',
     saveWarnings: '저장 경고',
     changedKeysTitle: '이번에 바꾼 키',
@@ -1691,7 +1692,7 @@ export const CM_KO = {
   haAddSlave: {
     menu: 'HA 노드 추가 (POC)',
     tab: (host) => `HA 노드 추가: ${host}`,
-    runLocked: 'HA 노드 추가가 실행 중이라 끝날 때까지 변경할 수 없습니다.',
+    runLocked: 'HA 작업(노드 추가 또는 설정 적용)이 실행 중이라 끝날 때까지 변경할 수 없습니다.',
     minimize: '접어 두기',
     runningBar: (host) => `${host}에서 HA 노드 추가 실행 중. 끝날 때까지 변경할 수 없습니다.`,
     showRun: '보기',

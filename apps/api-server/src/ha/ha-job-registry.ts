@@ -25,6 +25,9 @@ export interface HaJobRecord {
 
 const KEEP = 20;
 
+/** Which job a record is of: node add runs (the default) and HA settings apply runs are kept apart. */
+export type HaJobKind = 'add-nodes' | 'apply-config';
+
 /**
  * POC (HA node add): the runs started on each host, so that a run can be
  * found again after the browser closed (to watch it, or to undo an
@@ -35,14 +38,15 @@ const KEEP = 20;
  */
 @Injectable()
 export class HaJobRegistry {
-  private file(userId: string, hostUid: string): string {
+  private file(userId: string, hostUid: string, kind: HaJobKind): string {
     const user = createHash('sha256').update(userId).digest('hex');
-    return path.join(getStoragePath(), 'ha-poc-jobs', user, `${encodeURIComponent(hostUid)}.json`);
+    const suffix = kind === 'add-nodes' ? '' : `.${kind}`;
+    return path.join(getStoragePath(), 'ha-poc-jobs', user, `${encodeURIComponent(hostUid)}${suffix}.json`);
   }
 
-  async list(userId: string, hostUid: string): Promise<HaJobRecord[]> {
+  async list(userId: string, hostUid: string, kind: HaJobKind = 'add-nodes'): Promise<HaJobRecord[]> {
     try {
-      const raw = await fs.readFile(this.file(userId, hostUid), 'utf8');
+      const raw = await fs.readFile(this.file(userId, hostUid, kind), 'utf8');
       const records = JSON.parse(raw);
       return Array.isArray(records) ? records : [];
     } catch (err) {
@@ -51,9 +55,9 @@ export class HaJobRegistry {
     }
   }
 
-  async add(userId: string, hostUid: string, record: HaJobRecord): Promise<void> {
-    const file = this.file(userId, hostUid);
-    const records = [record, ...(await this.list(userId, hostUid)).filter((r) => r.uuid !== record.uuid)].slice(0, KEEP);
+  async add(userId: string, hostUid: string, record: HaJobRecord, kind: HaJobKind = 'add-nodes'): Promise<void> {
+    const file = this.file(userId, hostUid, kind);
+    const records = [record, ...(await this.list(userId, hostUid, kind)).filter((r) => r.uuid !== record.uuid)].slice(0, KEEP);
     await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
     await fs.writeFile(file, JSON.stringify(records), { encoding: 'utf8', mode: 0o600 });
   }

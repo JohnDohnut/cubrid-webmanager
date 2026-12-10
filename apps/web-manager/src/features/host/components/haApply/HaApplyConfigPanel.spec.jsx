@@ -7,13 +7,13 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 vi.hoisted(() => {
   window.matchMedia ??= () => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined });
 });
-const mocks = vi.hoisted(() => ({ heartbeat: vi.fn(), check: vi.fn(), start: vi.fn(), status: vi.fn(), cancel: vi.fn(), rollback: vi.fn() }));
+const mocks = vi.hoisted(() => ({ heartbeat: vi.fn(), check: vi.fn(), start: vi.fn(), status: vi.fn(), cancel: vi.fn(), rollback: vi.fn(), jobs: vi.fn() }));
 vi.mock('../../../../api/apiClient', () => ({ default: { defaults: { headers: { common: {} } } } }));
 vi.mock('../../../server/monitoringApi', () => ({ monitoringApi: { getHaHeartbeatList: mocks.heartbeat } }));
 vi.mock('../../hostApi', () => ({
   hostApi: {
     haAddNodesCheck: mocks.check, haApplyConfigStart: mocks.start, haApplyConfigStatus: mocks.status,
-    haApplyConfigCancel: mocks.cancel, haApplyConfigRollback: mocks.rollback,
+    haApplyConfigCancel: mocks.cancel, haApplyConfigRollback: mocks.rollback, haApplyConfigJobs: mocks.jobs,
   },
 }));
 import HaApplyConfigPanel from './HaApplyConfigPanel';
@@ -68,7 +68,8 @@ it('plans with the keys the save changed, asks to agree to the node restart, the
   try {
     mocks.heartbeat.mockResolvedValue(beat);
     mocks.check.mockImplementation(okCheck);
-    await render({ saved: true, before, after, warnings: ['a warning'] });
+    const onRunChange = vi.fn();
+    await render({ saved: true, before, after, warnings: ['a warning'], onRunChange });
     expect(container.querySelector('[data-testid="ha-apply-changed-keys"]').textContent).toContain('ha_apply_max_mem_size');
     expect(container.querySelector('[data-testid="ha-apply-save-warnings"]').textContent).toContain('a warning');
     expect(button('Get the plan').disabled).toBe(true);
@@ -106,7 +107,10 @@ it('plans with the keys the save changed, asks to agree to the node restart, the
     await click(button('Start'));
     expect(mocks.start.mock.calls[1][1]).toMatchObject({ action: 'run', confirmNodeRestart: true });
     expect(mocks.start.mock.calls[1][1]).not.toHaveProperty('restartLater');
+    // Only the run locks (the plan changes nothing), until it ends.
+    expect(onRunChange.mock.calls.map((c) => c[0])).toEqual(['r1']);
     await poll();
+    expect(onRunChange).toHaveBeenLastCalledWith(null, undefined);
     expect(container.querySelector('[data-testid="ha-apply-progress"]')).not.toBeNull();
     expect(container.querySelector('[data-testid="ha-job-repl-check-nodeB-hadb"]').textContent).toBe('nodeBhadbVerified9|09|09|09|000');
     expect(mocks.status.mock.calls.at(-1)[1]).toBe('r1');
@@ -173,4 +177,21 @@ it('says there is nothing to apply on a host outside HA', async () => {
   mocks.heartbeat.mockResolvedValue({ currentnode: '', hanodelist: [] });
   await render({ saved: false });
   expect(container.querySelector('[data-testid="ha-apply-not-ha"]')).not.toBeNull();
+});
+
+it('shows at once a run found going on when the app opened, with its nodes from this host\'s list for an undo', async () => {
+  mocks.heartbeat.mockResolvedValue(beat);
+  mocks.status.mockResolvedValue({ uuid: 'r9', job_status: 'running', phase: 'run', step_no: 2, step_count: 5, steps: [], output: '' });
+  mocks.jobs.mockResolvedValue([{ uuid: 'r9', newNodes: [], existingNodes: [{ host: 'nodeB', sshPort: 22, osUser: 'cubrid', hostKeyFingerprint: 'SHA256:nodeB' }] }]);
+  const onRunChange = vi.fn();
+  await render({ resumeUuid: 'r9', onRunChange });
+  expect(mocks.status).toHaveBeenCalledWith('h1', 'r9', Number.MAX_SAFE_INTEGER);
+  expect(container.querySelector('[data-testid="ha-apply-progress"]').textContent).toContain('Step 2 / 5');
+  expect(onRunChange).not.toHaveBeenCalled();
+
+  mocks.status.mockResolvedValue({ uuid: 'r9', job_status: 'success', phase: 'done', steps: [], output: '' });
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  await render({ resumeUuid: 'r9', onRunChange });
+  expect(onRunChange).toHaveBeenCalledWith(null);
 });

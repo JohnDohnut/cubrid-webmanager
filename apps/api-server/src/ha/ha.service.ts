@@ -371,7 +371,7 @@ export class HaService extends BaseService {
     const run = request.action === 'run';
     const yes = (on?: boolean) => (run && on ? 'yes' : undefined);
     const num = (n?: number) => (n === undefined ? undefined : String(n));
-    return this.withLoginFailure(() => this.pocCall(userId, hostUid, this.pocRequest(HA_NODES_TASKS.applyConfig, {
+    const res = await this.withLoginFailure(() => this.pocCall(userId, hostUid, this.pocRequest(HA_NODES_TASKS.applyConfig, {
       action: request.action,
       existing_nodes: request.existingNodes.map((n) => this.nodeFields(n)),
       db_names: request.dbNames?.length ? request.dbNames.join(',') : undefined,
@@ -382,6 +382,23 @@ export class HaService extends BaseService {
       confirm_full_restart: yes(request.confirmFullRestart),
       restart_later: yes(request.restartLater),
     })));
+    // A run is kept (without passwords) so it can be found again after the browser closed, apart from node add runs.
+    const uuid = (res as { uuid?: unknown })?.uuid;
+    if (run && typeof uuid === 'string' && uuid) {
+      await this.jobRegistry.add(userId, hostUid, {
+        uuid,
+        action: 'run',
+        startedAt: new Date().toISOString(),
+        newNodes: [],
+        existingNodes: request.existingNodes.map((n) => ({ host: n.host, sshPort: n.sshPort, osUser: n.osUser, hostKeyFingerprint: n.hostKeyFingerprint, ...(n.ip ? { ip: n.ip } : {}) })),
+      }, 'apply-config');
+    }
+    return res;
+  }
+
+  /** POC: the HA settings apply runs started on this host (newest first), with the nodes' logins but no password. */
+  async applyConfigJobs(userId: string, hostUid: string) {
+    return this.jobRegistry.list(userId, hostUid, 'apply-config');
   }
 
   /** POC: an apply job's state, its steps, the plan and the log after `offset` (ha_apply_config, action status). */

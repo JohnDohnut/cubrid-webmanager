@@ -1574,6 +1574,7 @@ export const CM = {
   haApplyConfig: {
     title: (host) => `Apply HA settings: ${host}`,
     apply: 'Apply',
+    runningBar: (host) => `HA settings apply running on ${host}. Changes are blocked until it ends.`,
     savedNote: 'Saved. The running processes keep their values until the change is applied.',
     saveWarnings: 'Warnings from the save',
     changedKeysTitle: 'Keys changed in this save',
@@ -1620,7 +1621,7 @@ export const CM = {
   haAddSlave: {
     menu: 'Add HA nodes (POC)',
     tab: (host) => `Add HA nodes: ${host}`,
-    runLocked: 'An HA node add is running. Changes are blocked until it ends.',
+    runLocked: 'An HA job (node add or settings apply) is running. Changes are blocked until it ends.',
     minimize: 'Minimize',
     runningBar: (host) => `HA node add running on ${host}. Changes are blocked until it ends.`,
     showRun: 'Show',

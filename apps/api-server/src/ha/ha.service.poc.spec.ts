@@ -218,7 +218,13 @@ describe('HaService HA node add POC', () => {
     await service.applyConfig('user', 'h1', { action: 'run', existingNodes: [node('hasl1')], confirmNodeRestart: true, confirmFullRestart: true });
     expect(sent()).toEqual(expect.objectContaining({ action: 'run', confirm_node_restart: 'yes', confirm_full_restart: 'yes' }));
     expect(JSON.parse(JSON.stringify(sent()))).not.toHaveProperty('restart_later');
-    expect(registry.add).not.toHaveBeenCalled();
+    // The run is kept apart from node add runs, without passwords.
+    expect(registry.add).toHaveBeenCalledWith('user', 'h1', expect.objectContaining({
+      uuid: 'u1', action: 'run', newNodes: [], existingNodes: [{ host: 'hasl1', sshPort: 22, osUser: 'cubrid', hostKeyFingerprint: 'SHA256:hasl1' }],
+    }), 'apply-config');
+    expect(JSON.stringify(registry.add.mock.calls[0][2])).not.toContain('pw');
+    await service.applyConfigJobs('user', 'h1');
+    expect(registry.list).toHaveBeenCalledWith('user', 'h1', 'apply-config');
   });
 
   it('reads, cancels and rolls back an apply job through ha_apply_config actions', async () => {

@@ -10,6 +10,7 @@ export const hostApi = {
   haAddNodesRollback: (hostUid, uuid, nodes) => apiClient.post(`/${hostUid}/ha/add-nodes/rollback`, { uuid, ...nodes }),
   haAddNodesCleanup: (hostUid, uuid, newNodes) => apiClient.post(`/${hostUid}/ha/add-nodes/cleanup`, { uuid, newNodes }),
   haApplyConfigStart: (hostUid, body) => apiClient.post(`/${hostUid}/ha/apply-config/start`, body),
+  haApplyConfigJobs: (hostUid) => apiClient.post(`/${hostUid}/ha/apply-config/jobs`, {}),
   haApplyConfigStatus: (hostUid, uuid, offset) => apiClient.post(`/${hostUid}/ha/apply-config/status`, { uuid, offset }),
   haApplyConfigCancel: (hostUid, uuid) => apiClient.post(`/${hostUid}/ha/apply-config/cancel`, { uuid }),
   haApplyConfigRollback: (hostUid, uuid, nodes) => apiClient.post(`/${hostUid}/ha/apply-config/rollback`, { uuid, existingNodes: nodes.existingNodes }),

@@ -130,6 +130,16 @@ export class HaController {
   }
 
   /**
+   * POC: the HA settings apply runs started on this host.
+   *
+   * @route POST /:hostUid/ha/apply-config/jobs
+   */
+  @Post('apply-config/jobs')
+  async applyConfigJobs(@Request() req, @Param('hostUid') hostUid: string) {
+    return await this.haService.applyConfigJobs(req.user.sub, hostUid);
+  }
+
+  /**
    * POC: an apply job's state, steps, plan and log.
    *
    * @route POST /:hostUid/ha/apply-config/status
