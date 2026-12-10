@@ -40,4 +40,10 @@ describe('HaGroupGuard', () => {
     expect(statusOf).toHaveBeenCalledWith('u1', 'hA', 'a1', 'apply-config');
     expect(registry.recent).toHaveBeenCalledWith('u1', expect.any(Number));
   });
+
+  it('counts an ended job that CMS says keeps its lock (changes not undone, or the group stopped)', async () => {
+    guard.started('u1', 'hA', 'add-nodes', 'r1', []);
+    const statusOf = jest.fn().mockResolvedValue({ job_status: 'fail', lock_held: true });
+    expect(await guard.check('u1', 'hA', [], statusOf)).toMatchObject({ lock_owner: { uuid: 'r1', status: 'fail' } });
+  });
 });

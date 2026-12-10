@@ -213,6 +213,14 @@ describe('HaService HA node add POC', () => {
     expect(await service.addNodes('user', 'h1', req)).toMatchObject({ busy: true, message: 'held by u0', lock_owner: owner });
   });
 
+  it('undoes without the nodes gone for good when asked, and sends none otherwise', async () => {
+    await service.rollbackAddNodes('user', 'h1', { uuid: 'u1', newNodes: [], existingNodes: [node('hasl1')], abandonNodes: ['ns1'] });
+    expect(sent()).toEqual(expect.objectContaining({ action: 'rollback', uuid: 'u1', abandon_nodes: ['ns1'] }));
+    cmsClient.postAuthenticated.mockClear();
+    await service.rollbackAddNodes('user', 'h1', { uuid: 'u1', newNodes: [], existingNodes: [], abandonNodes: [] });
+    expect(sent()).not.toHaveProperty('abandon_nodes');
+  });
+
   it('keeps no record of a plan', async () => {
     await service.addNodes('user', 'h1', { action: 'plan', newNodes: [{ ...node('nx1'), role: 'slave' }], existingNodes: [] });
     expect(registry.add).not.toHaveBeenCalled();

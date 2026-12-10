@@ -75,7 +75,7 @@ it('undoes an interrupted job with every node\'s login, then polls it again', as
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={setJob} L={CM.haSlavePoc} rollbackNodes={nodes} recovery />));
   expect(container.textContent).toContain('The job stopped mid-way');
   await act(async () => [...container.querySelectorAll('button')].find((b) => b.textContent === 'Undo').click());
-  expect(mocks.rollback).toHaveBeenCalledWith('h1', 'u1', nodes);
+  expect(mocks.rollback).toHaveBeenCalledWith('h1', 'u1', nodes, []);
   expect(job).toMatchObject({ job_status: 'running', phase: 'rollback' });
 });
 
@@ -103,7 +103,7 @@ it('names the node and command an undo stopped on, says to undo again after it e
   expect(box.textContent).toContain('Wait until that command ends on the node');
   expect(container.querySelector('[data-testid="ha-failure-cause"]').textContent).toContain('then roll this job back again');
   await act(async () => container.querySelector('[data-testid="ha-job-blocked-undo"]').click());
-  expect(mocks.rollback).toHaveBeenCalledWith('h1', 'u1', nodes);
+  expect(mocks.rollback).toHaveBeenCalledWith('h1', 'u1', nodes, []);
   expect(job).toMatchObject({ job_status: 'running', phase: 'rollback' });
 });
 
@@ -238,7 +238,7 @@ it('asks again only for the passwords of the nodes it lost before undoing, and k
   expect(mocks.rollback).toHaveBeenCalledWith('h1', 'u1', {
     newNodes: [{ role: 'slave', host: 'haxs1', osPassword: 'new' }, { role: 'replica', host: 'haxr1', osPassword: 'pr' }],
     existingNodes: [{ host: 'hasl1', osPassword: 'ps' }],
-  });
+  }, []);
   expect(document.querySelector('[data-testid="ha-relog-modal"]')).toBeNull();
 });
 
@@ -315,7 +315,7 @@ it('shows the full restart phases and its downtime, and undoes a stalled old mas
   await act(async () => container.querySelector('[data-testid="ha-job-stalled"] input[type="checkbox"]').click());
   expect(undo.disabled).toBe(false);
   await act(async () => undo.click());
-  expect(mocks.rollback).toHaveBeenCalledWith('h1', 'u1', nodes);
+  expect(mocks.rollback).toHaveBeenCalledWith('h1', 'u1', nodes, []);
 
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...job, error: 'command_failed' }} setJob={setJob} L={CM.haSlavePoc} rollbackNodes={nodes} />));
   expect(container.querySelector('[data-testid="ha-job-stalled"]')).toBeNull();
@@ -361,4 +361,64 @@ it('says what to do by the code in Korean, keeping CMS\'s own line below as its 
   // A code without our words: CMS's line stays the line to do.
   await act(async () => root.render(<NodeLoginFailure failure={{ error: 'x', node_checks: [{ node: 'n1', code: 'new_code', message: '', action: 'Do this' }] }} causes={K.sshCauses} labels={K.sshLabels} title="t" testId="nl" />));
   expect(container.querySelector('[data-testid="nl-n1"]').textContent).toBe('n1 · 원인: new_code할 일: Do this');
+});
+
+it('offers to leave a node gone for good out of an undo that stopped, asks first, leaves its password out, and lists what was left', async () => {
+  let job = {
+    uuid: 'u1', action: 'rollback', job_status: 'rollback_blocked', phase: 'done', steps: [], log: '',
+    blocked_node: 'haxs1', blocked_command: 'restoreslave', lost_nodes: ['haxs1'],
+    unrestored: [{ node: 'haxs1', kind: 'dir', path: '/d/hadb' }, { node: 'hasl1', kind: 'config', path: '/c' }],
+    nodes: [{ host: 'hamaster', role: 'master' }, { host: 'hasl1', role: 'slave' }, { host: 'haxs1', role: 'slave', new: true }],
+  };
+  const setJob = (fn) => { job = typeof fn === 'function' ? fn(job) : fn; };
+  mocks.rollback.mockResolvedValue({ uuid: 'u1' });
+  const nodes = { newNodes: [{ role: 'slave', host: 'haxs1', osPassword: 'a' }], existingNodes: [{ host: 'hasl1', osPassword: 'b' }] };
+  const { Provider } = await import('react-redux');
+  const { configureStore } = await import('@reduxjs/toolkit');
+  const store = configureStore({ reducer: { user: () => ({ preferences: { uiLocale: 'en' } }) } });
+  const show = () => act(async () => root.render(<Provider store={store}><HaJobProgress hostUid="h1" job={job} setJob={setJob} L={CM.haSlavePoc} rollbackNodes={nodes} /></Provider>));
+  await show();
+  const offer = container.querySelector('[data-testid="ha-job-abandon"]');
+  expect([...offer.querySelectorAll('[data-testid^="ha-job-abandon-"]')].map((r) => r.querySelector('b').textContent)).toEqual(['haxs1', 'hasl1']);
+  await act(async () => offer.querySelector('[data-testid="ha-job-abandon-haxs1"] button').click());
+  const dialog = document.querySelector('[data-testid="ha-abandon-modal"]');
+  expect(dialog.querySelector('[data-testid="ha-abandon-items"]').textContent).toBe('Left on this nodedir · /d/hadb');
+  expect(dialog.querySelector('[data-testid="ha-abandon-master"]')).toBeNull();
+  const go = dialog.querySelector('[data-testid="ha-abandon-go"]');
+  expect(go.disabled).toBe(true);
+  await act(async () => dialog.querySelector('input[type="checkbox"]').click());
+  await act(async () => go.click());
+  // In this tab the passwords are held, and the lost node is the one left out: nothing to ask.
+  expect(document.querySelector('[data-testid="ha-relog-modal"]')).toBeNull();
+  expect(mocks.rollback).toHaveBeenCalledWith('h1', 'u1', { newNodes: [], existingNodes: [{ host: 'hasl1', osPassword: 'b' }] }, ['haxs1']);
+
+  job = { ...job, job_status: 'rolled_back', abandoned_nodes: ['haxs1'], abandoned: [{ node: 'haxs1', kind: 'dir', path: '/d/hadb' }], steps: [{ no: 3, stage: 'S10', id: 'send_backup', title: 'Send the backup', node: 'haxs1', db: '', state: 'abandoned', detail: 'haxs1: not undone (the node was abandoned)' }] };
+  await show();
+  expect(container.querySelector('[data-testid="ha-job-abandoned"]').textContent).toBe('Left on the nodes left out of the undo (haxs1)haxs1 · dir · /d/hadb');
+  expect(container.querySelector('[data-testid="ha-job-abandon"]')).toBeNull();
+});
+
+it('warns that the group is not started again when the old master is left out', async () => {
+  const job = {
+    uuid: 'u1', job_status: 'rollback_failed', phase: 'done', steps: [], log: '', error: 'rollback_incomplete',
+    rollback_failed_node: 'hamaster', unrestored: [], nodes: [{ host: 'hamaster', role: 'master' }],
+  };
+  const { Provider } = await import('react-redux');
+  const { configureStore } = await import('@reduxjs/toolkit');
+  const store = configureStore({ reducer: { user: () => ({ preferences: { uiLocale: 'en' } }) } });
+  await act(async () => root.render(<Provider store={store}><HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} rollbackNodes={{ newNodes: [], existingNodes: [{ host: 'hamaster' }] }} /></Provider>));
+  await act(async () => container.querySelector('[data-testid="ha-job-abandon-hamaster"] button').click());
+  const dialog = document.querySelector('[data-testid="ha-abandon-modal"]');
+  expect(dialog.querySelector('[data-testid="ha-abandon-master"]').textContent).toContain('does not start the HA group');
+  expect(dialog.querySelector('[data-testid="ha-abandon-items-later"]')).not.toBeNull();
+});
+
+it('offers the undo of a failed run that keeps the HA lock, and says why', async () => {
+  const job = { uuid: 'u1', action: 'run', job_status: 'fail', phase: 'done', steps: [], log: '', error: 'ssh_failed', lock_held: true, undone: 'no' };
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} rollbackNodes={{ newNodes: [], existingNodes: [] }} />));
+  expect(container.querySelector('[data-testid="ha-job-undo"]')).not.toBeNull();
+  expect(container.querySelector('[data-testid="ha-job-lock-held"]').textContent).toContain('keeps the HA lock until it is undone');
+  // One that does not keep it: no undo in the POC.
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...job, lock_held: false }} setJob={() => {}} L={CM.haSlavePoc} rollbackNodes={{ newNodes: [], existingNodes: [] }} />));
+  expect(container.querySelector('[data-testid="ha-job-undo"]')).toBeNull();
 });

@@ -375,6 +375,7 @@ export class HaService extends BaseService {
       uuid: request.uuid,
       new_nodes: request.newNodes.map((n) => this.newNodeFields(n)),
       existing_nodes: request.existingNodes.map((n) => this.nodeFields(n)),
+      abandon_nodes: request.abandonNodes?.length ? request.abandonNodes : undefined,
     })));
   }
 
