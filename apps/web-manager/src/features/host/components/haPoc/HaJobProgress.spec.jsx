@@ -86,8 +86,25 @@ it('takes an undone job as ended, and offers Undo again after a blocked one', as
   await render({ uuid: 'u1', job_status: 'rolled_back', phase: 'done', steps: [], log: '' });
   expect(buttons()).toEqual([['Cancel', true]]);
   await render({ uuid: 'u1', job_status: 'rollback_blocked', phase: 'done', steps: [], log: '' });
-  expect(buttons()).toEqual([['Cancel', true], ['Undo', false]]);
-  expect(container.textContent).toContain('A command did not answer');
+  expect(buttons()).toEqual([['Cancel', true], ['Undo again', false]]);
+  expect(container.textContent).toContain('The undo stopped');
+});
+
+it('names the node and command an undo stopped on, says to undo again after it ends, and undoes again in the POC too', async () => {
+  mocks.rollback.mockResolvedValue({ uuid: 'u1', job_status: 'running' });
+  let job = { uuid: 'u1', job_status: 'rollback_blocked', phase: 'done', steps: [], log: '', error: 'rollback_incomplete',
+    error_action: 'A command may still run on nodeB (restoreslave): wait until it ends there (ps -ef on that node), then roll this job back again',
+    blocked_node: 'nodeB', blocked_command: 'restoreslave -s slave -m nodeA hadb' };
+  const setJob = (fn) => { job = typeof fn === 'function' ? fn(job) : fn; };
+  const nodes = { newNodes: [], existingNodes: [{ host: 'nodeB', osPassword: 'pw' }] };
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={setJob} L={CM.haSlavePoc} causes={CM.haAddSlave.sshCauses} sshLabels={CM.haAddSlave.sshLabels} rollbackNodes={nodes} />));
+  const box = container.querySelector('[data-testid="ha-job-blocked"]');
+  expect(container.querySelector('[data-testid="ha-job-blocked-where"]').textContent).toBe('nodeB · restoreslave -s slave -m nodeA hadb');
+  expect(box.textContent).toContain('Wait until that command ends on the node');
+  expect(container.querySelector('[data-testid="ha-failure-cause"]').textContent).toContain('then roll this job back again');
+  await act(async () => container.querySelector('[data-testid="ha-job-blocked-undo"]').click());
+  expect(mocks.rollback).toHaveBeenCalledWith('h1', 'u1', nodes);
+  expect(job).toMatchObject({ job_status: 'running', phase: 'rollback' });
 });
 
 it('says where a failed run stopped, why, what to do, what may still run and what it changed, with no undo in the POC', async () => {
