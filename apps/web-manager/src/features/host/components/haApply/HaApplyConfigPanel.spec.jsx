@@ -102,13 +102,13 @@ it('plans with the keys the save changed, asks to agree to the node restart, the
 
     mocks.start.mockResolvedValueOnce({ uuid: 'r1', job_status: 'running' });
     mocks.status.mockResolvedValue({ uuid: 'r1', job_status: 'success', phase: 'done', steps: [], output: '',
-      replication_checks: [{ host: 'nodeB', db: 'hadb', status: 'ok', message: 'applied up to the master' }] });
+      replication_checks: [{ node: 'nodeB', db_name: 'hadb', replication_verified: true, target_lsa: '9|0', master_eof_lsa: '9|0', copied_append_lsa: '9|0', applied_final_lsa: '9|0', copy_delay_pages: '0', apply_delay_pages: '0', message: '' }] });
     await click(button('Start'));
     expect(mocks.start.mock.calls[1][1]).toMatchObject({ action: 'run', confirmNodeRestart: true });
     expect(mocks.start.mock.calls[1][1]).not.toHaveProperty('restartLater');
     await poll();
     expect(container.querySelector('[data-testid="ha-apply-progress"]')).not.toBeNull();
-    expect(container.querySelector('[data-testid="ha-job-repl-check-nodeB"]').textContent).toBe('nodeBhadbokapplied up to the master');
+    expect(container.querySelector('[data-testid="ha-job-repl-check-nodeB-hadb"]').textContent).toBe('nodeBhadbVerified9|09|09|09|000');
     expect(mocks.status.mock.calls.at(-1)[1]).toBe('r1');
   } finally {
     vi.useRealTimers();

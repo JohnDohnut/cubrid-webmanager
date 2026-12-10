@@ -9,6 +9,7 @@ import { useHaJobPolling } from './useHaJobPolling';
 import StageSteps from './StageSteps';
 import SshProblem, { NodeLoginFailure } from './SshProblem';
 import RelogModal from './RelogModal';
+import ReplicationChecks from './ReplicationChecks';
 
 // The job's task: node add by default; the HA settings apply passes its own.
 const ADD_NODES_API = { status: hostApi.haAddNodesStatus, cancel: hostApi.haAddNodesCancel, rollback: hostApi.haAddNodesRollback };
@@ -97,8 +98,6 @@ export default function HaJobProgress({
   };
 
   const keptPaths = Array.isArray(job?.kept_db_paths) ? job.kept_db_paths : [];
-  // The HA settings apply's replication check after the restarts, node by node.
-  const replChecks = Array.isArray(job?.replication_checks) ? job.replication_checks : [];
   // Nodes whose cub_master still runs on the host name settings it read when it started (the job wrote new ones).
   const restartPending = Array.isArray(job?.restart_pending) ? job.restart_pending.filter((r) => r?.host) : [];
   const steps = Array.isArray(job?.steps) ? job.steps : [];
@@ -231,26 +230,7 @@ export default function HaJobProgress({
           ))}
         </div>
       )}
-      {replChecks.length > 0 && (
-        <div className="flex flex-col gap-1 text-13" data-testid="ha-job-repl-checks">
-          <Typography variant="label">{L.replChecksTitle}</Typography>
-          <table className="w-fit border-collapse">
-            <tbody>
-              {replChecks.map((c, i) => {
-                const state = c.status ?? c.result ?? c.state ?? '';
-                return (
-                  <tr key={`${c.host ?? c.node ?? ''}|${c.db ?? ''}|${i}`} className="border-t border-slate-100 dark:border-white/5" data-testid={`ha-job-repl-check-${c.host ?? c.node ?? i}`}>
-                    <td className="py-0.5 pr-6 font-mono">{c.host ?? c.node ?? '-'}</td>
-                    <td className="py-0.5 pr-6 font-mono">{c.db ?? ''}</td>
-                    <td className={`py-0.5 pr-6 ${STATE_STYLE[state] ?? ''}`}>{state}</td>
-                    <td className="py-0.5 pr-6 text-slate-500 break-all">{c.message ?? c.detail ?? ''}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <ReplicationChecks checks={job.replication_checks} L={L} />
       {keptPaths.length > 0 && (
         <div className="flex flex-col gap-1 text-13">
           <Typography variant="label">{L.keptDbPaths}</Typography>
