@@ -1,6 +1,6 @@
 import React from 'react';
 import { Typography } from '../../../../components/ds/foundation/Typography';
-import { undoneResult } from './haPocShared';
+import { stepTitle, undoneResult } from './haPocShared';
 
 // POC (HA node add, HA settings apply): where a run stopped (failed or
 // cancelled), what its automatic undo did (and where an undo failed), and
@@ -72,7 +72,7 @@ export default function FailureSummary({ job, L, causes = {}, sshLabels }) {
       )}
       {at && (
         <span data-testid="ha-failure-step">
-          {L.stoppedAt}: {L.stepOf(at.no, job.step_count || steps.length)} {at.stage ? `(${at.stage}) ` : ''}{at.title || at.id}
+          {L.stoppedAt}: {L.stepOf(at.no, job.step_count || steps.length)} {at.stage ? `(${at.stage}) ` : ''}{stepTitle(at, L.stepTitles)}
           {at.node ? ` · ${at.node}` : ''}{at.db ? ` · ${at.db}` : ''}
         </span>
       )}

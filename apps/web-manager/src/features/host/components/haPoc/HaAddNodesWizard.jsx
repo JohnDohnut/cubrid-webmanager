@@ -11,7 +11,7 @@ import { Typography } from '../../../../components/ds/foundation/Typography';
 import { Steps } from '../../../../components/ds/layout/Steps';
 import { useCM } from '../../../../constants/useCM';
 import SshTargetCard from './SshTargetCard';
-import { NOT_WATCHED, POC_RECOVERY, STATE_STYLE, errorText, isJobLive, isUnfinishedJob, isSshConfirmed, newSshNode, nodeIpOk, pathProblems } from './haPocShared';
+import { NOT_WATCHED, POC_RECOVERY, STATE_STYLE, errorText, isJobLive, isUnfinishedJob, isSshConfirmed, newSshNode, nodeIpOk, pathProblems, stepTitle } from './haPocShared';
 import BulkSshTools from './BulkSshTools';
 import SshProblem, { NodeLoginFailure } from './SshProblem';
 import PlanView from './PlanView';
@@ -630,7 +630,7 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
                 const problems = pathProblems(f.detail);
                 return (
                   <div key={f.no} className="flex flex-col gap-1" data-testid={`ha-plan-failed-${f.node || 'local'}`}>
-                    <span><b className="font-mono">{f.node || host?.alias || '-'}</b> · {f.title || f.id}</span>
+                    <span><b className="font-mono">{f.node || host?.alias || '-'}</b> · {stepTitle(f, L.stepTitles)}</span>
                     {problems ? (
                       <table className="w-fit border-collapse">
                         <tbody>
