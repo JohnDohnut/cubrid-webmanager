@@ -1,5 +1,5 @@
 import React from 'react';
-import { STATE_STYLE, isFullRestartStep, isPromoteStep } from './haPocShared';
+import { STATE_STYLE, isFullRestartStep, isPromoteStep, stepTitle } from './haPocShared';
 
 // The script's stages (S1..S21) in their groups, as the design's step table
 // has them; the promotion (S4..S8) is there only for a single server.
@@ -23,7 +23,7 @@ const groupOf = (step) => (isFullRestartStep(step) ? 'fullRestart' : GROUP_OF_ST
  * `promoting`: a single server's promotion is shown; on an HA host its steps
  * are left out. `groups`: the group names.
  */
-export default function StageSteps({ steps, groups, promoting, states = false, testId }) {
+export default function StageSteps({ steps, groups, titles, promoting, states = false, testId }) {
   const shown = (steps ?? []).filter((step) => promoting || groupOf(step) !== 'promote');
   const blocks = [];
   for (const step of shown) {
@@ -44,7 +44,7 @@ export default function StageSteps({ steps, groups, promoting, states = false, t
               <li key={step.no} className="flex gap-3">
                 <span className="w-8 shrink-0 text-slate-400">{step.no}</span>
                 <span className="w-10 shrink-0 text-slate-400">{step.stage || ''}</span>
-                <span className="w-72 shrink-0">{step.title || step.id}</span>
+                <span className="w-72 shrink-0">{stepTitle(step, titles)}</span>
                 <span className="w-28 shrink-0 font-mono text-slate-500">{step.node || ''}</span>
                 <span className="w-28 shrink-0 font-mono text-slate-500">{step.db || ''}</span>
                 {states && <span className={`w-28 shrink-0 ${STATE_STYLE[step.state] ?? ''}`}>{step.state}</span>}

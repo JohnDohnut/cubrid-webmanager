@@ -50,3 +50,13 @@ it('takes table fields that are not arrays, or hold null entries, as rows withou
   expect(rowsOf([null, { a: 1 }, 'x'])).toEqual([{ a: 1 }]);
   expect(warningsBesideTables({ env_diffs: {}, ha_param_diffs: [null], hosts_table: 'x', archive_check: { databases: null }, warnings: ['w', null] })).toEqual(['w']);
 });
+
+it('names a step by its id in Korean, and keeps CMS\'s title for an id it does not know or in English', async () => {
+  const { stepTitle } = await import('./haPocShared');
+  const { CM_KO } = await import('../../../../constants/cmLabels.ko');
+  const { CM } = await import('../../../../constants/cmLabels');
+  expect(stepTitle({ id: 'send_backup', title: 'Send the backup' }, CM_KO.haSlavePoc.stepTitles)).toBe('백업 보내기');
+  expect(stepTitle({ id: 'new_step', title: 'Something new' }, CM_KO.haSlavePoc.stepTitles)).toBe('Something new');
+  expect(stepTitle({ id: 'send_backup', title: 'Send the backup' }, CM.haSlavePoc.stepTitles)).toBe('Send the backup');
+  expect(stepTitle({ id: 'x' }, undefined)).toBe('x');
+});

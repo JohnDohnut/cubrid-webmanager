@@ -343,7 +343,7 @@ export default function PlanView({
       </table>
 
       <Typography variant="h4">{W.planSteps(steps.filter((step) => plan.convert || !isPromoteStep(step)).length)}</Typography>
-      <StageSteps steps={steps} groups={L.stageGroups} promoting={Boolean(plan.convert)} testId="ha-plan-steps" />
+      <StageSteps steps={steps} groups={L.stageGroups} titles={L.stepTitles} promoting={Boolean(plan.convert)} testId="ha-plan-steps" />
     </div>
   );
 }

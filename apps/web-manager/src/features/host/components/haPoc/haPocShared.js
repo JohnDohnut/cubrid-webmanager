@@ -117,6 +117,9 @@ export const isUnfinishedJob = (st) => isJobLive(st) || UNDO_ON_REQUEST.has(st?.
   || (st?.job_status === 'rollback_failed' && Array.isArray(st.unrestored) && st.unrestored.length > 0)
   || (st?.job_status === 'fail' && st?.error === 'master_start_stalled');
 
+/** A step's title: ours by its id when there is one (`titles`: L.stepTitles), CMS's otherwise. */
+export const stepTitle = (step, titles) => (step?.id && titles?.[step.id]) || step?.title || step?.id || '';
+
 export const isJobLive = (job) => Boolean(job?.uuid) && job?.job_status === 'running';
 
 export function errorText(err) {

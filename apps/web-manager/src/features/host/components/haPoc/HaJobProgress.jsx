@@ -3,7 +3,7 @@ import { hostApi } from '../../hostApi';
 import { Checkbox } from '../../../../components/ds/forms/Checkbox';
 import { Button } from '../../../../components/ds/foundation/Button';
 import { Typography } from '../../../../components/ds/foundation/Typography';
-import { ENDED_UNWELL, NOT_WATCHED, POC_RECOVERY, POLL_FAILURE_NOTICE, STATE_STYLE, UNDO_ON_REQUEST, errorText, fullRestartPhases, isJobLive, isPromoteStep } from './haPocShared';
+import { ENDED_UNWELL, NOT_WATCHED, POC_RECOVERY, POLL_FAILURE_NOTICE, STATE_STYLE, UNDO_ON_REQUEST, errorText, fullRestartPhases, isJobLive, isPromoteStep, stepTitle } from './haPocShared';
 import FailureSummary from './FailureSummary';
 import { useHaJobPolling } from './useHaJobPolling';
 import StageSteps from './StageSteps';
@@ -115,7 +115,7 @@ export default function HaJobProgress({
   const restartPending = Array.isArray(job?.restart_pending) ? job.restart_pending.filter((r) => r?.host) : [];
   const steps = Array.isArray(job?.steps) ? job.steps : [];
   const current = steps.find((step) => String(step.no) === String(job.step_no));
-  const currentTitle = current ? current.title || current.id : job.step;
+  const currentTitle = current ? stepTitle(current, L.stepTitles) : job.step;
   const where = [job.step_node, job.step_db].filter(Boolean).join(' · ');
   const phases = fullRestartPhases(steps);
   return (
@@ -246,7 +246,7 @@ export default function HaJobProgress({
       )}
 
       <Typography variant="label">{L.steps}</Typography>
-      <StageSteps steps={steps} groups={L.stageGroups} promoting={promoting} states testId="ha-job-steps" />
+      <StageSteps steps={steps} groups={L.stageGroups} titles={L.stepTitles} promoting={promoting} states testId="ha-job-steps" />
 
       {Array.isArray(job.unrestored) && job.unrestored.length > 0 && (
         <div className="flex flex-col gap-1 text-13 p-3 rounded border border-rose-300 bg-rose-50 dark:bg-rose-500/10" data-testid="ha-job-unrestored">
