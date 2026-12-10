@@ -11,7 +11,9 @@ import BulkSshTools from '../haPoc/BulkSshTools';
 import { NodeLoginFailure } from '../haPoc/SshProblem';
 import HaJobProgress from '../haPoc/HaJobProgress';
 import { useHaJobPolling } from '../haPoc/useHaJobPolling';
-import { NOT_WATCHED, errorText, isJobLive, isSshConfirmed, newSshNode, nodeIpOk } from '../haPoc/haPocShared';
+import { NOT_WATCHED, errorText, isJobLive, isSshConfirmed, isUnfinishedJob, newSshNode, nodeIpOk } from '../haPoc/haPocShared';
+import UnfinishedJobs from '../haPoc/UnfinishedJobs';
+import BusyOwner from '../haPoc/BusyOwner';
 import { buildAddNodesRequest } from '../haPoc/addNodesRequest';
 import ApplyPlanView from './ApplyPlanView';
 import DiffTable from '../haPoc/DiffTable';
@@ -22,6 +24,8 @@ import { confChangedKeys } from './confChangedKeys';
 // choice to apply now or later by hand, and the progress with the replication check.
 
 const APPLY_API = { status: hostApi.haApplyConfigStatus, cancel: hostApi.haApplyConfigCancel, rollback: hostApi.haApplyConfigRollback };
+// How many of this host's latest apply runs are looked at for one still going or to undo.
+const RESUME_LOOKUP = 5;
 const newJob = (res) => ({ uuid: res?.uuid, job_status: res?.job_status ?? 'running', steps: [], log: '', offset: 0 });
 const roleOf = (node) => {
   const state = (node.state || '').trim().toLowerCase();
@@ -29,12 +33,13 @@ const roleOf = (node) => {
 };
 
 /**
- * `file`: the file saved (cubrid_ha.conf, databases.txt); `before` / `after`: its text as loaded and as
- * saved (the keys changed go with the plan; none when it is opened without a save). `warnings`: the save's.
+ * `saves`: the files saved while this window is open ({ file: cubrid_ha.conf or databases.txt, before,
+ * after }: its text as loaded and as saved), whose changed keys go with the plan (none when it is opened
+ * without a save); another save asks for the plan again. `warnings`: the last save's.
  * `onRunChange(uuid | null, { stillRunning }?)`: its run goes on or ended (changes are refused meanwhile).
  * `resumeUuid`: a run found going on when the app opened, shown at once.
  */
-export default function HaApplyConfigPanel({ hostUid, file, before = '', after = '', saved = false, warnings = [], onRunChange, resumeUuid }) {
+export default function HaApplyConfigPanel({ hostUid, saves = [], warnings = [], onRunChange, resumeUuid }) {
   const CM = useCM();
   const A = CM.haApplyConfig;
   const W = CM.haAddSlave;
@@ -51,6 +56,13 @@ export default function HaApplyConfigPanel({ hostUid, file, before = '', after =
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState(null);
   const [loginFailure, setLoginFailure] = useState(null);
+  // A start refused because another job holds the group: that job, to open.
+  const [busy, setBusy] = useState(null);
+  // Whether the plan shown was asked with later (restart_later): the run must go as it was planned.
+  const [plannedLater, setPlannedLater] = useState(false);
+  // This host's apply runs still going on or waiting for an undo: { record, status }.
+  const [unfinished, setUnfinished] = useState([]);
+  const saved = saves.length > 0;
   // A run opened again after the browser closed: its nodes' logins from this host's list, no password.
   const [resumed, setResumed] = useState(null);
   useHaJobPolling(hostUid, planJob, setPlanJob, APPLY_API.status);
@@ -91,7 +103,8 @@ export default function HaApplyConfigPanel({ hostUid, file, before = '', after =
 
   useEffect(() => {
     let cancelled = false;
-    monitoringApi.getHaHeartbeatList(hostUid)
+    // The nodes only: no `cubrid changemode` per database.
+    monitoringApi.getHaHeartbeatList(hostUid, { nodesOnly: true })
       .then((res) => {
         if (cancelled) return;
         const self = (res?.currentnode || '').trim();
@@ -109,10 +122,54 @@ export default function HaApplyConfigPanel({ hostUid, file, before = '', after =
   const live = isJobLive(planJob) || isJobLive(runJob);
 
   const isHa = ha.done && !ha.error && Boolean(ha.self) && ha.nodes.length > 0;
-  const changedKeys = useMemo(
-    () => (saved ? confChangedKeys({ before, after, host: ha.self || host?.address || '', file }) : []),
-    [saved, before, after, ha.self, host?.address, file],
-  );
+  // The keys every save changed, each once.
+  const changedKeys = useMemo(() => {
+    const seen = new Map();
+    for (const s of saves) {
+      for (const k of confChangedKeys({ before: s.before, after: s.after, host: ha.self || host?.address || '', file: s.file })) {
+        seen.set(`${k.host}|${k.file}|${k.key}`, k);
+      }
+    }
+    return [...seen.values()];
+  }, [saves, ha.self, host?.address]);
+  // Another save while the window is open: the plan no longer matches the files.
+  const savesSeen = useRef(saves.length);
+  useEffect(() => {
+    if (savesSeen.current === saves.length) return;
+    savesSeen.current = saves.length;
+    setPlanJob(null);
+    setAgreed([]);
+    setLater(false);
+    setPlannedLater(false);
+  }, [saves.length]);
+
+  // This host's apply runs still going on or waiting for an undo, when opened without one to show.
+  useEffect(() => {
+    if (resumeUuid) return undefined;
+    let cancelled = false;
+    hostApi.haApplyConfigJobs(hostUid)
+      .then(async (records) => {
+        const recent = (Array.isArray(records) ? records : []).slice(0, RESUME_LOOKUP);
+        const found = await Promise.all(recent.map((record) => hostApi.haApplyConfigStatus(hostUid, record.uuid, Number.MAX_SAFE_INTEGER)
+          .then((status) => ({ record, status }))
+          .catch(() => null)));
+        if (!cancelled) setUnfinished(found.filter((f) => f && isUnfinishedJob(f.status)));
+      })
+      .catch(() => { /* none to show */ });
+    return () => { cancelled = true; };
+  }, [hostUid, resumeUuid]);
+
+  const openUnfinished = async ({ record }) => {
+    setStartError(null);
+    try {
+      const res = await hostApi.haApplyConfigStatus(hostUid, record.uuid, 0);
+      const log = typeof res?.output === 'string' ? res.output : '';
+      setResumed(record);
+      setRunJob({ ...res, uuid: record.uuid, steps: Array.isArray(res?.steps) ? res.steps : [], log, offset: Number(res?.next_offset) || log.length });
+    } catch (err) {
+      setStartError(errorText(err));
+    }
+  };
   const loginsOk = peers.every((node) => isSshConfirmed(node) && nodeIpOk(node));
   const plan = planJob && !isJobLive(planJob) ? planJob.plan : null;
   const planReady = Boolean(plan) && (planJob.job_status === 'success' || planJob.error === 'config_change_refused');
@@ -120,31 +177,39 @@ export default function HaApplyConfigPanel({ hostUid, file, before = '', after =
   // Nodes whose account or paths differ from this server (node_env_mismatch): the refusal's table.
   const envMismatch = planJob && !isJobLive(planJob) && !planReady && Array.isArray(planJob.plan?.env_mismatch) ? planJob.plan.env_mismatch : [];
   const canRun = planReady && planJob.job_status === 'success' && !['none', 'refused'].includes(plan.overall)
-    && (later || required.every((key) => agreed.includes(key))) && !runJob;
+    && (later || required.every((key) => agreed.includes(key))) && later === plannedLater && !runJob;
 
-  const start = async (action) => {
+  // later: the run only reloads and records the restarts; the plan is asked with it, so its order is the run's.
+  const start = async (action, laterNow = later) => {
     setStarting(true);
     setStartError(null);
     setLoginFailure(null);
+    setBusy(null);
     try {
       const { existingNodes } = buildAddNodesRequest({ newNodes: [], peers, options: {} });
-      // The automatic undo goes with the plan too (it says what an undo does); later applies nothing, so there is nothing to undo.
-      const body = { action, existingNodes, changedKeys, autoRollback: action === 'run' ? !later && autoRollback : autoRollback };
+      // The automatic undo goes with the plan too (it says what an undo does); not with later, which restarts nothing.
+      const body = { action, existingNodes, changedKeys, autoRollback: action === 'run' ? !laterNow && autoRollback : autoRollback };
+      if (laterNow) body.restartLater = true;
       if (action === 'run') {
-        if (later) body.restartLater = true;
-        else {
+        if (!laterNow) {
           if (agreed.includes('confirm_node_restart')) body.confirmNodeRestart = true;
           if (agreed.includes('confirm_full_restart')) body.confirmFullRestart = true;
         }
       }
       const res = await hostApi.haApplyConfigStart(hostUid, body);
+      if (res?.busy) {
+        setBusy(res);
+        if (action === 'plan') setPlanJob(null);
+        return;
+      }
       if (res?.login_failed) {
         setLoginFailure(res);
         return;
       }
       if (action === 'plan') {
         setAgreed([]);
-        setLater(false);
+        setLater(laterNow);
+        setPlannedLater(laterNow);
         setPlanJob(newJob(res));
       } else {
         setRunJob(newJob(res));
@@ -184,6 +249,9 @@ export default function HaApplyConfigPanel({ hostUid, file, before = '', after =
 
   return (
     <div className="flex flex-col gap-4 text-13" data-testid="ha-apply">
+      {!runJob && (
+        <UnfinishedJobs items={unfinished} onOpen={openUnfinished} W={W} L={L} nodesOf={(r) => r.existingNodes} testId="ha-apply-unfinished" />
+      )}
       {saved && <span>{A.savedNote}</span>}
       {warnings.length > 0 && (
         <div className="flex flex-col gap-0.5 text-amber-700 dark:text-amber-300" data-testid="ha-apply-save-warnings">
@@ -231,6 +299,7 @@ export default function HaApplyConfigPanel({ hostUid, file, before = '', after =
               <DiffTable rows={envMismatch} title={W.envMismatchTitle} keyLabel={W.colItem} note={W.envMismatchNote} W={W} tone="rose" testId="ha-apply-env-mismatch" />
             </div>
           )}
+          <BusyOwner busy={busy} W={W} testId="ha-apply-busy" />
           {loginFailure && <NodeLoginFailure failure={loginFailure} causes={W.sshCauses} labels={W.sshLabels} title={W.loginFailedTitle} testId="ha-apply-login-failed" />}
           {planReady && (
             <ApplyPlanView
@@ -239,7 +308,7 @@ export default function HaApplyConfigPanel({ hostUid, file, before = '', after =
               W={W}
               L={L}
               later={later}
-              onChoose={setLater}
+              onChoose={(next) => { if (next !== later) start('plan', next); }}
               agreed={agreed}
               onAgree={(key, on) => setAgreed((prev) => (on ? [...prev, key] : prev.filter((k) => k !== key)))}
               autoRollback={autoRollback}

@@ -8,6 +8,8 @@ import { Spinner } from '../../../components/ds/foundation/Spinner';
 import { StatusBadge } from '../../../components/ds/foundation/StatusBadge';
 import { PageToolbar } from '../../../components/ds/layout/PageToolbar';
 import { openHaApplyConfig } from '../../host/haApplyConfigSlice';
+import { monitoringApi } from '../monitoringApi';
+import { extractHaHeartbeatNodes } from '../../host/haPeerUtils';
 import { useCM } from '../../../constants/useCM';
 import { createSingleFlight } from '../../../infrastructure/utils/singleFlight';
 import { confSaveProblems, confSaveWarnings, isConfChangedSinceLoaded, isConfSaveAdminRequired } from '../confSaveProblems';
@@ -21,6 +23,20 @@ const ConfEditor = lazy(() => import('../confEditor/ConfEditor'));
 // POC (HA settings apply): after these files are saved the change can be applied to the running HA group
 // (HaApplyConfigModal, over the app).
 const APPLY_FILES = new Set(['haconf', 'databases']);
+// Whether the host runs HA with other nodes (its heartbeat list, nodes only): only then is a save offered
+// to apply. A list that cannot be read counts as no.
+const inRunningHaGroup = async (hostUid) => {
+  try {
+    const res = await monitoringApi.getHaHeartbeatList(hostUid, { nodesOnly: true });
+    const self = (res?.currentnode || '').trim();
+    return Boolean(self) && extractHaHeartbeatNodes(res).some((node) => {
+      const name = (node.hostname || node.ip || '').trim();
+      return name && name !== self;
+    });
+  } catch {
+    return false;
+  }
+};
 
 // When a saved file takes effect, said before the save. cubrid_ha.conf: `cubrid
 // heartbeat reload` makes cub_master read the parameters again and rebuild its
@@ -149,9 +165,11 @@ export default function CubridConfigEditor({ hostUid, confname }) {
       originalContentRef.current = content;
       setHasChanges(false);
       dispatch(setTabDirty({ tabId, isDirty: false }));
-      // HA settings: the apply window says it was saved (with the warnings) and offers to apply it.
-      if (APPLY_FILES.has(confname)) dispatch(openHaApplyConfig({ hostUid, file: confFileName(confname), saved: true, before, after: content, warnings }));
-      else dispatch(showStatusModal({ type: 'success', title: CM.configSaved, message: CM.configUpdatedMsg(confFileName(confname)), ...(warnings.length > 0 ? { guidance: warnings } : {}) }));
+      // HA settings on a host of a running HA group: the apply window says it was saved (with the warnings)
+      // and offers to apply it. Elsewhere the usual saved message.
+      if (APPLY_FILES.has(confname) && await inRunningHaGroup(hostUid)) {
+        dispatch(openHaApplyConfig({ hostUid, file: confFileName(confname), saved: true, before, after: content, warnings }));
+      } else dispatch(showStatusModal({ type: 'success', title: CM.configSaved, message: CM.configUpdatedMsg(confFileName(confname)), ...(warnings.length > 0 ? { guidance: warnings } : {}) }));
     } catch (err) {
       if (isConfChangedSinceLoaded(err)) {
         setSaving(false);

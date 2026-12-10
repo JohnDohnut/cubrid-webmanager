@@ -6,30 +6,17 @@ import { useCM } from '../../../../constants/useCM';
 import { setHaRunLock } from '../../../../infrastructure/haRunLock';
 import { closeHaApplyConfig, haApplyRunChanged, haApplyRunResumed, minimizeHaApplyConfig, openHaApplyConfig } from '../../haApplyConfigSlice';
 import { hostApi } from '../../hostApi';
-import { isJobLive } from '../haPoc/haPocShared';
+import { useHaRunHint } from '../haPoc/useHaRunHint';
 import HaApplyConfigPanel from './HaApplyConfigPanel';
 
+// The run going on, kept in this browser (see useHaRunHint): { hostUid, uuid }.
 export const HA_APPLY_HINT_KEY = 'cwm-ha-apply-config-run';
-const readHint = () => {
-  try {
-    const hint = JSON.parse(localStorage.getItem(HA_APPLY_HINT_KEY));
-    return hint?.hostUid && hint?.uuid ? hint : null;
-  } catch {
-    return null;
-  }
-};
-const writeHint = (hint) => {
-  try {
-    if (hint) localStorage.setItem(HA_APPLY_HINT_KEY, JSON.stringify(hint));
-    else localStorage.removeItem(HA_APPLY_HINT_KEY);
-  } catch { /* storage unusable: a reload loses the lock */ }
-};
 
 /**
  * POC (HA settings apply): the apply in a window over the app, as the node add's (HaAddNodesModal):
  * while its run goes on the window cannot be closed and changes on any host are refused (haRunLock);
- * it can be put aside (a bar brings it back); a run going on when the app opens (kept in this browser)
- * is locked and shown again once its host is connected.
+ * it can be put aside (a bar brings it back); a run kept in this browser (useHaRunHint: opened again,
+ * another tab, stopped watching) is locked until CMS says it ended, with a bar to look again.
  */
 export default function HaApplyConfigModal() {
   const CM = useCM();
@@ -38,47 +25,49 @@ export default function HaApplyConfigModal() {
   const running = useSelector((state) => state.haApplyConfig?.running);
   const minimized = useSelector((state) => Boolean(state.haApplyConfig?.minimized));
   const host = useSelector((state) => (state.host.hosts ?? []).find((h) => h.uid === session?.hostUid));
-  const authorizedHosts = useSelector((state) => state.host.authorizedHosts);
 
-  useEffect(() => { setHaRunLock(running, 'applyConfig'); }, [running]);
+  const onLive = useCallback((hint) => dispatch(haApplyRunResumed(hint)), [dispatch]);
+  const { pending, checking, failed, remember, recheck } = useHaRunHint({
+    key: HA_APPLY_HINT_KEY, running, fetchStatus: hostApi.haApplyConfigStatus, onLive,
+  });
+  const pendingHost = useSelector((state) => (state.host.hosts ?? []).find((h) => h.uid === pending?.hostUid));
+
+  useEffect(() => { setHaRunLock(running ?? pending, 'applyConfig'); }, [running, pending]);
 
   const runAtMount = useRef(running);
   useEffect(() => {
     if (runAtMount.current) dispatch(haApplyRunResumed(runAtMount.current));
   }, [dispatch]);
 
-  const resumeChecked = useRef(false);
-  useEffect(() => {
-    if (resumeChecked.current || running) return;
-    const hint = readHint();
-    if (!hint) {
-      resumeChecked.current = true;
-      return;
-    }
-    if (!authorizedHosts?.includes(hint.hostUid)) return;
-    resumeChecked.current = true;
-    hostApi.haApplyConfigStatus(hint.hostUid, hint.uuid, Number.MAX_SAFE_INTEGER)
-      .then((status) => {
-        if (isJobLive({ ...status, uuid: hint.uuid })) dispatch(haApplyRunResumed(hint));
-        else writeHint(null);
-      })
-      .catch(() => { /* asked again on the next opening */ });
-  }, [authorizedHosts, running, dispatch]);
-
   const hostUid = session?.hostUid;
   const onRunChange = useCallback((uuid, { stillRunning = false } = {}) => {
-    if (uuid) writeHint({ hostUid, uuid });
-    else if (!stillRunning) writeHint(null);
+    if (uuid) remember({ hostUid, uuid });
+    else if (!stillRunning) remember(null);
     dispatch(haApplyRunChanged(uuid ? { hostUid, uuid } : null));
-  }, [dispatch, hostUid]);
+  }, [dispatch, hostUid, remember]);
   const onClose = useCallback(() => dispatch(closeHaApplyConfig()), [dispatch]);
 
-  if (!session) return null;
   const A = CM.haApplyConfig;
   const W = CM.haAddSlave;
+  // A run kept but not watched here: locked, with a way to look again (and show it if it goes on).
+  const pendingBar = pending && (
+    <div
+      className="fixed bottom-28 left-1/2 -translate-x-1/2 z-1900 flex items-center gap-3 px-4 py-2 rounded-lg border border-amber-300 bg-amber-50 dark:bg-bk-side dark:border-amber-500/40 shadow-lg text-13"
+      role="status"
+      data-testid="ha-apply-config-pending"
+    >
+      <span className="text-amber-700 dark:text-amber-300">
+        {W.pendingBar(pendingHost?.alias || pendingHost?.address || pending.hostUid)}
+        {failed ? ` ${W.pendingUnknown}` : ''}
+      </span>
+      <Button size="sm" onClick={recheck} disabled={checking} data-testid="ha-apply-config-pending-check">{W.pendingCheck}</Button>
+    </div>
+  );
+  if (!session) return pendingBar || null;
   const hostName = host?.alias || host?.address || hostUid;
   return (
     <>
+      {pendingBar}
       <Modal
         isOpen
         hidden={minimized}
@@ -93,10 +82,7 @@ export default function HaApplyConfigModal() {
         <HaApplyConfigPanel
           key={`${hostUid}:${session.seq}`}
           hostUid={hostUid}
-          file={session.file}
-          saved={session.saved}
-          before={session.before}
-          after={session.after}
+          saves={session.saves}
           warnings={session.warnings}
           resumeUuid={session.resumeUuid}
           onRunChange={onRunChange}

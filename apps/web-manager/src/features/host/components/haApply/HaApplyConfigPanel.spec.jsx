@@ -24,6 +24,7 @@ let root;
 beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   vi.resetAllMocks();
+  mocks.jobs.mockResolvedValue([]);
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
@@ -35,11 +36,20 @@ afterEach(async () => {
   delete globalThis.IS_REACT_ACT_ENVIRONMENT;
 });
 
-const render = (props) => act(async () => {
+// One save of cubrid_ha.conf (saved, before, after), as the window gives it (saves).
+const element = ({ saved = false, before: b = '', after: a = '', saves, ...props } = {}) => (
+  <HaApplyConfigPanel hostUid="h1" saves={saves ?? (saved ? [{ file: 'cubrid_ha.conf', before: b, after: a }] : [])} {...props} />
+);
+const fixedStore = () => {
   const fixed = { user: { preferences: { uiLocale: 'en' } }, host: { hosts: [{ uid: 'h1', alias: 'nodeA', address: '10.0.0.1', port: 8001 }] } };
-  const store = configureStore({ reducer: Object.fromEntries(Object.entries(fixed).map(([key, value]) => [key, () => value])) });
-  root.render(<Provider store={store}><HaApplyConfigPanel hostUid="h1" file="cubrid_ha.conf" {...props} /></Provider>);
+  return configureStore({ reducer: Object.fromEntries(Object.entries(fixed).map(([key, value]) => [key, () => value])) });
+};
+let store;
+const render = (props) => act(async () => {
+  store = fixedStore();
+  root.render(<Provider store={store}>{element(props)}</Provider>);
 });
+const rerender = (props) => act(async () => root.render(<Provider store={store}>{element(props)}</Provider>));
 const click = (el) => act(async () => el.click());
 const type = (input, value) => act(async () => {
   Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(input, value);
@@ -153,15 +163,23 @@ it('runs with restart_later and no agreement when the user applies later', async
     expect(container.querySelector('[data-testid="ha-auto-rollback-group"]')).not.toBeNull();
     expect(container.querySelector('[data-testid="ha-auto-rollback-not-undone-master_start_stalled"]').textContent)
       .toBe('The old master does not become active in the full restart: the run stops therestalled why');
-    // Later applies nothing: no undo to offer, none sent.
+    // Later: the plan is asked again with it, and shows the run's order (the reloads only, the restarts recorded).
+    mocks.start.mockResolvedValueOnce({ uuid: 'p2', job_status: 'running' });
+    mocks.status.mockResolvedValue({ uuid: 'p2', job_status: 'success', phase: 'done', steps: [], output: '',
+      plan: { overall: 'full_restart', restart_later: true, changes: [], nodes: [], order: [{ host: 'nodeB', action: 'reload' }], confirm_required: [],
+        full_restart: { needed: true, chosen: false, reasons: [], stop_order: [], start_order: [], nodes: [] } } });
     await click(container.querySelector('[data-testid="ha-apply-later"]'));
+    expect(mocks.start.mock.calls[1][1]).toMatchObject({ action: 'plan', restartLater: true });
+    await poll();
+    expect(container.querySelector('[data-testid="ha-apply-order"]').textContent).toContain('nodeB: Reload');
+    expect(container.querySelector('[data-testid="ha-apply-later-note"]').textContent).toContain('the next plan finds them again');
+    // No restart in this run: no undo offered, none sent.
     expect(container.querySelector('[data-testid="ha-auto-rollback"]')).toBeNull();
-    expect(container.querySelector('[data-testid="ha-apply-later-note"]')).not.toBeNull();
     expect(button('Start').disabled).toBe(false);
     mocks.start.mockResolvedValueOnce({ uuid: 'r1', job_status: 'running' });
     await click(button('Start'));
-    expect(mocks.start.mock.calls[1][1]).toMatchObject({ action: 'run', restartLater: true, autoRollback: false });
-    expect(mocks.start.mock.calls[1][1]).not.toHaveProperty('confirmFullRestart');
+    expect(mocks.start.mock.calls[2][1]).toMatchObject({ action: 'run', restartLater: true, autoRollback: false });
+    expect(mocks.start.mock.calls[2][1]).not.toHaveProperty('confirmFullRestart');
   } finally {
     vi.useRealTimers();
   }
@@ -276,4 +294,60 @@ it('lists the nodes whose account or paths differ when the plan refuses them, an
   } finally {
     vi.useRealTimers();
   }
+});
+
+it('keeps the logins typed when the file is saved again, asks for the plan again, and plans with the keys of both saves', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    mocks.heartbeat.mockResolvedValue(beat);
+    mocks.check.mockImplementation(okCheck);
+    await render({ saved: true, before, after });
+    expect(mocks.heartbeat).toHaveBeenCalledWith('h1', { nodesOnly: true });
+    await confirmPeer();
+    mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
+    mocks.status.mockResolvedValue({ uuid: 'p1', job_status: 'success', phase: 'done', steps: [], output: '', plan: { overall: 'reload', changes: [], nodes: [], order: [], confirm_required: [] } });
+    await click(button('Get the plan'));
+    await poll();
+    expect(container.querySelector('[data-testid="ha-apply-plan"]')).not.toBeNull();
+
+    const second = { file: 'cubrid_ha.conf', before: after, after: '[common]\nha_mode=on\nha_apply_max_mem_size=500\nha_copy_sync_mode=sync\n' };
+    await rerender({ saves: [{ file: 'cubrid_ha.conf', before, after }, second] });
+    // The plan no longer matches; the logins stay.
+    expect(container.querySelector('[data-testid="ha-apply-plan"]')).toBeNull();
+    expect(labelled('OS password').value).toBe('pw');
+    expect(container.querySelector('[data-testid="ha-apply-changed-keys"]').textContent).toContain('ha_apply_max_mem_size, ha_copy_sync_mode');
+    mocks.start.mockResolvedValueOnce({ uuid: 'p2', job_status: 'running' });
+    await click(button('Get the plan'));
+    expect(mocks.start.mock.calls[1][1].changedKeys.map((k) => k.key)).toEqual(['ha_apply_max_mem_size', 'ha_copy_sync_mode']);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('lists this host\'s apply runs left stopped, including a stalled full restart, and opens one to undo', async () => {
+  mocks.heartbeat.mockResolvedValue(beat);
+  const record = { uuid: 'a5', action: 'run', startedAt: '2026-12-11T01:00:00Z', newNodes: [], existingNodes: [{ host: 'nodeB', sshPort: 22, osUser: 'cubrid', hostKeyFingerprint: 'SHA256:nodeB' }] };
+  mocks.jobs.mockResolvedValue([record, { ...record, uuid: 'a4' }]);
+  mocks.status.mockImplementation(async (_h, uuid) => (uuid === 'a5'
+    ? { uuid, action: 'run', job_status: 'fail', error: 'master_start_stalled', phase: 'done', steps: [], output: 'stalled log' }
+    : { uuid, job_status: 'success', phase: 'done', steps: [] }));
+  await render({});
+  const row = container.querySelector('[data-testid="ha-apply-unfinished-a5"]');
+  expect(row.textContent).toContain('nodeB');
+  expect(row.textContent).toContain('The old master did not become active');
+  expect(container.querySelector('[data-testid="ha-apply-unfinished-a4"]')).toBeNull();
+  await click([...row.querySelectorAll('button')].find((b) => b.textContent === 'Open'));
+  expect(container.querySelector('[data-testid="ha-apply-progress"]').textContent).toContain('stalled log');
+  expect(container.querySelector('[data-testid="ha-job-stalled-undo"]')).not.toBeNull();
+});
+
+it('shows the job that holds the group when the plan is refused as busy', async () => {
+  mocks.heartbeat.mockResolvedValue(beat);
+  mocks.check.mockImplementation(okCheck);
+  await render({ saved: true, before, after });
+  await confirmPeer();
+  mocks.start.mockResolvedValueOnce({ busy: true, error: 'busy', message: 'held', lock_owner: { hostUid: 'h1', uuid: 'n1', task: 'ha_add_nodes', status: 'running' } });
+  await click(button('Get the plan'));
+  expect(container.querySelector('[data-testid="ha-apply-busy-owner"]').textContent).toBe('HA node add · nodeA · running');
+  expect(container.querySelector('[data-testid="ha-apply-busy-open"]')).not.toBeNull();
 });
