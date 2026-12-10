@@ -74,3 +74,15 @@ it('takes the typed table IPs that are addresses, keeps the half-typed ones back
     invalid: ['nodeX1', 'nodeX3'],
   });
 });
+
+it('sends the service heartbeat setting with any request, a full restart left for later with the plan too, and the agreement only with run', () => {
+  const state = { newNodes: [node('ns1', 'slave')], peers: [node('hasl1', 'slave')], options: { ...options, serviceHeartbeat: false } };
+  expect(buildAddNodesRequest(state, 'plan', ['confirm_full_restart'])).toMatchObject({ serviceHeartbeat: false });
+  expect(buildAddNodesRequest(state, 'plan', ['confirm_full_restart'])).not.toHaveProperty('confirmFullRestart');
+  expect(buildAddNodesRequest(state, 'run', ['confirm_full_restart'])).toMatchObject({ confirmFullRestart: true });
+  const later = { ...state, options: { ...state.options, restartLater: true } };
+  expect(buildAddNodesRequest(later, 'plan')).toMatchObject({ restartLater: true });
+  const run = buildAddNodesRequest(later, 'run', ['confirm_full_restart']);
+  expect(run).toMatchObject({ restartLater: true });
+  expect(run).not.toHaveProperty('confirmFullRestart');
+});

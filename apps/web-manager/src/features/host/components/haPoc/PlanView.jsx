@@ -3,6 +3,8 @@ import { Checkbox } from '../../../../components/ds/forms/Checkbox';
 import { Typography } from '../../../../components/ds/foundation/Typography';
 import StageSteps from './StageSteps';
 import HostsTable from './HostsTable';
+import DiffTable from './DiffTable';
+import FullRestartBox from './FullRestartBox';
 import { isPromoteStep, warningsBesideTables } from './haPocShared';
 
 // POC (HA node add): what CMS's plan (ha_add_nodes, action plan) says it
@@ -30,46 +32,19 @@ const duration = (secs, W) => {
   return min < 60 ? W.minutes(min) : W.hoursMinutes(Math.floor(min / 60), min % 60);
 };
 
-/** A warning table of values that differ from this server's: [{ host, key, value, local_value }]. */
-function DiffTable({ rows, title, keyLabel, W, testId }) {
-  if (!Array.isArray(rows) || rows.length === 0) return null;
-  return (
-    <div className="flex flex-col gap-1" data-testid={testId}>
-      <Typography variant="h4">{title}</Typography>
-      <span className="text-amber-700 dark:text-amber-300">{W.diffsNote}</span>
-      <table className="w-full border-collapse">
-        <thead>
-          <tr className="text-left text-slate-500">
-            <th className={`${cell} font-medium`}>{W.colNode}</th>
-            <th className={`${cell} font-medium`}>{keyLabel}</th>
-            <th className={`${cell} font-medium`}>{W.colThere}</th>
-            <th className={`${cell} font-medium`}>{W.colHere}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((d) => (
-            <tr key={`${d.host}|${d.key}`} className="border-t border-slate-100 dark:border-white/5">
-              <td className={`${cell} font-mono`}>{d.host}</td>
-              <td className={`${cell} font-mono`}>{d.key}</td>
-              <td className={`${cell} font-mono break-all`}>{d.value || W.notSet}</td>
-              <td className={`${cell} font-mono break-all`}>{d.local_value || W.notSet}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
 /**
  * `plan`: the status response's plan. `agreed`: the confirmation keys the
  * user gave (here or in the first step); `onAgree(key, on)`. `hostsEdits`,
  * `onEditHost`, `hostsStale`: the host name table's IPs the user typed (HostsTable).
+ * `fullRestartLater`, `onChooseFullRestart(later)`, `planning`: the full restart's choice (FullRestartBox).
  */
-export default function PlanView({ plan, W, L, agreed, onAgree, hostsEdits, onEditHost, hostsStale = false }) {
+export default function PlanView({
+  plan, W, L, agreed, onAgree, hostsEdits, onEditHost, hostsStale = false, fullRestartLater = false, onChooseFullRestart, planning = false,
+}) {
   const list = (names) => (Array.isArray(names) && names.length ? names.join(', ') : W.none);
   const roleName = { master: W.roleMaster, slave: W.roleSlave, replica: W.roleReplica };
-  const required = Array.isArray(plan.confirm_required) ? plan.confirm_required : [];
+  // The full restart's agreement is given in its own box.
+  const required = (Array.isArray(plan.confirm_required) ? plan.confirm_required : []).filter((key) => key !== 'confirm_full_restart');
   const confirmLabel = {
     confirm_master_restart: W.singleConfirm,
     confirm_other_db_restart: W.otherConfirm,
@@ -86,6 +61,11 @@ export default function PlanView({ plan, W, L, agreed, onAgree, hostsEdits, onEd
   const limit = plan.transfer_limit_mb_per_sec;
   const archives = Array.isArray(plan.archive_check?.databases) ? plan.archive_check.databases : [];
   const warnings = warningsBesideTables(plan);
+  // Existing nodes that find names with the OS while the job writes cubrid_hosts.conf (they switch, and the group restarts).
+  const existingHosts = new Set((plan.nodes ?? []).filter((n) => !n.new).map((n) => n.host));
+  const existingNames = (plan.name_nodes ?? []).filter((n) => existingHosts.has(n.host));
+  const switching = !plan.convert && plan.name_resolution_used === 'cubrid_hosts' && existingNames.some((n) => !n.use_user_hosts);
+  const serviceRows = Array.isArray(plan.service_heartbeat?.nodes) ? plan.service_heartbeat.nodes : [];
   return (
     <div className="flex flex-col gap-4 text-13" data-testid="ha-plan">
       <span>{W.planLocal(plan.local?.host ?? '-', plan.local?.state ?? '-')} · {W.planMaster(plan.master_host ?? '-')}</span>
@@ -124,6 +104,23 @@ export default function PlanView({ plan, W, L, agreed, onAgree, hostsEdits, onEd
         </tbody>
       </table>
 
+      {switching && (
+        <div className="flex flex-col gap-1" data-testid="ha-plan-name-switch">
+          <Typography variant="h4">{W.nameNodesTitle}</Typography>
+          <span className="text-amber-700 dark:text-amber-300">{W.nameResSwitchNote}</span>
+          <table className="w-fit border-collapse">
+            <tbody>
+              {existingNames.map((n) => (
+                <tr key={n.host} className="border-t border-slate-100 dark:border-white/5" data-testid={`ha-plan-name-node-${n.host}`}>
+                  <td className={`${cell} font-mono`}>{n.host}</td>
+                  <td className={cell}>{W.nameNodesNow[n.use_user_hosts ? 'yes' : 'no']}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
       <HostsTable
         rows={plan.hosts_table}
         W={W}
@@ -154,6 +151,17 @@ export default function PlanView({ plan, W, L, agreed, onAgree, hostsEdits, onEd
           ))}
         </div>
       )}
+      <FullRestartBox
+        fullRestart={plan.full_restart}
+        masterHost={plan.master_host}
+        W={W}
+        L={L}
+        later={fullRestartLater}
+        onChoose={(later) => onChooseFullRestart?.(later)}
+        agreed={agreed.includes('confirm_full_restart')}
+        onAgree={(on) => onAgree('confirm_full_restart', on)}
+        planning={planning}
+      />
       {required.length > 0 && (
         <div className="flex flex-col gap-1" data-testid="ha-plan-confirm">
           {required.map((key) => (
@@ -190,6 +198,30 @@ export default function PlanView({ plan, W, L, agreed, onAgree, hostsEdits, onEd
 
       <DiffTable rows={plan.env_diffs} title={W.envDiffsTitle} keyLabel={W.colVariable} W={W} testId="ha-plan-env-diffs" />
       <DiffTable rows={plan.ha_param_diffs} title={W.haParamDiffsTitle} keyLabel={W.colParameter} W={W} testId="ha-plan-ha-param-diffs" />
+      {serviceRows.length > 0 && (
+        <div className="flex flex-col gap-1" data-testid="ha-plan-service">
+          <Typography variant="h4">{W.serviceHbPlanTitle}</Typography>
+          <span className="text-slate-500">{W.serviceHbScope}</span>
+          <table className="w-fit border-collapse">
+            <thead>
+              <tr className="text-left text-slate-500">
+                <th className={`${cell} font-medium`}>{W.colNode}</th>
+                <th className={`${cell} font-medium`}>{W.colServiceNow}</th>
+                <th className={`${cell} font-medium`}>{W.colServiceAfter}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {serviceRows.map((n) => (
+                <tr key={n.host} className="border-t border-slate-100 dark:border-white/5" data-testid={`ha-plan-service-${n.host}`}>
+                  <td className={`${cell} font-mono`}>{n.host}</td>
+                  <td className={`${cell} font-mono`}>{n.service || W.notSet}</td>
+                  <td className={`${cell} font-mono`}>{n.after === n.service ? W.serviceSame : (n.after || W.notSet)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
       {archives.length > 0 && (
         <div className="flex flex-col gap-1" data-testid="ha-plan-archives">
           <Typography variant="h4">{W.archiveTitle(plan.archive_check.master ?? '-')}</Typography>

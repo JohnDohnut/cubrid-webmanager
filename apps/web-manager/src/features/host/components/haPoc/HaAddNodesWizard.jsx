@@ -16,6 +16,7 @@ import BulkSshTools from './BulkSshTools';
 import SshProblem, { NodeLoginFailure } from './SshProblem';
 import PlanView from './PlanView';
 import HostsTable from './HostsTable';
+import DiffTable from './DiffTable';
 import HaJobProgress from './HaJobProgress';
 import { useHaJobPolling } from './useHaJobPolling';
 import { buildAddNodesRequest, convertPlan, hostsEntriesFrom, newNodesProblem, summarizeRequest } from './addNodesRequest';
@@ -48,6 +49,8 @@ const ROLES = ['slave', 'replica'];
 // How the nodes find IPs by host name (ha_add_nodes name_resolution); the first is CMS's default.
 const NAME_RESOLUTIONS = ['cubrid_hosts', 'os_hosts'];
 const TRANSFER_LIMIT_DEFAULT = '16';
+// heartbeat in cubrid.conf [service] service= on the nodes the job sets up (CMS's default: yes).
+const SERVICE_HB = [true, false];
 /** The transfer limit as typed: a whole number of MB/s, 0 for none (CMS takes up to five digits). */
 const transferLimitOk = (text) => /^\d{1,5}$/.test(String(text).trim());
 
@@ -82,10 +85,14 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
   // The existing nodes the new ones are registered on: { ...ssh node, role: 'master' | 'slave' | 'replica' }.
   const [peers, setPeers] = useState([]);
   // Only what changes the behavior; folders and HA ports take CMS's defaults (each node's $CUBRID_DATABASES).
-  const [options, setOptions] = useState({ startHa: true, rollbackConvert: false, nameResolution: NAME_RESOLUTIONS[0], transferLimit: TRANSFER_LIMIT_DEFAULT });
-  // The plan's host name table: the IPs the user typed ({ name: text }), and those the last plan was asked with.
+  // restartLater: a full restart the plan asks for is left to the user (chosen on the plan).
+  const [options, setOptions] = useState({
+    startHa: true, rollbackConvert: false, nameResolution: NAME_RESOLUTIONS[0], transferLimit: TRANSFER_LIMIT_DEFAULT, serviceHeartbeat: true, restartLater: false,
+  });
+  // The plan's host name table: the IPs the user typed ({ name: text }); and what the last plan was asked
+  // with that can change on the plan (those IPs, the full restart choice).
   const [hostsEdits, setHostsEdits] = useState({});
-  const [plannedHosts, setPlannedHosts] = useState('[]');
+  const [plannedWith, setPlannedWith] = useState(null);
   // The plan job, then the run's; and the confirmations given on the plan.
   const [planJob, setPlanJob] = useState(null);
   const [planAgreed, setPlanAgreed] = useState([]);
@@ -237,7 +244,9 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
   // The latest plan's host name table (also when that plan stopped on it), and the IPs typed into it.
   const hostsRows = planJob?.plan?.hosts_table ?? NONE;
   const hosts = hostsEntriesFrom(hostsEdits);
-  const hostsStale = JSON.stringify(hosts.entries) !== plannedHosts;
+  const planSignature = (opts) => JSON.stringify({ entries: hosts.entries, restartLater: Boolean(opts.restartLater) });
+  const hostsStale = JSON.stringify(hosts.entries) !== JSON.stringify(plannedWith?.entries ?? []);
+  const planStale = planSignature(options) !== JSON.stringify(plannedWith ?? { entries: [], restartLater: false });
   const editHost = (name, text) => setHostsEdits((prev) => {
     const next = { ...prev };
     if (text === null) delete next[name];
@@ -255,23 +264,26 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
   const planReady = planJob?.job_status === 'success' && planJob?.phase !== 'rollback' && planJob?.plan;
   const required = planReady && Array.isArray(planJob.plan.confirm_required) ? planJob.plan.confirm_required : [];
   // The run goes with the IPs the plan was made with: typed after it, they need a new plan.
-  const canRun = Boolean(planReady) && required.every((key) => agreed.includes(key)) && !runJob && !hostsStale && hosts.invalid.length === 0;
+  const canRun = Boolean(planReady) && required.every((key) => agreed.includes(key)) && !runJob && !planStale && hosts.invalid.length === 0;
   const planFailures = planJob && !isJobLive(planJob) && !planReady
     ? (planJob.steps ?? []).filter((s) => s.state === 'failed')
     : [];
   // CMS's own list of the plan checks that failed, by node and path; older answers only have the text.
   const preflight = planJob && !planReady && Array.isArray(planJob.preflight_failures) ? planJob.preflight_failures : [];
   // CMS's result per node of its connection checks (code, message, action); older answers only fail a step.
+  // Nodes whose account or paths differ from this server: one table (the plan's env_mismatch) instead of a line per node.
+  const envMismatch = planJob && !planReady && Array.isArray(planJob.plan?.env_mismatch) ? planJob.plan.env_mismatch : [];
   const nodeChecks = planJob && !planReady && Array.isArray(planJob.node_checks)
-    ? planJob.node_checks.filter((c) => c.code && c.code !== 'ok')
+    ? planJob.node_checks.filter((c) => c.code && c.code !== 'ok' && !(envMismatch.length > 0 && c.code === 'node_env_mismatch'))
     : [];
 
-  const startJob = async (action) => {
+  // `optionsNow`: options set in the same click (the state has not changed yet).
+  const startJob = async (action, optionsNow = options) => {
     setStarting(true);
     setStartError(null);
     try {
       setLoginFailure(null);
-      const res = await hostApi.haAddNodesStart(hostUid, buildAddNodesRequest(request, action, agreed));
+      const res = await hostApi.haAddNodesStart(hostUid, buildAddNodesRequest({ ...request, options: optionsNow }, action, agreed));
       if (res?.login_failed) {
         setLoginFailure(res);
         if (action === 'plan') setPlanJob(null);
@@ -279,7 +291,7 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
       }
       if (action === 'plan') {
         setPlanAgreed([]);
-        setPlannedHosts(JSON.stringify(hosts.entries));
+        setPlannedWith(JSON.parse(planSignature(optionsNow)));
         setPlanJob(newJob(res));
       } else {
         setRunJob(newJob(res));
@@ -291,6 +303,12 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
       setStarting(false);
     }
   };
+  // The full restart now (the job does it once agreed) or later by hand: the plan is asked again with it.
+  const chooseFullRestart = (later) => {
+    const next = { ...options, restartLater: later };
+    setOptions(next);
+    startJob('plan', next);
+  };
   // The nodes' logins the run's cleanup and undo need again.
   const { newNodes: jobNewNodes, existingNodes: jobExistingNodes } = buildAddNodesRequest(request);
   const jobNodes = { newNodes: jobNewNodes, existingNodes: jobExistingNodes };
@@ -300,7 +318,8 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
       setPlanJob(null);
       setPlanAgreed([]);
       setHostsEdits({});
-      setPlannedHosts('[]');
+      setPlannedWith(null);
+      setOptions((prev) => ({ ...prev, restartLater: false }));
       setStartError(null);
       setLoginFailure(null);
     }
@@ -490,6 +509,25 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
               ))}
             </div>
             <span className="text-slate-500">{W.nameResNote[options.nameResolution]}</span>
+            {isHaDb && options.nameResolution === 'cubrid_hosts' && <span className="text-slate-500">{W.nameResExistingNote}</span>}
+          </div>
+          <div className="flex flex-col gap-2 text-13" data-testid="ha-service-heartbeat">
+            <Typography variant="h4">{W.serviceHbTitle}</Typography>
+            <div className="flex items-center gap-2">
+              {SERVICE_HB.map((on) => (
+                <Button
+                  key={String(on)}
+                  size="sm"
+                  variant={options.serviceHeartbeat === on ? 'primary' : 'secondary'}
+                  onClick={() => setOptions((prev) => ({ ...prev, serviceHeartbeat: on }))}
+                  data-testid={`ha-service-heartbeat-${on ? 'yes' : 'no'}`}
+                >
+                  {W.serviceHbOption[on ? 'yes' : 'no']}
+                </Button>
+              ))}
+            </div>
+            <span className="text-slate-500">{W.serviceHbNote[options.serviceHeartbeat ? 'yes' : 'no']}</span>
+            <span className="text-slate-500">{W.serviceHbScope}</span>
           </div>
           <div className="w-72" data-testid="ha-transfer-limit">
             <Input
@@ -508,7 +546,10 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
           <Typography variant="h3">{W.stepSummary}</Typography>
           <span className="text-13">{W.summaryNew(nodeList(newNodes))}</span>
           <span className="text-13">{W.summaryPeers(nodeList(peers))}</span>
-          <span className="text-13">{W.planNameRes(W.nameResOption[options.nameResolution])} · {W.transferLimit}: {String(options.transferLimit).trim()}</span>
+          <span className="text-13">
+            {W.planNameRes(W.nameResOption[options.nameResolution])} · {W.transferLimit}: {String(options.transferLimit).trim()}
+            {' · '}{W.serviceHbTitle}: {W.serviceHbOption[options.serviceHeartbeat ? 'yes' : 'no']}
+          </span>
           {!isHaDb && (
             <span className="text-13 text-amber-700 dark:text-amber-300">{W.promoteTitle}: {W.singleWarning} {W.restartList} {listText(promo.restartDatabases, W.none)}</span>
           )}
@@ -529,7 +570,7 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
               <span className="text-rose-600 dark:text-rose-300">
                 {W.planFailed}: {planJob.error || planJob.job_status}
                 {/* The failed step's own detail says it per node below; the message only when no step does. */}
-                {planFailures.length === 0 && planJob.message ? `: ${planJob.message}` : ''}
+                {planFailures.length === 0 && envMismatch.length === 0 && planJob.message ? `: ${planJob.message}` : ''}
               </span>
               {String(planJob.error ?? '').startsWith('hosts_') && hostsRows.length > 0 && (
                 <div className="flex flex-col gap-2 pt-2" data-testid="ha-plan-failed-hosts">
@@ -537,6 +578,15 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
                   <HostsTable rows={hostsRows} W={W} edits={hostsEdits} onEdit={editHost} stale={hostsStale} testId="ha-plan-failed-hosts-table" />
                 </div>
               )}
+              <DiffTable
+                rows={envMismatch}
+                title={W.envMismatchTitle}
+                keyLabel={W.colItem}
+                note={W.envMismatchNote}
+                W={W}
+                tone="rose"
+                testId="ha-plan-env-mismatch"
+              />
               {preflight.length > 0 && (
                 <table className="w-fit border-collapse" data-testid="ha-plan-preflight">
                   <tbody>
@@ -616,6 +666,9 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
               hostsEdits={hostsEdits}
               onEditHost={editHost}
               hostsStale={hostsStale}
+              fullRestartLater={Boolean(planJob.plan.full_restart?.needed && !planJob.plan.full_restart.chosen)}
+              onChooseFullRestart={chooseFullRestart}
+              planning={starting}
             />
           )}
           {startError && <span className="text-13 text-rose-500">{startError}</span>}

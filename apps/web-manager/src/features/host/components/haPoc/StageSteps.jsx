@@ -1,5 +1,5 @@
 import React from 'react';
-import { STATE_STYLE, isPromoteStep } from './haPocShared';
+import { STATE_STYLE, isFullRestartStep, isPromoteStep } from './haPocShared';
 
 // The script's stages (S1..S21) in their groups, as the design's step table
 // has them; the promotion (S4..S8) is there only for a single server.
@@ -14,7 +14,8 @@ const GROUP_OF_STAGE = {
   S19: 'verify', S20: 'verify', S21: 'verify',
 };
 
-const groupOf = (step) => GROUP_OF_STAGE[step.stage] ?? (isPromoteStep(step) ? 'promote' : '');
+// The full restart (S18 full_*: stop every node, start from the old master) is a group of its own.
+const groupOf = (step) => (isFullRestartStep(step) ? 'fullRestart' : GROUP_OF_STAGE[step.stage] ?? (isPromoteStep(step) ? 'promote' : ''));
 
 /**
  * Steps (the plan's or a job's) under their group names, each with its stage,

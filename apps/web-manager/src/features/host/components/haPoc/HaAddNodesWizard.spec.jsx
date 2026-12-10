@@ -626,3 +626,69 @@ it('sends the host name handling and the transfer limit, and plans again with th
     vi.useRealTimers();
   }
 });
+
+it('sends the service heartbeat choice, plans again for a full restart left for later, and needs the agreement for one now', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    await toSummary(haDb);
+    await click(button('Previous'));
+    const hb = container.querySelector('[data-testid="ha-service-heartbeat"]');
+    expect(hb.textContent).toContain('cubrid service start also starts heartbeat');
+    await click(container.querySelector('[data-testid="ha-service-heartbeat-no"]'));
+    expect(hb.textContent).toContain('run cubrid heartbeat start separately');
+    await click(nextButton());
+
+    const full = {
+      needed: true, chosen: true, reasons: [{ host: 'hamaster', reasons: ['hosts_added'] }],
+      stop_order: ['hareplica', 'hasl1', 'hamaster'], start_order: ['hamaster', 'ns1', 'hasl1', 'hareplica'], rollback_restarts_group: true, master_active_idle_sec: 60, nodes: [],
+    };
+    const planOf = (fr, confirm) => ({ local: { host: 'hamaster', state: 'master' }, master_host: 'hamaster', db_names: ['hadb'], nodes: [], convert: null,
+      confirm_required: confirm, changes: [], steps: [], full_restart: fr });
+    mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
+    mocks.status.mockResolvedValue({ uuid: 'p1', job_status: 'success', phase: 'done', steps: [], output: '', plan: planOf(full, ['confirm_full_restart']) });
+    await click(button('Get the plan'));
+    expect(mocks.start.mock.calls[0][1]).toMatchObject({ action: 'plan', serviceHeartbeat: false });
+    expect(mocks.start.mock.calls[0][1]).not.toHaveProperty('restartLater');
+    await poll();
+    expect(button('Start').disabled).toBe(true);
+    await click(container.querySelector('[data-testid="ha-plan-full-restart"] input[type="checkbox"]'));
+    expect(button('Start').disabled).toBe(false);
+
+    // Later: the plan is asked again with it, and the run goes without the restart.
+    mocks.start.mockResolvedValueOnce({ uuid: 'p2', job_status: 'running' });
+    mocks.status.mockResolvedValue({ uuid: 'p2', job_status: 'success', phase: 'done', steps: [], output: '', plan: planOf({ ...full, chosen: false }, []) });
+    await click(container.querySelector('[data-testid="ha-full-restart-later"]'));
+    expect(mocks.start.mock.calls[1][1]).toMatchObject({ action: 'plan', restartLater: true, serviceHeartbeat: false });
+    await poll();
+    expect(container.querySelector('[data-testid="ha-full-restart-later-note"]')).not.toBeNull();
+    expect(button('Start').disabled).toBe(false);
+    mocks.start.mockResolvedValueOnce({ uuid: 'r1', job_status: 'running' });
+    mocks.status.mockResolvedValue({ uuid: 'r1', job_status: 'running', phase: 'run', steps: [], output: '' });
+    await click(button('Start'));
+    const run = mocks.start.mock.calls[2][1];
+    expect(run).toMatchObject({ action: 'run', restartLater: true, serviceHeartbeat: false });
+    expect(run).not.toHaveProperty('confirmFullRestart');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('lists the nodes whose account or paths differ from this server in one table when the plan refuses them', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    await toSummary(haDb);
+    mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
+    mocks.status.mockResolvedValue({ uuid: 'p1', job_status: 'fail', phase: 'done', error: 'node_env_mismatch', message: 'ns1: $HOME differs', output: '', steps: [],
+      node_checks: [{ node: 'ns1', code: 'node_env_mismatch', message: 'ns1: $HOME differs', action: '' }],
+      plan: { env_mismatch: [{ host: 'ns1', key: '$HOME', value: '/home/other', local_value: '/home/cubrid' }], steps: [] } });
+    await click(button('Get the plan'));
+    await poll();
+    const table = container.querySelector('[data-testid="ha-plan-env-mismatch"]');
+    expect(table.textContent).toContain('The job does not run while one differs.');
+    expect(container.querySelector('[data-testid="ha-plan-env-mismatch-ns1"]').textContent).toBe('ns1$HOME/home/other/home/cubrid');
+    expect(container.querySelector('[data-testid="ha-plan-node-check-ns1"]')).toBeNull();
+    expect(container.querySelector('[data-testid="ha-plan-failed"]').textContent).not.toContain('$HOME differs');
+  } finally {
+    vi.useRealTimers();
+  }
+});

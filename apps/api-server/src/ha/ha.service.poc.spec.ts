@@ -127,6 +127,26 @@ describe('HaService HA node add POC', () => {
     expect(body.new_nodes[0]).not.toHaveProperty('ip');
   });
 
+  it('sends the full restart choice and the service heartbeat setting: the agreement with run only, the rest with the plan too', async () => {
+    const base = { newNodes: [{ ...node('nx1'), role: 'slave' as const }], existingNodes: [node('hasl1')] };
+    await service.addNodes('user', 'h1', { ...base, action: 'plan', confirmFullRestart: true, restartLater: true, serviceHeartbeat: false });
+    expect(sent()).toEqual(expect.objectContaining({ restart_later: 'yes', service_heartbeat: 'no' }));
+    expect(JSON.parse(JSON.stringify(sent()))).not.toHaveProperty('confirm_full_restart');
+    cmsClient.postAuthenticated.mockClear();
+    await service.addNodes('user', 'h1', { ...base, action: 'run', confirmFullRestart: true, serviceHeartbeat: true });
+    const body = JSON.parse(JSON.stringify(sent()));
+    expect(body).toEqual(expect.objectContaining({ confirm_full_restart: 'yes', service_heartbeat: 'yes' }));
+    expect(body).not.toHaveProperty('restart_later');
+  });
+
+  it('leaves the service heartbeat setting to CMS when none is given', async () => {
+    await service.addNodes('user', 'h1', { action: 'run', newNodes: [{ ...node('nx1'), role: 'slave' }], existingNodes: [] });
+    const body = JSON.parse(JSON.stringify(sent()));
+    expect(body).not.toHaveProperty('service_heartbeat');
+    expect(body).not.toHaveProperty('confirm_full_restart');
+    expect(body).not.toHaveProperty('restart_later');
+  });
+
   it('checks a node over ssh at the address given', async () => {
     await service.checkSshConnection('user', 'h1', { host: 'nx1', sshPort: 22, osUser: 'cubrid', ip: '10.0.0.21' });
     expect(sent()).toEqual(expect.objectContaining({ task: 'ha_check_ssh', host: 'nx1', ip: '10.0.0.21' }));

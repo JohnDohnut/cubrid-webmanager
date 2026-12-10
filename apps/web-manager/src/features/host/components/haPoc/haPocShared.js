@@ -56,6 +56,38 @@ export const ENDED_UNWELL = new Set(['fail', 'failure', 'cancelled', 'interrupte
 /** The steps that promote a single server to an HA master (the convert_* ids). */
 export const isPromoteStep = (step) => String(step?.id ?? '').startsWith('convert_');
 
+/** The full restart's steps (the full_* ids): stop every node, then start from the old master. */
+export const isFullRestartStep = (step) => String(step?.id ?? '').startsWith('full_');
+
+// The full restart's phases in order, by step id.
+const FULL_PHASE_OF = {
+  full_stop: 'stop',
+  full_start_master: 'masterStart',
+  full_start_new: 'masterStart',
+  full_wait_master: 'waitActive',
+  full_start_existing: 'restStart',
+  full_rest: 'restStart',
+};
+export const FULL_PHASES = ['stop', 'masterStart', 'waitActive', 'restStart'];
+
+/**
+ * A job's full restart as its phases with a state each, or [] when the job has none: failed when one of
+ * its steps failed, done (or rolled_back) when all are, running when one runs or some are done, else pending.
+ */
+export function fullRestartPhases(steps) {
+  const full = (Array.isArray(steps) ? steps : []).filter(isFullRestartStep);
+  if (full.length === 0) return [];
+  return FULL_PHASES.map((phase) => {
+    const states = full.filter((step) => FULL_PHASE_OF[step.id] === phase).map((step) => step.state);
+    let state = 'pending';
+    if (states.some((st) => st === 'failed')) state = 'failed';
+    else if (states.length > 0 && states.every((st) => st === 'done')) state = 'done';
+    else if (states.length > 0 && states.every((st) => st === 'rolled_back')) state = 'rolled_back';
+    else if (states.some((st) => st === 'running' || st === 'done')) state = 'running';
+    return { phase, state };
+  });
+}
+
 /**
  * Whether the job still needs polling (and holds the app's changes back): only while CMS says
  * running (an undo is running too). Any other state, known or not, ends it, so a state this

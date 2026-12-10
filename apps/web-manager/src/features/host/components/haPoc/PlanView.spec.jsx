@@ -187,3 +187,78 @@ it('leaves out the warning lines its tables already show, and keeps the others',
   await act(async () => root.render(inStore(<PlanView plan={{ ...hostsPlan, warnings }} W={CM.haAddSlave} L={CM.haSlavePoc} agreed={[]} onAgree={vi.fn()} />)));
   expect(container.querySelector('[data-testid="ha-plan-warnings"]').textContent).toBe('hadb: primary keys not checked (not logged in)');
 });
+
+const fullPlan = {
+  ...hostsPlan,
+  local: { host: 'nodeA', state: 'master' },
+  convert: null,
+  new_node_databases: [],
+  master_host: 'nodeA',
+  nodes: [
+    { host: 'nodeA', role: 'master', new: false, local: true },
+    { host: 'nodeB', role: 'slave', new: false, local: false },
+    { host: 'nodeX1', role: 'slave', new: true, local: false },
+  ],
+  confirm_required: ['confirm_full_restart'],
+  name_resolution: 'cubrid_hosts',
+  name_resolution_used: 'cubrid_hosts',
+  name_nodes: [
+    { host: 'nodeA', use_user_hosts: false }, { host: 'nodeB', use_user_hosts: false }, { host: 'nodeX1', use_user_hosts: false },
+  ],
+  full_restart: {
+    needed: true, chosen: true,
+    reasons: [{ host: 'nodeA', reasons: ['hosts_added', 'use_user_hosts_changed'] }],
+    stop_order: ['nodeB', 'nodeA'], start_order: ['nodeA', 'nodeX1', 'nodeB'], rollback_restarts_group: true, master_active_idle_sec: 60,
+    nodes: [{ host: 'nodeA', broker: true, manager: true, gateway: false, other_databases: ['demodb'] }, { host: 'nodeB', broker: false, manager: true, gateway: true, other_databases: [] }],
+  },
+  service_heartbeat: { setting: 'yes', nodes: [
+    { host: 'nodeA', service: 'server,broker,manager', after: 'server,broker,manager' },
+    { host: 'nodeX1', service: 'server,broker,manager', after: 'server,broker,manager,heartbeat' },
+  ] },
+};
+
+it('shows the full restart, asks for its agreement in its own box, and offers to restart later', async () => {
+  const onAgree = vi.fn();
+  const onChoose = vi.fn();
+  await act(async () => root.render(inStore(<PlanView plan={fullPlan} W={CM.haAddSlave} L={CM.haSlavePoc} agreed={[]} onAgree={onAgree} onChooseFullRestart={onChoose} />)));
+  const box = container.querySelector('[data-testid="ha-plan-full-restart"]');
+  expect(box.textContent).toContain('nodeA: New host names added to cubrid_hosts.conf, use_user_hosts changed to yes');
+  expect(container.querySelector('[data-testid="ha-full-restart-stop"]').textContent).toBe('Stop order: nodeB, nodeA');
+  expect(container.querySelector('[data-testid="ha-full-restart-start"]').textContent).toBe('Start order: nodeA, nodeX1, nodeB');
+  expect(container.querySelector('[data-testid="ha-full-restart-node-nodeA"]').textContent).toBe('nodeArestarts-demodb');
+  expect(container.querySelector('[data-testid="ha-full-restart-node-nodeB"]').textContent).toBe('nodeB-restarts-');
+  expect(box.textContent).toContain('this screen stays connected');
+  expect(box.textContent).toContain('nothing changes for 60 s');
+  expect(box.textContent).toContain('a second service interruption');
+  // Not in the general confirmations: its own checkbox.
+  expect(container.querySelector('[data-testid="ha-plan-confirm"]')).toBeNull();
+  await act(async () => box.querySelector('input[type="checkbox"]').click());
+  expect(onAgree).toHaveBeenCalledWith('confirm_full_restart', true);
+  await act(async () => container.querySelector('[data-testid="ha-full-restart-now"]').click());
+  expect(onChoose).not.toHaveBeenCalled();
+  await act(async () => container.querySelector('[data-testid="ha-full-restart-later"]').click());
+  expect(onChoose).toHaveBeenCalledWith(true);
+
+  // Planned with restart_later: what is left to the user, and the way back.
+  const later = { ...fullPlan, confirm_required: [], full_restart: { ...fullPlan.full_restart, chosen: false } };
+  await act(async () => root.render(inStore(<PlanView plan={later} W={CM.haAddSlave} L={CM.haSlavePoc} agreed={[]} onAgree={onAgree} onChooseFullRestart={onChoose} fullRestartLater />)));
+  expect(container.querySelector('[data-testid="ha-full-restart-later-note"]').textContent).toContain('start nodeA (the old master) first');
+  expect(container.querySelector('[data-testid="ha-full-restart-stop"]')).toBeNull();
+  expect(container.querySelector('[data-testid="ha-plan-full-restart"] input[type="checkbox"]')).toBeNull();
+  await act(async () => container.querySelector('[data-testid="ha-full-restart-now"]').click());
+  expect(onChoose).toHaveBeenLastCalledWith(false);
+});
+
+it('says when existing nodes switch from /etc/hosts, and shows the service values the job sets', async () => {
+  await act(async () => root.render(inStore(<PlanView plan={fullPlan} W={CM.haAddSlave} L={CM.haSlavePoc} agreed={[]} onAgree={vi.fn()} />)));
+  const sw = container.querySelector('[data-testid="ha-plan-name-switch"]');
+  expect(sw.textContent).toContain('To keep /etc/hosts, go back');
+  expect(container.querySelector('[data-testid="ha-plan-name-node-nodeB"]').textContent).toBe('nodeB/etc/hosts (OS)');
+  expect(container.querySelector('[data-testid="ha-plan-name-node-nodeX1"]')).toBeNull();
+  expect(container.querySelector('[data-testid="ha-plan-service-nodeA"]').textContent).toBe('nodeAserver,broker,managerunchanged');
+  expect(container.querySelector('[data-testid="ha-plan-service-nodeX1"]').textContent).toBe('nodeX1server,broker,managerserver,broker,manager,heartbeat');
+
+  await act(async () => root.render(inStore(<PlanView plan={{ ...fullPlan, name_nodes: fullPlan.name_nodes.map((n) => ({ ...n, use_user_hosts: true })), full_restart: { needed: false } }} W={CM.haAddSlave} L={CM.haSlavePoc} agreed={[]} onAgree={vi.fn()} />)));
+  expect(container.querySelector('[data-testid="ha-plan-name-switch"]')).toBeNull();
+  expect(container.querySelector('[data-testid="ha-plan-full-restart"]')).toBeNull();
+});

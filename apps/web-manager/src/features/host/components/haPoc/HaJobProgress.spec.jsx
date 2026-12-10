@@ -224,3 +224,31 @@ it('lists the nodes whose cub_master still uses the old host name settings, with
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...job, restart_pending: [] }} setJob={() => {}} L={CM.haSlavePoc} />));
   expect(container.querySelector('[data-testid="ha-job-restart-pending"]')).toBeNull();
 });
+
+it('shows the full restart phases and its downtime, and undoes a stalled old master only once the second interruption is agreed', async () => {
+  mocks.rollback.mockResolvedValue({ uuid: 'u1', job_status: 'running' });
+  const setJob = vi.fn();
+  const job = { uuid: 'u1', job_status: 'fail', phase: 'done', error: 'master_start_stalled', message: 'nodeA (the old master) did not become active', log: '',
+    full_restart_downtime_sec: 42,
+    steps: [
+      { no: 20, stage: 'S18', id: 'full_stop', title: 'Full restart: stop', node: 'nodeA', state: 'done' },
+      { no: 21, stage: 'S18', id: 'full_start_master', title: 'Full restart: start the old master', node: 'nodeA', state: 'done' },
+      { no: 22, stage: 'S18', id: 'full_wait_master', title: 'Full restart: wait', node: 'nodeA', state: 'failed' },
+      { no: 23, stage: 'S18', id: 'full_start_existing', title: 'Full restart: start the existing node', node: 'nodeB', state: 'pending' },
+    ] };
+  const nodes = { newNodes: [{ host: 'nodeX1', osPassword: 'pw' }], existingNodes: [{ host: 'nodeB', osPassword: 'pw' }] };
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={setJob} L={CM.haSlavePoc} rollbackNodes={nodes} />));
+  expect(container.querySelector('[data-testid="ha-job-full-restart"]').textContent).toBe('Full restart:Stop→Start the old master→Wait until active→Start the others');
+  expect(container.querySelector('[data-testid="ha-job-full-phase-waitActive"]').dataset.state).toBe('failed');
+  expect(container.querySelector('[data-testid="ha-job-full-downtime"]').textContent).toBe('Whole service down for 42 s');
+  expect(container.querySelector('[data-testid="ha-stage-group-fullRestart"]').textContent).toContain('Full restart');
+  const undo = container.querySelector('[data-testid="ha-job-stalled-undo"]');
+  expect(undo.disabled).toBe(true);
+  await act(async () => container.querySelector('[data-testid="ha-job-stalled"] input[type="checkbox"]').click());
+  expect(undo.disabled).toBe(false);
+  await act(async () => undo.click());
+  expect(mocks.rollback).toHaveBeenCalledWith('h1', 'u1', nodes);
+
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...job, error: 'command_failed' }} setJob={setJob} L={CM.haSlavePoc} rollbackNodes={nodes} />));
+  expect(container.querySelector('[data-testid="ha-job-stalled"]')).toBeNull();
+});

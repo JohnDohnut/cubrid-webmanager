@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { hostApi } from '../../hostApi';
+import { Checkbox } from '../../../../components/ds/forms/Checkbox';
 import { Button } from '../../../../components/ds/foundation/Button';
 import { Typography } from '../../../../components/ds/foundation/Typography';
-import { ENDED_UNWELL, NOT_WATCHED, POC_RECOVERY, POLL_FAILURE_NOTICE, STATE_STYLE, UNDO_ON_REQUEST, errorText, isJobLive, isPromoteStep } from './haPocShared';
+import { ENDED_UNWELL, NOT_WATCHED, POC_RECOVERY, POLL_FAILURE_NOTICE, STATE_STYLE, UNDO_ON_REQUEST, errorText, fullRestartPhases, isJobLive, isPromoteStep } from './haPocShared';
 import FailureSummary from './FailureSummary';
 import { useHaJobPolling } from './useHaJobPolling';
 import StageSteps from './StageSteps';
@@ -26,6 +27,8 @@ export default function HaJobProgress({
   const [undoLoginFailure, setUndoLoginFailure] = useState(null);
   // The nodes CMS could not log in to on the last undo: their passwords are asked (again) too.
   const [retryHosts, setRetryHosts] = useState([]);
+  // The old master did not become active in the full restart: the undo restarts the group once more, agreed first.
+  const [stallUndoAgreed, setStallUndoAgreed] = useState(false);
   const logRef = useRef(null);
   useHaJobPolling(hostUid, job, setJob);
 
@@ -69,6 +72,8 @@ export default function HaJobProgress({
   // left lines to do; then it is polled again.
   const canUndo = recovery && Boolean(rollbackNodes)
     && (UNDO_ON_REQUEST.has(job?.job_status) || (job?.job_status === 'rollback_failed' && (unrestoredNodes.length > 0 || lostNodes.length > 0)));
+  const stalled = job?.job_status === 'fail' && job?.error === 'master_start_stalled';
+  const startUndo = () => (askHosts.length > 0 ? setRelogOpen(true) : rollback());
   const rollback = async (nodes = rollbackNodes) => {
     try {
       const res = await hostApi.haAddNodesRollback(hostUid, job.uuid, nodes);
@@ -94,6 +99,7 @@ export default function HaJobProgress({
   const current = steps.find((step) => String(step.no) === String(job.step_no));
   const currentTitle = current ? current.title || current.id : job.step;
   const where = [job.step_node, job.step_db].filter(Boolean).join(' · ');
+  const phases = fullRestartPhases(steps);
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center gap-3 text-13">
@@ -103,7 +109,7 @@ export default function HaJobProgress({
         </span>
         <Button size="sm" variant="secondary" onClick={cancel} disabled={!live || job.phase === 'rollback'}>{L.cancel}</Button>
         {canUndo && (
-          <Button size="sm" variant="secondary" onClick={() => (askHosts.length > 0 ? setRelogOpen(true) : rollback())}>{L.rollback}</Button>
+          <Button size="sm" variant="secondary" onClick={startUndo}>{L.rollback}</Button>
         )}
       </div>
       {recovery && job.job_status === 'interrupted' && <span className="text-13 text-amber-700 dark:text-amber-300">{L.interruptedNote}</span>}
@@ -113,6 +119,17 @@ export default function HaJobProgress({
           {L.stepOf(job.step_no, job.step_count)}, {promoting && isPromoteStep(current) ? `${L.promoteGroup} · ` : ''}{currentTitle}{where ? ` (${where})` : ''}
         </span>
       ) : null}
+      {phases.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 text-13" data-testid="ha-job-full-restart">
+          <span className="font-medium">{L.fullPhaseTitle}:</span>
+          {phases.map((p, i) => (
+            <span key={p.phase} className="flex items-center gap-2" data-testid={`ha-job-full-phase-${p.phase}`} data-state={p.state}>
+              {i > 0 && <span className="text-slate-400">{'→'}</span>}
+              <span className={STATE_STYLE[p.state] ?? ''}>{L.fullPhases[p.phase]}</span>
+            </span>
+          ))}
+        </div>
+      )}
       {Array.isArray(job.db_names) && job.db_names.length > 0 && (
         <span className="text-13">{L.databases}: {job.db_names.join(', ')}</span>
       )}
@@ -127,6 +144,23 @@ export default function HaJobProgress({
       )}
       {job.downtime_sec !== undefined && job.downtime_sec !== null && job.downtime_sec !== '' && (
         <span className="text-13">{L.downtime(job.downtime_sec)}</span>
+      )}
+      {job.full_restart_downtime_sec !== undefined && job.full_restart_downtime_sec !== null && job.full_restart_downtime_sec !== '' && (
+        <span className="text-13" data-testid="ha-job-full-downtime">{L.fullDowntime(job.full_restart_downtime_sec)}</span>
+      )}
+      {stalled && (
+        <div className="flex flex-col gap-2 p-3 rounded border border-rose-300 bg-rose-50 dark:bg-rose-500/10 text-13" data-testid="ha-job-stalled">
+          <Typography variant="h4">{L.stalledTitle}</Typography>
+          <span>{L.stalledNote}</span>
+          {rollbackNodes && (
+            <>
+              <Checkbox label={L.stalledConfirm} checked={stallUndoAgreed} onChange={(e) => setStallUndoAgreed(e.target.checked)} />
+              <div>
+                <Button size="sm" variant="secondary" onClick={startUndo} disabled={!stallUndoAgreed} data-testid="ha-job-stalled-undo">{L.stalledUndo}</Button>
+              </div>
+            </>
+          )}
+        </div>
       )}
       {Array.isArray(job.nodes) && job.nodes.length > 0 && (
         <span className="text-13">{L.nodes}: {job.nodes.map((n) => `${n.host} (${n.role}${n.new ? `, ${L.newNode}` : ''})`).join(', ')}</span>

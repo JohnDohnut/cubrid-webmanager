@@ -162,6 +162,24 @@ export class HaAddNodesDto {
   @Type(() => HaHostsEntryDto)
   hostsEntries?: HaHostsEntryDto[];
 
+  /**
+   * Adding to a running group with new host names restarts every node (stop, then start from the old master).
+   * run only: the user agreed to that now (confirmFullRestart), or the job leaves it to the user (restartLater,
+   * which also goes with the plan so its steps match the run).
+   */
+  @IsOptional()
+  @IsBoolean()
+  confirmFullRestart?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  restartLater?: boolean;
+
+  /** Whether the nodes the job sets up get heartbeat in cubrid.conf [service] service= (CMS's default: yes). */
+  @IsOptional()
+  @IsBoolean()
+  serviceHeartbeat?: boolean;
+
   /** MB per second for each backup sent to a new node; 0: no limit. Without it CMS's default applies. */
   @IsOptional()
   @IsInt()

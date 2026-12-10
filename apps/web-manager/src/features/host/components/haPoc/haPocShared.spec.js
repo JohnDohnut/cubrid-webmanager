@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { isIpv4, newSshNode, nodeIpOk, pathProblems, sshTarget } from './haPocShared';
+import { fullRestartPhases, isIpv4, newSshNode, nodeIpOk, pathProblems, sshTarget } from './haPocShared';
 
 it('splits a plan check failure by path, and leaves other texts alone', () => {
   expect(pathProblems('haslave cannot write: /d/ha_add_nodes_backup (/d is not writable) /d/hadb (/d is not writable) ')).toEqual([
@@ -28,4 +28,18 @@ it('takes a node address only as IPv4, and sends it with the connection check wh
   expect(sshTarget({ ...node.ssh, osUser: 'cubrid' })).toEqual({ host: 'nx1', sshPort: 22, osUser: 'cubrid' });
   expect(sshTarget({ ...node.ssh, osUser: 'cubrid', ip: ' 10.0.0.21 ' })).toEqual({ host: 'nx1', sshPort: 22, osUser: 'cubrid', ip: '10.0.0.21' });
   expect(nodeIpOk({ ...node, ssh: { ...node.ssh, ip: '10.0.0' } })).toBe(false);
+});
+
+it('reads the full restart phases from the job steps: none without a full restart, a failed wait as failed', () => {
+  expect(fullRestartPhases([{ id: 'existing_config', state: 'done' }])).toEqual([]);
+  const steps = [
+    { id: 'full_stop', node: 'b', state: 'done' }, { id: 'full_stop', node: 'a', state: 'done' },
+    { id: 'full_start_master', node: 'a', state: 'done' }, { id: 'full_start_new', node: 'x', state: 'done' },
+    { id: 'full_wait_master', node: 'a', state: 'failed' },
+    { id: 'full_start_existing', node: 'b', state: 'pending' }, { id: 'full_rest', node: 'a', state: 'pending' },
+  ];
+  expect(fullRestartPhases(steps)).toEqual([
+    { phase: 'stop', state: 'done' }, { phase: 'masterStart', state: 'done' }, { phase: 'waitActive', state: 'failed' }, { phase: 'restStart', state: 'pending' },
+  ]);
+  expect(fullRestartPhases([{ id: 'full_stop', state: 'done' }, { id: 'full_stop', state: 'running' }])[0].state).toBe('running');
 });
