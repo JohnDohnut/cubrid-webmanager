@@ -296,7 +296,7 @@ export class HaService extends BaseService {
       confirm_new_node_db_restart: yes(request.confirmNewNodeDbRestart),
       confirm_full_restart: yes(request.confirmFullRestart),
       restart_later: request.restartLater ? 'yes' : undefined,
-      auto_rollback: run ? (request.autoRollback ? 'yes' : 'no') : undefined,
+      auto_rollback: request.autoRollback ? 'yes' : 'no',
       service_heartbeat: request.serviceHeartbeat === undefined ? undefined : (request.serviceHeartbeat ? 'yes' : 'no'),
       rollback_convert: promoting ? (request.rollbackConvert ? 'yes' : 'no') : undefined,
       start_ha: request.startHa === false ? 'no' : 'yes',

@@ -139,10 +139,10 @@ describe('HaService HA node add POC', () => {
     expect(body).not.toHaveProperty('restart_later');
   });
 
-  it('sends the automatic undo with run only, yes or no', async () => {
+  it('sends the automatic undo as yes or no, with the plan too', async () => {
     const base = { newNodes: [{ ...node('nx1'), role: 'slave' as const }], existingNodes: [node('hasl1')] };
     await service.addNodes('user', 'h1', { ...base, action: 'plan', autoRollback: true });
-    expect(JSON.parse(JSON.stringify(sent()))).not.toHaveProperty('auto_rollback');
+    expect(sent()).toEqual(expect.objectContaining({ auto_rollback: 'yes' }));
     cmsClient.postAuthenticated.mockClear();
     await service.addNodes('user', 'h1', { ...base, action: 'run', autoRollback: true });
     expect(sent()).toEqual(expect.objectContaining({ auto_rollback: 'yes' }));

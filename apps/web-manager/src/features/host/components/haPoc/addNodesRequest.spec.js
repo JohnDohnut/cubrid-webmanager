@@ -24,13 +24,14 @@ it('asks ha_add_nodes for a plan with every new node and its role, and the exist
     newNodes: [body('ns1', 'slave'), body('nr1', 'replica')],
     existingNodes: [body('hasl1'), body('harep')],
     startHa: true,
+    autoRollback: false,
   });
 });
 
 it('sends the databases to put in HA on a single server, and the restart confirmations only with run', () => {
   const state = { single: true, dbNames: ['db1'], newNodes: [node('ns1', 'slave')], peers: [], options: { ...options, rollbackConvert: true } };
   const plan = buildAddNodesRequest(state, 'plan', ['confirm_master_restart', 'confirm_other_db_restart']);
-  expect(plan).toEqual({ action: 'plan', dbNames: ['db1'], rollbackConvert: true, startHa: true, newNodes: [body('ns1', 'slave')], existingNodes: [] });
+  expect(plan).toEqual({ action: 'plan', dbNames: ['db1'], rollbackConvert: true, startHa: true, autoRollback: false, newNodes: [body('ns1', 'slave')], existingNodes: [] });
   expect(plan).not.toHaveProperty('confirmMasterRestart');
   expect(buildAddNodesRequest(state, 'run', ['confirm_master_restart', 'confirm_other_db_restart']))
     .toMatchObject({ action: 'run', confirmMasterRestart: true, confirmOtherDbRestart: true });
@@ -69,10 +70,11 @@ it('sends each node address given, the host name handling, the table IPs and the
   });
 });
 
-it('sends the automatic undo with run only', () => {
+it('sends the automatic undo with the plan and the run', () => {
   const state = { newNodes: [node('ns1', 'slave')], peers: [], options: { ...options, autoRollback: true } };
   expect(buildAddNodesRequest(state, 'run')).toMatchObject({ autoRollback: true });
-  expect(buildAddNodesRequest(state, 'plan')).not.toHaveProperty('autoRollback');
+  expect(buildAddNodesRequest(state, 'plan')).toMatchObject({ autoRollback: true });
+  expect(buildAddNodesRequest({ ...state, options }, 'plan')).toMatchObject({ autoRollback: false });
 });
 
 it('takes the typed table IPs that are addresses, keeps the half-typed ones back, and drops the emptied ones', () => {

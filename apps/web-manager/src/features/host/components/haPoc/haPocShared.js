@@ -93,22 +93,19 @@ export function fullRestartPhases(steps) {
  * running (an undo is running too). Any other state, known or not, ends it, so a state this
  * screen does not know never keeps the lock.
  */
+/** CMS's auto_rollback_result as the screen names it (undone labels). */
+const AUTO_ROLLBACK_RESULTS = { rolled_back: 'yes', rollback_failed: 'failed', rollback_blocked: 'blocked', not_run: 'notRun' };
+
 /**
- * What a run's automatic undo did, from its status (undone: yes | partly | no), or null: while it runs,
- * for an undo asked afterwards (action rollback), or without the field. yes: undone (fail, cancelled);
- * blocked: the undo stopped on a command that may still run (rollback_blocked); failed: some changes
- * were not undone (rollback_failed); partly: undone, but a node does not run HA again; stalled: the old
- * master did not become active, which is never undone by itself; no: not undone, the changes stay.
+ * What a run's automatic undo did, from its status, or null: while it runs, for an undo asked afterwards
+ * (action rollback), or with nothing to say. With auto_rollback yes, its auto_rollback_result: yes (rolled
+ * back), failed, blocked (waits for a command that may still run), notRun (a failure it leaves alone, the
+ * reason in auto_rollback_note). Without it, undone no: no (stopped where it failed, the changes stay).
  */
 export function undoneResult(job) {
   if (!job || isJobLive(job) || job.action === 'rollback') return null;
-  if (job.undone === 'partly') return 'partly';
-  if (job.undone === 'yes') {
-    if (job.job_status === 'rollback_blocked') return 'blocked';
-    return job.job_status === 'rollback_failed' ? 'failed' : 'yes';
-  }
-  if (job.undone === 'no') return job.error === 'master_start_stalled' ? 'stalled' : 'no';
-  return null;
+  if (job.auto_rollback === 'yes' && AUTO_ROLLBACK_RESULTS[job.auto_rollback_result]) return AUTO_ROLLBACK_RESULTS[job.auto_rollback_result];
+  return job.undone === 'no' ? 'no' : null;
 }
 
 export const isJobLive = (job) => Boolean(job?.uuid) && job?.job_status === 'running';

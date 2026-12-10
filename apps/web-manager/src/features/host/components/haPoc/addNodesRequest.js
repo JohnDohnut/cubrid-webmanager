@@ -54,9 +54,9 @@ export function buildAddNodesRequest({ newNodes, peers, options, single, dbNames
   // (with the plan too: its steps then leave the restart out, as the run does).
   if (typeof options.serviceHeartbeat === 'boolean') body.serviceHeartbeat = options.serviceHeartbeat;
   if (options.restartLater) body.restartLater = true;
+  // On a failure or cancel the run undoes what it changed (off: it stops there); the plan says what that does.
+  body.autoRollback = Boolean(options.autoRollback);
   if (action === 'run') {
-    // On a failure or cancel the job undoes what it changed (off: it stops there).
-    body.autoRollback = Boolean(options.autoRollback);
     if (confirmKeys.includes('confirm_full_restart') && !options.restartLater) body.confirmFullRestart = true;
     if (confirmKeys.includes('confirm_master_restart')) body.confirmMasterRestart = true;
     if (confirmKeys.includes('confirm_other_db_restart')) body.confirmOtherDbRestart = true;
