@@ -20,7 +20,7 @@ export interface HaBusyAnswer {
 }
 
 /** A job's state as CMS gives it, as far as the guard reads it. */
-export type HaJobState = { job_status?: unknown; nodes?: unknown } | null | undefined;
+export type HaJobState = { job_status?: unknown; nodes?: unknown; lock_held?: unknown } | null | undefined;
 export type HaStatusOf = (userId: string, hostUid: string, uuid: string, kind: HaJobKind) => Promise<HaJobState>;
 
 // The states in which CMS keeps a job's lock: going on, or stopped until it is undone.
@@ -67,7 +67,8 @@ export class HaGroupGuard {
         continue;
       }
       const status = typeof state?.job_status === 'string' ? state.job_status : '';
-      if (!HOLDING.has(status)) {
+      // CMS says itself whether a stopped job keeps the lock (lock_held: changes not undone, the group stopped).
+      if (!HOLDING.has(status) && state?.lock_held !== true) {
         if (status) this.runs.delete(uuid);
         continue;
       }

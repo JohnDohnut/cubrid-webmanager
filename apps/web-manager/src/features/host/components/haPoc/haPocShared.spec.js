@@ -60,3 +60,10 @@ it('names a step by its id in Korean, and keeps CMS\'s title for an id it does n
   expect(stepTitle({ id: 'send_backup', title: 'Send the backup' }, CM.haSlavePoc.stepTitles)).toBe('Send the backup');
   expect(stepTitle({ id: 'x' }, undefined)).toBe('x');
 });
+
+it('lists a run that keeps the HA lock among the unfinished ones', async () => {
+  const { isUnfinishedJob } = await import('./haPocShared');
+  expect(isUnfinishedJob({ job_status: 'fail', lock_held: true })).toBe(true);
+  expect(isUnfinishedJob({ job_status: 'fail', lock_held: false })).toBe(false);
+  expect(isUnfinishedJob({ job_status: 'fail', error: 'master_start_stalled' })).toBe(true);
+});

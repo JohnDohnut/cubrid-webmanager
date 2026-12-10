@@ -228,6 +228,19 @@ describe('HaService HA node add POC', () => {
     expect(sent()).toEqual(expect.objectContaining({ task: 'ha_apply_config', action: 'status', uuid: 'a1' }));
   });
 
+  it('undoes without the nodes gone for good when asked, and sends none otherwise', async () => {
+    await service.rollbackAddNodes('user', 'h1', { uuid: 'u1', newNodes: [], existingNodes: [node('hasl1')], abandonNodes: ['ns1'] });
+    expect(sent()).toEqual(expect.objectContaining({ action: 'rollback', uuid: 'u1', abandon_nodes: ['ns1'] }));
+    cmsClient.postAuthenticated.mockClear();
+    await service.rollbackAddNodes('user', 'h1', { uuid: 'u1', newNodes: [], existingNodes: [], abandonNodes: [] });
+    expect(sent()).not.toHaveProperty('abandon_nodes');
+  });
+
+  it('undoes an apply without the nodes gone for good', async () => {
+    await service.rollbackApplyConfig('user', 'h1', { uuid: 'a1', existingNodes: [node('hasl1')], abandonNodes: ['hasl2'] });
+    expect(sent()).toEqual(expect.objectContaining({ task: 'ha_apply_config', action: 'rollback', uuid: 'a1', abandon_nodes: ['hasl2'] }));
+  });
+
   it('keeps no record of a plan', async () => {
     await service.addNodes('user', 'h1', { action: 'plan', newNodes: [{ ...node('nx1'), role: 'slave' }], existingNodes: [] });
     expect(registry.add).not.toHaveBeenCalled();

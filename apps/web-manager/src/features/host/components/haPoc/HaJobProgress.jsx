@@ -9,6 +9,7 @@ import { useHaJobPolling } from './useHaJobPolling';
 import StageSteps from './StageSteps';
 import SshProblem, { NodeLoginFailure } from './SshProblem';
 import RelogModal from './RelogModal';
+import AbandonNodeModal from './AbandonNodeModal';
 import ReplicationChecks from './ReplicationChecks';
 
 // The job's task: node add by default; the HA settings apply passes its own.
@@ -38,6 +39,9 @@ export default function HaJobProgress({
   const [undoing, setUndoing] = useState(false);
   // Stop watching asked once: confirmed before the run is let go (its lock stays, see useHaRunHint).
   const [stopAsked, setStopAsked] = useState(false);
+  // A node gone for good the user is asked about leaving out of the undo, and the nodes the next undo leaves out.
+  const [abandonAsk, setAbandonAsk] = useState(null);
+  const [abandoning, setAbandoning] = useState([]);
   const logRef = useRef(null);
   useHaJobPolling(hostUid, job, setJob, api.status);
 
@@ -81,18 +85,27 @@ export default function HaJobProgress({
   // left lines to do; then it is polled again. An interrupted one also in the POC: CMS keeps its lock
   // (every HA job on the host is refused) until it is undone.
   const interrupted = job?.job_status === 'interrupted';
-  const canUndo = Boolean(rollbackNodes) && (interrupted || (recovery
+  // A run that keeps CMS's HA lock until it is undone (changes not undone, or the group stopped): every other HA
+  // job is refused meanwhile, so its undo is offered in the POC too.
+  const heldLock = !isJobLive(job) && job?.lock_held === true;
+  const canUndo = Boolean(rollbackNodes) && (interrupted || heldLock || (recovery
     && (UNDO_ON_REQUEST.has(job?.job_status) || (job?.job_status === 'rollback_failed' && (unrestoredNodes.length > 0 || lostNodes.length > 0)))));
   const stalled = job?.job_status === 'fail' && job?.error === 'master_start_stalled';
   // An undo stopped on a command that may still run on a node (rollback_blocked): which node and command, and
   // the undo again once it has ended (shown in the POC too: the other HA jobs stay locked until then).
   const blocked = job?.job_status === 'rollback_blocked';
-  const startUndo = () => (askHosts.length > 0 ? setRelogOpen(true) : rollback());
-  const rollback = async (nodes = rollbackNodes) => {
+  // The undo, without the nodes given (gone for good): their passwords are not asked, nor sent.
+  const startUndo = (abandon = []) => {
+    setAbandoning(abandon);
+    if (askHosts.some((h) => !abandon.includes(h))) setRelogOpen(true);
+    else rollback(rollbackNodes, abandon);
+  };
+  const rollback = async (nodes = rollbackNodes, abandon = []) => {
     if (undoing) return;
     setUndoing(true);
+    const kept = (list) => (list ?? []).filter((n) => !abandon.includes(n.host));
     try {
-      const res = await api.rollback(hostUid, job.uuid, nodes);
+      const res = await api.rollback(hostUid, job.uuid, { newNodes: kept(nodes?.newNodes), existingNodes: kept(nodes?.existingNodes) }, abandon);
       if (res?.login_failed) {
         setUndoLoginFailure(res);
         const failed = (Array.isArray(res.node_checks) ? res.node_checks : []).filter((c) => c.code && c.code !== 'ok').map((c) => c.node);
@@ -110,6 +123,16 @@ export default function HaJobProgress({
     }
   };
 
+  // Nodes with undo left that may be gone for good: offered to leave out of the undo (abandon_nodes), after an
+  // undo that stopped or failed. The old master left out means the group is not started by the undo.
+  const abandonedNodes = Array.isArray(job?.abandoned_nodes) ? job.abandoned_nodes : [];
+  const abandonable = (blocked || job?.job_status === 'rollback_failed') && rollbackNodes && !live
+    ? [...new Set([job.blocked_node, job.rollback_failed_node, ...lostNodes, ...unrestoredNodes])]
+      .filter((h) => typeof h === 'string' && h && jobHosts.includes(h) && !abandonedNodes.includes(h))
+    : [];
+  const masterHost = (Array.isArray(job?.nodes) ? job.nodes : []).find((n) => n?.role === 'master')?.host;
+  const abandonedItems = (Array.isArray(job?.abandoned) ? job.abandoned : []).filter((a) => a && typeof a === 'object');
+
   const keptPaths = Array.isArray(job?.kept_db_paths) ? job.kept_db_paths : [];
   // Nodes whose cub_master still runs on the host name settings it read when it started (the job wrote new ones).
   const restartPending = Array.isArray(job?.restart_pending) ? job.restart_pending.filter((r) => r?.host) : [];
@@ -126,10 +149,13 @@ export default function HaJobProgress({
           {job.phase ? ` · ${L.phase}: ${job.phase}` : ''}
         </span>
         <Button size="sm" variant="secondary" onClick={cancel} disabled={!live || job.phase === 'rollback'}>{L.cancel}</Button>
-        {canUndo && !blocked && (
-          <Button size="sm" variant="secondary" onClick={startUndo} disabled={undoing} data-testid="ha-job-undo">{L.rollback}</Button>
+        {canUndo && !blocked && !stalled && (
+          <Button size="sm" variant="secondary" onClick={() => startUndo()} disabled={undoing} data-testid="ha-job-undo">{L.rollback}</Button>
         )}
       </div>
+      {heldLock && !blocked && !interrupted && (
+        <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-job-lock-held">{L.lockHeldNote}</span>
+      )}
       {interrupted && rollbackNodes && <span className="text-13 text-amber-700 dark:text-amber-300">{L.interruptedNote}</span>}
       {blocked && (
         <div className="flex flex-col gap-2 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10 text-13" data-testid="ha-job-blocked">
@@ -142,7 +168,7 @@ export default function HaJobProgress({
           <span className="text-amber-700 dark:text-amber-300">{L.blockedTodo}</span>
           {rollbackNodes && (
             <div>
-              <Button size="sm" variant="secondary" onClick={startUndo} disabled={live || undoing} data-testid="ha-job-blocked-undo">{L.blockedRetry}</Button>
+              <Button size="sm" variant="secondary" onClick={() => startUndo()} disabled={live || undoing} data-testid="ha-job-blocked-undo">{L.blockedRetry}</Button>
             </div>
           )}
         </div>
@@ -189,7 +215,7 @@ export default function HaJobProgress({
             <>
               <Checkbox label={L.stalledConfirm} checked={stallUndoAgreed} onChange={(e) => setStallUndoAgreed(e.target.checked)} />
               <div>
-                <Button size="sm" variant="secondary" onClick={startUndo} disabled={!stallUndoAgreed || undoing} data-testid="ha-job-stalled-undo">{L.stalledUndo}</Button>
+                <Button size="sm" variant="secondary" onClick={() => startUndo()} disabled={!stallUndoAgreed || undoing} data-testid="ha-job-stalled-undo">{L.stalledUndo}</Button>
               </div>
             </>
           )}
@@ -226,7 +252,7 @@ export default function HaJobProgress({
 
       {relogOpen && (
         <RelogModal
-          hosts={askHosts}
+          hosts={askHosts.filter((h) => !abandoning.includes(h))}
           lost={lostNodes}
           note={passwordsKnown ? L.relogNote : L.relogNoteReopened}
           L={L}
@@ -235,12 +261,13 @@ export default function HaJobProgress({
             setRelogOpen(false);
             // Those nodes take the passwords just entered; in this tab the others keep what the wizard
             // holds, after a reopen only the nodes asked go (the only ones with a password).
-            const withNew = (node) => (askHosts.includes(node.host) ? { ...node, osPassword: passwords[node.host] } : node);
-            const keep = (node) => passwordsKnown || askHosts.includes(node.host);
+            const asked = askHosts.filter((h) => !abandoning.includes(h));
+            const withNew = (node) => (asked.includes(node.host) ? { ...node, osPassword: passwords[node.host] } : node);
+            const keep = (node) => passwordsKnown || asked.includes(node.host);
             rollback({
               newNodes: rollbackNodes.newNodes.filter(keep).map(withNew),
               existingNodes: rollbackNodes.existingNodes.filter(keep).map(withNew),
-            });
+            }, abandoning);
           }}
         />
       )}
@@ -254,6 +281,36 @@ export default function HaJobProgress({
           {job.unrestored.map((item) => (
             <span key={`${item.node}|${item.kind}|${item.path}`} className="font-mono">{item.node} · {item.kind} · {item.path}</span>
           ))}
+        </div>
+      )}
+      {abandonable.length > 0 && (
+        <div className="flex flex-col gap-1 text-13 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10" data-testid="ha-job-abandon">
+          <span className="text-amber-700 dark:text-amber-300">{L.abandonOffer}</span>
+          {abandonable.map((h) => (
+            <div key={h} className="flex items-center gap-3" data-testid={`ha-job-abandon-${h}`}>
+              <b className="font-mono">{h}</b>
+              <Button size="sm" variant="secondary" onClick={() => setAbandonAsk(h)} disabled={undoing}>{L.abandonButton}</Button>
+            </div>
+          ))}
+        </div>
+      )}
+      {abandonAsk && (
+        <AbandonNodeModal
+          node={abandonAsk}
+          items={job.unrestored}
+          master={abandonAsk === masterHost}
+          L={L}
+          onCancel={() => setAbandonAsk(null)}
+          onConfirm={() => { const node = abandonAsk; setAbandonAsk(null); startUndo([node]); }}
+        />
+      )}
+      {(abandonedNodes.length > 0 || abandonedItems.length > 0) && (
+        <div className="flex flex-col gap-1 text-13 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10" data-testid="ha-job-abandoned">
+          <Typography variant="label">{L.abandonedTitle(abandonedNodes.join(', '))}</Typography>
+          {abandonedItems.length > 0
+            ? abandonedItems.map((a) => <span key={`${a.node}|${a.kind}|${a.path}`} className="font-mono break-all">{a.node} · {a.kind} · {a.path}</span>)
+            : <span className="text-slate-500">{L.abandonedNone}</span>}
+          {masterHost && abandonedNodes.includes(masterHost) && <span className="text-rose-600 dark:text-rose-300">{L.abandonMasterNote}</span>}
         </div>
       )}
       {restartPending.length > 0 && (

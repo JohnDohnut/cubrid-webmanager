@@ -234,6 +234,17 @@ export class HaAddNodesRollbackDto {
   @ValidateNested({ each: true })
   @Type(() => HaSshNodeDto)
   existingNodes: HaSshNodeDto[];
+
+  /**
+   * Nodes of the job gone for good (the user confirmed): CMS does not log in to them and leaves their
+   * undo lines, listed in the status as abandoned.
+   */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(64)
+  @IsString({ each: true })
+  @IsNotEmpty({ each: true })
+  abandonNodes?: string[];
 }
 
 /** POC: deletes the old database folders a successful job moved aside on the new nodes; needs their logins again. */
@@ -339,4 +350,12 @@ export class HaApplyConfigRollbackDto {
   @ValidateNested({ each: true })
   @Type(() => HaSshNodeDto)
   existingNodes: HaSshNodeDto[];
+
+  /** Nodes of the job gone for good (the user confirmed): CMS does not log in to them and leaves their undo lines. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(64)
+  @IsString({ each: true })
+  @IsNotEmpty({ each: true })
+  abandonNodes?: string[];
 }

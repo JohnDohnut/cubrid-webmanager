@@ -15,6 +15,7 @@ export const STATE_STYLE = {
   skipped: 'text-slate-400',
   rolled_back: 'text-slate-500',
   pending: 'text-slate-400',
+  abandoned: 'text-amber-600',
 };
 
 // How a job ends (ha_add_nodes_status job_status): done, or failed / cancelled and undone (or not
@@ -111,9 +112,10 @@ export function undoneResult(job) {
 /**
  * A run still to look at from this host's list: going on, stopped with its lock held until an undo
  * (interrupted, rollback_blocked), an undo that left lines to do, or a full restart whose old master
- * did not become active (the service is down until the group is started again or the run undone).
+ * did not become active (the service is down until the group is started again or the run undone), and any
+ * run that keeps CMS's HA lock until it is undone (lock_held: changes not undone, or the group stopped).
  */
-export const isUnfinishedJob = (st) => isJobLive(st) || UNDO_ON_REQUEST.has(st?.job_status)
+export const isUnfinishedJob = (st) => isJobLive(st) || UNDO_ON_REQUEST.has(st?.job_status) || st?.lock_held === true
   || (st?.job_status === 'rollback_failed' && Array.isArray(st.unrestored) && st.unrestored.length > 0)
   || (st?.job_status === 'fail' && st?.error === 'master_start_stalled');
 

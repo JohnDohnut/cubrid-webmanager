@@ -7,13 +7,14 @@ export const hostApi = {
   haAddNodesJobs: (hostUid) => apiClient.post(`/${hostUid}/ha/add-nodes/jobs`, {}),
   haAddNodesStatus: (hostUid, uuid, offset) => apiClient.post(`/${hostUid}/ha/add-nodes/status`, { uuid, offset }),
   haAddNodesCancel: (hostUid, uuid) => apiClient.post(`/${hostUid}/ha/add-nodes/cancel`, { uuid }),
-  haAddNodesRollback: (hostUid, uuid, nodes) => apiClient.post(`/${hostUid}/ha/add-nodes/rollback`, { uuid, ...nodes }),
+  // abandonNodes: nodes gone for good, left out of the undo (their undo lines stay, listed as abandoned).
+  haAddNodesRollback: (hostUid, uuid, nodes, abandonNodes = []) => apiClient.post(`/${hostUid}/ha/add-nodes/rollback`, { uuid, ...nodes, ...(abandonNodes.length ? { abandonNodes } : {}) }),
   haAddNodesCleanup: (hostUid, uuid, newNodes) => apiClient.post(`/${hostUid}/ha/add-nodes/cleanup`, { uuid, newNodes }),
   haApplyConfigStart: (hostUid, body) => apiClient.post(`/${hostUid}/ha/apply-config/start`, body),
   haApplyConfigJobs: (hostUid) => apiClient.post(`/${hostUid}/ha/apply-config/jobs`, {}),
   haApplyConfigStatus: (hostUid, uuid, offset) => apiClient.post(`/${hostUid}/ha/apply-config/status`, { uuid, offset }),
   haApplyConfigCancel: (hostUid, uuid) => apiClient.post(`/${hostUid}/ha/apply-config/cancel`, { uuid }),
-  haApplyConfigRollback: (hostUid, uuid, nodes) => apiClient.post(`/${hostUid}/ha/apply-config/rollback`, { uuid, existingNodes: nodes.existingNodes }),
+  haApplyConfigRollback: (hostUid, uuid, nodes, abandonNodes = []) => apiClient.post(`/${hostUid}/ha/apply-config/rollback`, { uuid, existingNodes: nodes.existingNodes, ...(abandonNodes.length ? { abandonNodes } : {}) }),
   getHosts: () => {
     return apiClient.get('/host');
   },
