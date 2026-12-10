@@ -65,7 +65,14 @@ it('sends each node address given, the host name handling, the table IPs and the
     nameResolution: 'os_hosts',
     hostsEntries: [{ name: 'nodeA', ip: '10.0.0.1' }],
     transferLimitMbPerSec: 0,
+    autoRollback: false,
   });
+});
+
+it('sends the automatic undo with run only', () => {
+  const state = { newNodes: [node('ns1', 'slave')], peers: [], options: { ...options, autoRollback: true } };
+  expect(buildAddNodesRequest(state, 'run')).toMatchObject({ autoRollback: true });
+  expect(buildAddNodesRequest(state, 'plan')).not.toHaveProperty('autoRollback');
 });
 
 it('takes the typed table IPs that are addresses, keeps the half-typed ones back, and drops the emptied ones', () => {

@@ -296,6 +296,7 @@ export class HaService extends BaseService {
       confirm_new_node_db_restart: yes(request.confirmNewNodeDbRestart),
       confirm_full_restart: yes(request.confirmFullRestart),
       restart_later: request.restartLater ? 'yes' : undefined,
+      auto_rollback: run ? (request.autoRollback ? 'yes' : 'no') : undefined,
       service_heartbeat: request.serviceHeartbeat === undefined ? undefined : (request.serviceHeartbeat ? 'yes' : 'no'),
       rollback_convert: promoting ? (request.rollbackConvert ? 'yes' : 'no') : undefined,
       start_ha: request.startHa === false ? 'no' : 'yes',
@@ -333,7 +334,7 @@ export class HaService extends BaseService {
     }));
   }
 
-  /** POC: cancels the running job; the script then undoes what it changed (CMS ha_add_nodes_cancel). */
+  /** POC: cancels the running job; with auto_rollback the script then undoes what it changed (CMS ha_add_nodes_cancel). */
   @HandleCmsErrors()
   async cancelAddNodes(userId: string, hostUid: string, request: HaAddNodesJobDto) {
     return this.pocCall(userId, hostUid, this.pocRequest(HA_NODES_TASKS.cancel, { uuid: request.uuid }));
