@@ -74,6 +74,9 @@ export default function HaJobProgress({
   const canUndo = recovery && Boolean(rollbackNodes)
     && (UNDO_ON_REQUEST.has(job?.job_status) || (job?.job_status === 'rollback_failed' && (unrestoredNodes.length > 0 || lostNodes.length > 0)));
   const stalled = job?.job_status === 'fail' && job?.error === 'master_start_stalled';
+  // An undo stopped on a command that may still run on a node (rollback_blocked): which node and command, and
+  // the undo again once it has ended (shown in the POC too: the other HA jobs stay locked until then).
+  const blocked = job?.job_status === 'rollback_blocked';
   const startUndo = () => (askHosts.length > 0 ? setRelogOpen(true) : rollback());
   const rollback = async (nodes = rollbackNodes) => {
     try {
@@ -109,12 +112,27 @@ export default function HaJobProgress({
           {job.phase ? ` · ${L.phase}: ${job.phase}` : ''}
         </span>
         <Button size="sm" variant="secondary" onClick={cancel} disabled={!live || job.phase === 'rollback'}>{L.cancel}</Button>
-        {canUndo && (
+        {canUndo && !blocked && (
           <Button size="sm" variant="secondary" onClick={startUndo}>{L.rollback}</Button>
         )}
       </div>
       {recovery && job.job_status === 'interrupted' && <span className="text-13 text-amber-700 dark:text-amber-300">{L.interruptedNote}</span>}
-      {recovery && job.job_status === 'rollback_blocked' && <span className="text-13 text-amber-700 dark:text-amber-300">{L.blockedNote}</span>}
+      {blocked && (
+        <div className="flex flex-col gap-2 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10 text-13" data-testid="ha-job-blocked">
+          <Typography variant="h4">{L.blockedTitle}</Typography>
+          {(job.blocked_node || job.blocked_command) && (
+            <span data-testid="ha-job-blocked-where">
+              <b className="font-mono">{job.blocked_node || '-'}</b>{job.blocked_command ? <> · <code className="font-mono break-all">{job.blocked_command}</code></> : null}
+            </span>
+          )}
+          <span className="text-amber-700 dark:text-amber-300">{L.blockedTodo}</span>
+          {rollbackNodes && (
+            <div>
+              <Button size="sm" variant="secondary" onClick={startUndo} disabled={live} data-testid="ha-job-blocked-undo">{L.blockedRetry}</Button>
+            </div>
+          )}
+        </div>
+      )}
       {job.step_no && job.step_count ? (
         <span className="text-13">
           {L.stepOf(job.step_no, job.step_count)}, {promoting && isPromoteStep(current) ? `${L.promoteGroup} · ` : ''}{currentTitle}{where ? ` (${where})` : ''}
