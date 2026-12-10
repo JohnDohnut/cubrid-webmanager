@@ -46,6 +46,8 @@ export default function HaApplyConfigPanel({ hostUid, file, before = '', after =
   const [runJob, setRunJob] = useState(null);
   const [later, setLater] = useState(false);
   const [agreed, setAgreed] = useState([]);
+  // On a failure or cancel the run undoes what it changed (off by default); kept across plans.
+  const [autoRollback, setAutoRollback] = useState(false);
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState(null);
   const [loginFailure, setLoginFailure] = useState(null);
@@ -128,6 +130,8 @@ export default function HaApplyConfigPanel({ hostUid, file, before = '', after =
       const { existingNodes } = buildAddNodesRequest({ newNodes: [], peers, options: {} });
       const body = { action, existingNodes, changedKeys };
       if (action === 'run') {
+        // Later applies nothing, so there is nothing to undo.
+        body.autoRollback = !later && autoRollback;
         if (later) body.restartLater = true;
         else {
           if (agreed.includes('confirm_node_restart')) body.confirmNodeRestart = true;
@@ -239,6 +243,8 @@ export default function HaApplyConfigPanel({ hostUid, file, before = '', after =
               onChoose={setLater}
               agreed={agreed}
               onAgree={(key, on) => setAgreed((prev) => (on ? [...prev, key] : prev.filter((k) => k !== key)))}
+              autoRollback={autoRollback}
+              onAutoRollback={setAutoRollback}
             />
           )}
           {startError && <span className="text-rose-500">{startError}</span>}

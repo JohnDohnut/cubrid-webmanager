@@ -382,6 +382,7 @@ export class HaService extends BaseService {
       confirm_node_restart: yes(request.confirmNodeRestart),
       confirm_full_restart: yes(request.confirmFullRestart),
       restart_later: yes(request.restartLater),
+      auto_rollback: run ? (request.autoRollback ? 'yes' : 'no') : undefined,
     })));
     // A run is kept (without passwords) so it can be found again after the browser closed, apart from node add runs.
     const uuid = (res as { uuid?: unknown })?.uuid;

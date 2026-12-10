@@ -4,6 +4,7 @@ import { Button } from '../../../../components/ds/foundation/Button';
 import { Typography } from '../../../../components/ds/foundation/Typography';
 import FullRestartBox from '../haPoc/FullRestartBox';
 import DiffTable from '../haPoc/DiffTable';
+import AutoRollbackOption from '../haPoc/AutoRollbackOption';
 import { warningsBesideTables } from '../haPoc/haPocShared';
 
 const cell = 'py-1 pr-6 align-top';
@@ -12,9 +13,10 @@ const cell = 'py-1 pr-6 align-top';
  * POC (HA settings apply): what ha_apply_config's plan says: what each value that differs needs
  * (reload, node restart, full restart, or refused), per node, in which order; the choice between
  * applying now (with the restarts agreed) and later by hand. `later`: the user chose later.
- * `agreed`: the confirmation keys given; `onAgree(key, on)`; `onChoose(later)`.
+ * `agreed`: the confirmation keys given; `onAgree(key, on)`; `onChoose(later)`. `autoRollback`: the run undoes
+ * what it changed on a failure or cancel (applying now only); `onAutoRollback(on)`.
  */
-export default function ApplyPlanView({ plan, A, W, L, later, onChoose, agreed, onAgree }) {
+export default function ApplyPlanView({ plan, A, W, L, later, onChoose, agreed, onAgree, autoRollback = false, onAutoRollback }) {
   const changes = Array.isArray(plan.changes) ? plan.changes : [];
   const nodes = Array.isArray(plan.nodes) ? plan.nodes : [];
   const order = Array.isArray(plan.order) ? plan.order : [];
@@ -147,6 +149,15 @@ export default function ApplyPlanView({ plan, A, W, L, later, onChoose, agreed, 
                   checked={agreed.includes('confirm_node_restart')}
                   onChange={(e) => onAgree('confirm_node_restart', e.target.checked)}
                   data-testid="ha-apply-node-restart-confirm"
+                />
+              )}
+              {onAutoRollback && (
+                <AutoRollbackOption
+                  checked={autoRollback}
+                  onChange={onAutoRollback}
+                  restartsGroup={Boolean(plan.full_restart?.needed && plan.full_restart.rollback_restarts_group)}
+                  masterRestart={Boolean(plan.full_restart?.needed)}
+                  W={W}
                 />
               )}
             </>

@@ -320,6 +320,11 @@ export class HaApplyConfigDto {
   @IsOptional()
   @IsBoolean()
   restartLater?: boolean;
+
+  /** run only: on a failure or cancel the job undoes what it changed (off: it stops there and reports). */
+  @IsOptional()
+  @IsBoolean()
+  autoRollback?: boolean;
 }
 
 /** POC (HA settings apply): undoes what a stopped apply changed; needs the other nodes' logins again. */

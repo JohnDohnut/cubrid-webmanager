@@ -100,12 +100,18 @@ it('plans with the keys the save changed, asks to agree to the node restart, the
     expect(button('Start').disabled).toBe(true);
     await click(container.querySelector('[data-testid="ha-apply-node-restart-confirm"]'));
     expect(button('Start').disabled).toBe(false);
+    // The automatic undo, off at first; no full restart here, so neither note.
+    const auto = container.querySelector('[data-testid="ha-auto-rollback"]');
+    expect(auto.querySelector('input').checked).toBe(false);
+    await click(auto.querySelector('input'));
+    expect(auto.querySelector('[data-testid="ha-auto-rollback-group"]')).toBeNull();
+    expect(auto.querySelector('[data-testid="ha-auto-rollback-stalled"]')).toBeNull();
 
     mocks.start.mockResolvedValueOnce({ uuid: 'r1', job_status: 'running' });
     mocks.status.mockResolvedValue({ uuid: 'r1', job_status: 'success', phase: 'done', steps: [], output: '',
       replication_checks: [{ node: 'nodeB', db_name: 'hadb', replication_verified: true, basis: 'applied_lsa', target_lsa: '9|0', master_eof_lsa: '9|0', copied_append_lsa: '9|0', applied_final_lsa: '9|0', copy_delay_pages: '0', apply_delay_pages: '0', message: '' }] });
     await click(button('Start'));
-    expect(mocks.start.mock.calls[1][1]).toMatchObject({ action: 'run', confirmNodeRestart: true });
+    expect(mocks.start.mock.calls[1][1]).toMatchObject({ action: 'run', confirmNodeRestart: true, autoRollback: true });
     expect(mocks.start.mock.calls[1][1]).not.toHaveProperty('restartLater');
     // Only the run locks (the plan changes nothing), until it ends.
     expect(onRunChange.mock.calls.map((c) => c[0])).toEqual(['r1']);
@@ -139,12 +145,19 @@ it('runs with restart_later and no agreement when the user applies later', async
     expect(box).toContain('nodeA (the old master) starts first; the other nodes start once it is active.');
     expect(container.querySelector('[data-testid="ha-full-restart-now"]')).toBeNull();
     expect(button('Start').disabled).toBe(true);
+    // Applying now with the automatic undo: the group restarts again on an undo, and a stalled old master is not undone.
+    await click(container.querySelector('[data-testid="ha-auto-rollback"] input'));
+    expect(container.querySelector('[data-testid="ha-auto-rollback-group"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="ha-auto-rollback-stalled"]').textContent)
+      .toBe('If the old master does not become active, the run stops there without undoing.');
+    // Later applies nothing: no undo to offer, none sent.
     await click(container.querySelector('[data-testid="ha-apply-later"]'));
+    expect(container.querySelector('[data-testid="ha-auto-rollback"]')).toBeNull();
     expect(container.querySelector('[data-testid="ha-apply-later-note"]')).not.toBeNull();
     expect(button('Start').disabled).toBe(false);
     mocks.start.mockResolvedValueOnce({ uuid: 'r1', job_status: 'running' });
     await click(button('Start'));
-    expect(mocks.start.mock.calls[1][1]).toMatchObject({ action: 'run', restartLater: true });
+    expect(mocks.start.mock.calls[1][1]).toMatchObject({ action: 'run', restartLater: true, autoRollback: false });
     expect(mocks.start.mock.calls[1][1]).not.toHaveProperty('confirmFullRestart');
   } finally {
     vi.useRealTimers();

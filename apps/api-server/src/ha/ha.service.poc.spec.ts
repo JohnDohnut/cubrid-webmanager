@@ -228,7 +228,7 @@ describe('HaService HA node add POC', () => {
     });
     cmsClient.postAuthenticated.mockClear();
     await service.applyConfig('user', 'h1', { action: 'run', existingNodes: [node('hasl1')], confirmNodeRestart: true, confirmFullRestart: true });
-    expect(sent()).toEqual(expect.objectContaining({ action: 'run', confirm_node_restart: 'yes', confirm_full_restart: 'yes' }));
+    expect(sent()).toEqual(expect.objectContaining({ action: 'run', confirm_node_restart: 'yes', confirm_full_restart: 'yes', auto_rollback: 'no' }));
     expect(JSON.parse(JSON.stringify(sent()))).not.toHaveProperty('restart_later');
     // The run is kept apart from node add runs, without passwords.
     expect(registry.add).toHaveBeenCalledWith('user', 'h1', expect.objectContaining({
@@ -237,6 +237,9 @@ describe('HaService HA node add POC', () => {
     expect(JSON.stringify(registry.add.mock.calls[0][2])).not.toContain('pw');
     await service.applyConfigJobs('user', 'h1');
     expect(registry.list).toHaveBeenCalledWith('user', 'h1', 'apply-config');
+    cmsClient.postAuthenticated.mockClear();
+    await service.applyConfig('user', 'h1', { action: 'run', existingNodes: [node('hasl1')], autoRollback: true });
+    expect(sent()).toEqual(expect.objectContaining({ action: 'run', auto_rollback: 'yes' }));
   });
 
   it('reads, cancels and rolls back an apply job through ha_apply_config actions', async () => {
