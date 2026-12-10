@@ -1,7 +1,7 @@
 import { Body, Controller, Logger, Param, Post, Request } from '@nestjs/common';
 import { HeartbeatListClientResponse } from '@api-interfaces';
 import { HaReloadCmsResponse } from '@type/cms-response';
-import { HaAddNodesCleanupDto, HaAddNodesDto, HaAddNodesJobDto, HaAddNodesRollbackDto, HaSshCheckDto, HeartbeatListDto } from '@type/index';
+import { HaAddNodesCleanupDto, HaAddNodesDto, HaApplyConfigDto, HaApplyConfigRollbackDto, HaAddNodesJobDto, HaAddNodesRollbackDto, HaSshCheckDto, HeartbeatListDto } from '@type/index';
 import { HaService } from './ha.service';
 
 @Controller(':hostUid/ha')
@@ -116,5 +116,48 @@ export class HaController {
   async cleanupAddNodes(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaAddNodesCleanupDto) {
     this.logger.log(`HA node add POC: cleanup on host ${hostUid}`);
     return await this.haService.cleanupAddNodes(req.user.sub, hostUid, body);
+  }
+
+  /**
+   * POC (HA settings apply): plan or run the apply of the saved HA settings.
+   *
+   * @route POST /:hostUid/ha/apply-config/start
+   */
+  @Post('apply-config/start')
+  async applyConfig(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaApplyConfigDto) {
+    this.logger.log(`HA settings apply POC: ${body.action} on host ${hostUid}`);
+    return await this.haService.applyConfig(req.user.sub, hostUid, body);
+  }
+
+  /**
+   * POC: an apply job's state, steps, plan and log.
+   *
+   * @route POST /:hostUid/ha/apply-config/status
+   */
+  @Post('apply-config/status')
+  async applyConfigStatus(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaAddNodesJobDto) {
+    return await this.haService.applyConfigStatus(req.user.sub, hostUid, body);
+  }
+
+  /**
+   * POC: cancels the running apply job.
+   *
+   * @route POST /:hostUid/ha/apply-config/cancel
+   */
+  @Post('apply-config/cancel')
+  async cancelApplyConfig(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaAddNodesJobDto) {
+    this.logger.log(`HA settings apply POC: cancel on host ${hostUid}`);
+    return await this.haService.cancelApplyConfig(req.user.sub, hostUid, body);
+  }
+
+  /**
+   * POC: undoes what a stopped apply job changed.
+   *
+   * @route POST /:hostUid/ha/apply-config/rollback
+   */
+  @Post('apply-config/rollback')
+  async rollbackApplyConfig(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaApplyConfigRollbackDto) {
+    this.logger.log(`HA settings apply POC: rollback on host ${hostUid}`);
+    return await this.haService.rollbackApplyConfig(req.user.sub, hostUid, body);
   }
 }

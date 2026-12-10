@@ -5,7 +5,7 @@ import { DatabaseUserService } from '@database/user/database-user.service';
 import { CmsError } from '@error/cms/cms-error';
 import { HaJobNode, HaJobRegistry } from './ha-job-registry';
 import { Injectable } from '@nestjs/common';
-import { HaAddNodesCleanupDto, HaAddNodesDto, HaAddNodesJobDto, HaAddNodesRollbackDto, HaNewNodeDto, HaSshCheckDto, HaSshNodeDto } from '@type/index';
+import { HaAddNodesCleanupDto, HaAddNodesDto, HaApplyConfigDto, HaApplyConfigRollbackDto, HaAddNodesJobDto, HaAddNodesRollbackDto, HaNewNodeDto, HaSshCheckDto, HaSshNodeDto } from '@type/index';
 import {
   HaReloadCmsRequest,
   HaStartDatabaseCmsRequest,
@@ -33,6 +33,7 @@ const HA_NODES_TASKS = {
   addNodes: 'ha_add_nodes',
   status: 'ha_add_nodes_status',
   cancel: 'ha_add_nodes_cancel',
+  applyConfig: 'ha_apply_config',
 } as const;
 // ha_check_ssh: a key scan, the login methods and the login, about 50 s at most (v5); under the
 // browser's 60 s.
@@ -357,6 +358,55 @@ export class HaService extends BaseService {
       action: 'cleanup',
       uuid: request.uuid,
       new_nodes: request.newNodes.map((n) => this.newNodeFields(n)),
+    })));
+  }
+
+  /**
+   * POC: applies the HA settings saved on a running group (CMS ha_apply_config, the same job form as
+   * ha_add_nodes): `plan` says what each changed key needs, `run` does it. The restart confirmations go only
+   * with run; restart_later (apply nothing, leave the restarts) too.
+   */
+  @HandleCmsErrors()
+  async applyConfig(userId: string, hostUid: string, request: HaApplyConfigDto) {
+    const run = request.action === 'run';
+    const yes = (on?: boolean) => (run && on ? 'yes' : undefined);
+    const num = (n?: number) => (n === undefined ? undefined : String(n));
+    return this.withLoginFailure(() => this.pocCall(userId, hostUid, this.pocRequest(HA_NODES_TASKS.applyConfig, {
+      action: request.action,
+      existing_nodes: request.existingNodes.map((n) => this.nodeFields(n)),
+      db_names: request.dbNames?.length ? request.dbNames.join(',') : undefined,
+      changed_keys: request.changedKeys?.length ? request.changedKeys.map((k) => ({ host: k.host, file: k.file, key: k.key })) : undefined,
+      master_active_idle_sec: num(request.masterActiveIdleSec),
+      repl_verify_sec: num(request.replVerifySec),
+      confirm_node_restart: yes(request.confirmNodeRestart),
+      confirm_full_restart: yes(request.confirmFullRestart),
+      restart_later: yes(request.restartLater),
+    })));
+  }
+
+  /** POC: an apply job's state, its steps, the plan and the log after `offset` (ha_apply_config, action status). */
+  @HandleCmsErrors()
+  async applyConfigStatus(userId: string, hostUid: string, request: HaAddNodesJobDto) {
+    return this.pocCall(userId, hostUid, this.pocRequest(HA_NODES_TASKS.applyConfig, {
+      action: 'status',
+      uuid: request.uuid,
+      offset: String(request.offset ?? 0),
+    }));
+  }
+
+  /** POC: cancels the running apply job (ha_apply_config, action cancel). */
+  @HandleCmsErrors()
+  async cancelApplyConfig(userId: string, hostUid: string, request: HaAddNodesJobDto) {
+    return this.pocCall(userId, hostUid, this.pocRequest(HA_NODES_TASKS.applyConfig, { action: 'cancel', uuid: request.uuid }));
+  }
+
+  /** POC: undoes what a stopped apply job changed (ha_apply_config, action rollback, same uuid). */
+  @HandleCmsErrors()
+  async rollbackApplyConfig(userId: string, hostUid: string, request: HaApplyConfigRollbackDto) {
+    return this.withLoginFailure(() => this.pocCall(userId, hostUid, this.pocRequest(HA_NODES_TASKS.applyConfig, {
+      action: 'rollback',
+      uuid: request.uuid,
+      existing_nodes: request.existingNodes.map((n) => this.nodeFields(n)),
     })));
   }
 }

@@ -195,4 +195,40 @@ describe('HaService HA node add POC', () => {
     await service.cleanupAddNodes('user', 'h1', { uuid: 'u1', newNodes: [{ ...node('nx1'), role: 'slave' }] });
     expect(sent()).toEqual(expect.objectContaining({ task: 'ha_add_nodes', action: 'cleanup', uuid: 'u1', new_nodes: [{ role: 'slave', ...cmsNode('nx1') }] }));
   });
+
+  it('plans an HA settings apply with the other nodes and the keys changed, and confirms the restarts only with run', async () => {
+    await service.applyConfig('user', 'h1', {
+      action: 'plan',
+      existingNodes: [node('hasl1')],
+      changedKeys: [{ host: 'm', file: 'cubrid_ha.conf', key: 'ha_apply_max_mem_size' }],
+      confirmNodeRestart: true,
+      restartLater: true,
+      masterActiveIdleSec: 90,
+    });
+    const plan = JSON.parse(JSON.stringify(sent()));
+    expect(plan).toEqual({
+      task: 'ha_apply_config',
+      action: 'plan',
+      existing_nodes: [cmsNode('hasl1')],
+      changed_keys: [{ host: 'm', file: 'cubrid_ha.conf', key: 'ha_apply_max_mem_size' }],
+      master_active_idle_sec: '90',
+      token: 't',
+    });
+    cmsClient.postAuthenticated.mockClear();
+    await service.applyConfig('user', 'h1', { action: 'run', existingNodes: [node('hasl1')], confirmNodeRestart: true, confirmFullRestart: true });
+    expect(sent()).toEqual(expect.objectContaining({ action: 'run', confirm_node_restart: 'yes', confirm_full_restart: 'yes' }));
+    expect(JSON.parse(JSON.stringify(sent()))).not.toHaveProperty('restart_later');
+    expect(registry.add).not.toHaveBeenCalled();
+  });
+
+  it('reads, cancels and rolls back an apply job through ha_apply_config actions', async () => {
+    await service.applyConfigStatus('user', 'h1', { uuid: 'a1', offset: 5 });
+    expect(sent()).toEqual(expect.objectContaining({ task: 'ha_apply_config', action: 'status', uuid: 'a1', offset: '5' }));
+    cmsClient.postAuthenticated.mockClear();
+    await service.cancelApplyConfig('user', 'h1', { uuid: 'a1' });
+    expect(sent()).toEqual(expect.objectContaining({ task: 'ha_apply_config', action: 'cancel', uuid: 'a1' }));
+    cmsClient.postAuthenticated.mockClear();
+    await service.rollbackApplyConfig('user', 'h1', { uuid: 'a1', existingNodes: [node('hasl1')] });
+    expect(sent()).toEqual(expect.objectContaining({ task: 'ha_apply_config', action: 'rollback', uuid: 'a1', existing_nodes: [cmsNode('hasl1')] }));
+  });
 });

@@ -1,4 +1,4 @@
-import React, { lazy, useState, useEffect, useCallback, useRef } from 'react';
+import React, { lazy, Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import { useDispatch, useSelector, shallowEqual } from 'react-redux';
 import { hostApi } from '../../host/hostApi';
 import { fetchHostEnv } from '../../host/hostSlice';
@@ -7,6 +7,7 @@ import { Icon } from '../../../components/ds/foundation/Icon';
 import { Spinner } from '../../../components/ds/foundation/Spinner';
 import { StatusBadge } from '../../../components/ds/foundation/StatusBadge';
 import { PageToolbar } from '../../../components/ds/layout/PageToolbar';
+import { Modal } from '../../../components/ds/layout/Modal';
 import { useCM } from '../../../constants/useCM';
 import { createSingleFlight } from '../../../infrastructure/utils/singleFlight';
 import { confSaveProblems, confSaveWarnings, isConfChangedSinceLoaded, isConfSaveAdminRequired } from '../confSaveProblems';
@@ -17,6 +18,9 @@ import { useLatestRef } from '../../../infrastructure/hooks/useLatestRef';
 
 // The editor (CodeMirror) is loaded only when a conf file is opened.
 const ConfEditor = lazy(() => import('../confEditor/ConfEditor'));
+// POC (HA settings apply): after these files are saved the change can be applied to the running HA group.
+const HaApplyConfigPanel = lazy(() => import('../../host/components/haApply/HaApplyConfigPanel'));
+const APPLY_FILES = new Set(['haconf', 'databases']);
 
 // When a saved file takes effect, said before the save. cubrid_ha.conf: `cubrid
 // heartbeat reload` makes cub_master read the parameters again and rebuild its
@@ -52,6 +56,9 @@ export default function CubridConfigEditor({ hostUid, confname }) {
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
   const [hasChanges, setHasChanges] = useState(false);
+  // POC: the apply window ({ saved, before, after, warnings }), and whether its job goes on (it stays open then).
+  const [apply, setApply] = useState(null);
+  const [applyLive, setApplyLive] = useState(false);
 
   useEffect(() => {
     // undefined = not read yet; a failed read leaves null and is not retried here.
@@ -141,10 +148,13 @@ export default function CubridConfigEditor({ hostUid, confname }) {
       const payload = { confname, confdata: content.split('\n'), loaded: originalContentRef.current.split('\n') };
       const result = await hostApi.setHostConfig(hostUid, payload);
       const warnings = confSaveWarnings(result);
+      const before = originalContentRef.current;
       originalContentRef.current = content;
       setHasChanges(false);
       dispatch(setTabDirty({ tabId, isDirty: false }));
-      dispatch(showStatusModal({ type: 'success', title: CM.configSaved, message: CM.configUpdatedMsg(confFileName(confname)), ...(warnings.length > 0 ? { guidance: warnings } : {}) }));
+      // HA settings: the apply window says it was saved (with the warnings) and offers to apply it.
+      if (APPLY_FILES.has(confname)) setApply({ saved: true, before, after: content, warnings });
+      else dispatch(showStatusModal({ type: 'success', title: CM.configSaved, message: CM.configUpdatedMsg(confFileName(confname)), ...(warnings.length > 0 ? { guidance: warnings } : {}) }));
     } catch (err) {
       if (isConfChangedSinceLoaded(err)) {
         setSaving(false);
@@ -237,6 +247,19 @@ export default function CubridConfigEditor({ hostUid, confname }) {
             {saving ? <Spinner size="xs" className="text-white dark:text-slate-900" /> : <Icon name="save" size="sm" />}
             <span className="page-toolbar-primary-label">{CM.saveChanges}</span>
           </button>
+          {APPLY_FILES.has(confname) && (
+            <button
+              type="button"
+              data-testid="cubrid-config-apply-btn"
+              onClick={() => setApply({ saved: false })}
+              disabled={hasChanges || saving || loading || !loaded}
+              title={CM.haApplyConfig.apply}
+              className="h-8 flex items-center gap-1.5 px-3 rounded-lg border text-13 font-medium bg-slate-50 dark:bg-white/[0.03] border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:border-amber-500/50 disabled:opacity-40 disabled:cursor-not-allowed transition-all"
+            >
+              <Icon name="published_with_changes" size="sm" />
+              <span>{CM.haApplyConfig.apply}</span>
+            </button>
+          )}
           </>
         )}
       />
@@ -285,6 +308,29 @@ export default function CubridConfigEditor({ hostUid, confname }) {
           </div>
         )}
       </div>
+      {apply && (
+        <Modal
+          isOpen
+          onClose={() => { if (!applyLive) setApply(null); }}
+          title={CM.haApplyConfig.title(hostDisplayName)}
+          icon="published_with_changes"
+          maxWidth="max-w-5xl"
+          showCloseButton={!applyLive}
+          testId="ha-apply-config"
+        >
+          <Suspense fallback={<Spinner size="md" />}>
+            <HaApplyConfigPanel
+              hostUid={hostUid}
+              file={confFileName(confname)}
+              saved={apply.saved}
+              before={apply.before}
+              after={apply.after}
+              warnings={apply.warnings ?? []}
+              onRunChange={setApplyLive}
+            />
+          </Suspense>
+        </Modal>
+      )}
     </div>
   );
 }

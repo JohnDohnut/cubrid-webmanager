@@ -244,3 +244,88 @@ export class HaAddNodesCleanupDto {
   @Type(() => HaNewNodeDto)
   newNodes: HaNewNodeDto[];
 }
+
+/** POC (HA settings apply): a key the editor changed, on a node, in a file. */
+export class HaChangedKeyDto {
+  @IsString()
+  @IsNotEmpty()
+  host: string;
+
+  @IsString()
+  @IsNotEmpty()
+  file: string;
+
+  @IsString()
+  @IsNotEmpty()
+  key: string;
+}
+
+/**
+ * POC (HA settings apply, CMS ha_apply_config): applies the HA settings saved on a running group. `plan`
+ * reads every node and says, key by key, whether a reload, a node restart or a full restart is needed (or
+ * refuses); `run` does it. With restartLater the run applies nothing and leaves the restarts to the user.
+ */
+export class HaApplyConfigDto {
+  @IsIn(['plan', 'run'])
+  action: 'plan' | 'run';
+
+  /** Every other node of the group. */
+  @IsArray()
+  @ArrayMaxSize(64)
+  @ValidateNested({ each: true })
+  @Type(() => HaSshNodeDto)
+  existingNodes: HaSshNodeDto[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(64)
+  @IsString({ each: true })
+  @IsNotEmpty({ each: true })
+  dbNames?: string[];
+
+  /** The keys the editor changed this time; CMS also finds the ones the running processes differ in. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(512)
+  @ValidateNested({ each: true })
+  @Type(() => HaChangedKeyDto)
+  changedKeys?: HaChangedKeyDto[];
+
+  @IsOptional()
+  @IsInt()
+  @Min(10)
+  @Max(99999)
+  masterActiveIdleSec?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(99999)
+  replVerifySec?: number;
+
+  /** run only: the restarts the plan asked to agree to (confirm_required). */
+  @IsOptional()
+  @IsBoolean()
+  confirmNodeRestart?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  confirmFullRestart?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  restartLater?: boolean;
+}
+
+/** POC (HA settings apply): undoes what a stopped apply changed; needs the other nodes' logins again. */
+export class HaApplyConfigRollbackDto {
+  @IsString()
+  @IsNotEmpty()
+  uuid: string;
+
+  @IsArray()
+  @ArrayMaxSize(64)
+  @ValidateNested({ each: true })
+  @Type(() => HaSshNodeDto)
+  existingNodes: HaSshNodeDto[];
+}

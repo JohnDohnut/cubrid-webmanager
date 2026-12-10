@@ -1,0 +1,208 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { useSelector } from 'react-redux';
+import { hostApi } from '../../hostApi';
+import { monitoringApi } from '../../../server/monitoringApi';
+import { extractHaHeartbeatNodes } from '../../haPeerUtils';
+import { Button } from '../../../../components/ds/foundation/Button';
+import { Typography } from '../../../../components/ds/foundation/Typography';
+import { useCM } from '../../../../constants/useCM';
+import SshTargetCard from '../haPoc/SshTargetCard';
+import BulkSshTools from '../haPoc/BulkSshTools';
+import { NodeLoginFailure } from '../haPoc/SshProblem';
+import HaJobProgress from '../haPoc/HaJobProgress';
+import { useHaJobPolling } from '../haPoc/useHaJobPolling';
+import { errorText, isJobLive, isSshConfirmed, newSshNode, nodeIpOk } from '../haPoc/haPocShared';
+import { buildAddNodesRequest } from '../haPoc/addNodesRequest';
+import ApplyPlanView from './ApplyPlanView';
+import { confChangedKeys } from './confChangedKeys';
+
+// POC (HA settings apply, CMS ha_apply_config): after cubrid_ha.conf or databases.txt is saved on a node of
+// a running HA group, the logins of the other nodes, the plan (what each value that differs needs), the
+// choice to apply now or later by hand, and the progress with the replication check.
+
+const APPLY_API = { status: hostApi.haApplyConfigStatus, cancel: hostApi.haApplyConfigCancel, rollback: hostApi.haApplyConfigRollback };
+const newJob = (res) => ({ uuid: res?.uuid, job_status: res?.job_status ?? 'running', steps: [], log: '', offset: 0 });
+const roleOf = (node) => {
+  const state = (node.state || '').trim().toLowerCase();
+  return state === 'replica' || state === 'master' ? state : 'slave';
+};
+
+/**
+ * `file`: the file saved (cubrid_ha.conf, databases.txt); `before` / `after`: its text as loaded and as
+ * saved (the keys changed go with the plan; none when it is opened without a save). `warnings`: the save's.
+ * `onRunChange(live)`: a job goes on (the window around it stays open meanwhile).
+ */
+export default function HaApplyConfigPanel({ hostUid, file, before = '', after = '', saved = false, warnings = [], onRunChange }) {
+  const CM = useCM();
+  const A = CM.haApplyConfig;
+  const W = CM.haAddSlave;
+  const L = CM.haSlavePoc;
+  const host = useSelector((state) => (state.host.hosts ?? []).find((h) => h.uid === hostUid));
+  const [ha, setHa] = useState({ done: false, self: '', nodes: [], error: null });
+  const [peers, setPeers] = useState([]);
+  const [planJob, setPlanJob] = useState(null);
+  const [runJob, setRunJob] = useState(null);
+  const [later, setLater] = useState(false);
+  const [agreed, setAgreed] = useState([]);
+  const [starting, setStarting] = useState(false);
+  const [startError, setStartError] = useState(null);
+  const [loginFailure, setLoginFailure] = useState(null);
+  useHaJobPolling(hostUid, planJob, setPlanJob, APPLY_API.status);
+
+  useEffect(() => {
+    let cancelled = false;
+    monitoringApi.getHaHeartbeatList(hostUid)
+      .then((res) => {
+        if (cancelled) return;
+        const self = (res?.currentnode || '').trim();
+        const nameOf = (node) => (node.hostname || node.ip || '').trim();
+        const others = extractHaHeartbeatNodes(res)
+          .filter((node) => nameOf(node) && nameOf(node) !== self)
+          .map((node) => ({ name: nameOf(node), role: roleOf(node) }));
+        setHa({ done: true, self, nodes: others, error: null });
+        setPeers(others.map(({ name, role }) => ({ ...newSshNode(name), role, locked: true })));
+      })
+      .catch((err) => { if (!cancelled) setHa({ done: true, self: '', nodes: [], error: errorText(err) }); });
+    return () => { cancelled = true; };
+  }, [hostUid]);
+
+  const live = isJobLive(planJob) || isJobLive(runJob);
+  useEffect(() => { onRunChange?.(live); }, [live, onRunChange]);
+
+  const isHa = ha.done && !ha.error && Boolean(ha.self) && ha.nodes.length > 0;
+  const changedKeys = useMemo(
+    () => (saved ? confChangedKeys({ before, after, host: ha.self || host?.address || '', file }) : []),
+    [saved, before, after, ha.self, host?.address, file],
+  );
+  const loginsOk = peers.every((node) => isSshConfirmed(node) && nodeIpOk(node));
+  const plan = planJob && !isJobLive(planJob) ? planJob.plan : null;
+  const planReady = Boolean(plan) && (planJob.job_status === 'success' || planJob.error === 'config_change_refused');
+  const required = planReady && Array.isArray(plan.confirm_required) ? plan.confirm_required : [];
+  const canRun = planReady && planJob.job_status === 'success' && !['none', 'refused'].includes(plan.overall)
+    && (later || required.every((key) => agreed.includes(key))) && !runJob;
+
+  const start = async (action) => {
+    setStarting(true);
+    setStartError(null);
+    setLoginFailure(null);
+    try {
+      const { existingNodes } = buildAddNodesRequest({ newNodes: [], peers, options: {} });
+      const body = { action, existingNodes, changedKeys };
+      if (action === 'run') {
+        if (later) body.restartLater = true;
+        else {
+          if (agreed.includes('confirm_node_restart')) body.confirmNodeRestart = true;
+          if (agreed.includes('confirm_full_restart')) body.confirmFullRestart = true;
+        }
+      }
+      const res = await hostApi.haApplyConfigStart(hostUid, body);
+      if (res?.login_failed) {
+        setLoginFailure(res);
+        return;
+      }
+      if (action === 'plan') {
+        setAgreed([]);
+        setLater(false);
+        setPlanJob(newJob(res));
+      } else {
+        setRunJob(newJob(res));
+      }
+    } catch (err) {
+      setStartError(errorText(err));
+    } finally {
+      setStarting(false);
+    }
+  };
+  const patch = (id) => (p) => setPeers((prev) => prev.map((node) => (node.id === id ? { ...node, ...p } : node)));
+  const roleName = { master: W.roleMaster, slave: W.roleSlave, replica: W.roleReplica };
+  const sshLabels = {
+    host: W.peerHost, sshPort: L.sshPort, osUser: L.osUser, osPassword: L.osPassword, acceptFingerprint: W.acceptNodeFingerprint,
+    ip: W.nodeIp, ipHint: W.nodeIpHint, ipInvalid: W.ipInvalid,
+  };
+
+  if (runJob) {
+    const { existingNodes } = buildAddNodesRequest({ newNodes: [], peers, options: {} });
+    return (
+      <div className="flex flex-col gap-3" data-testid="ha-apply-progress">
+        <HaJobProgress
+          hostUid={hostUid}
+          job={runJob}
+          setJob={setRunJob}
+          L={L}
+          causes={W.sshCauses}
+          sshLabels={W.sshLabels}
+          rollbackNodes={{ newNodes: [], existingNodes }}
+          api={APPLY_API}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-4 text-13" data-testid="ha-apply">
+      {saved && <span>{A.savedNote}</span>}
+      {warnings.length > 0 && (
+        <div className="flex flex-col gap-0.5 text-amber-700 dark:text-amber-300" data-testid="ha-apply-save-warnings">
+          <span className="font-medium">{A.saveWarnings}</span>
+          {warnings.map((w) => <span key={w}>{w}</span>)}
+        </div>
+      )}
+      {saved && (
+        <div className="flex flex-col gap-1" data-testid="ha-apply-changed-keys">
+          <Typography variant="h4">{A.changedKeysTitle}</Typography>
+          {changedKeys.length > 0
+            ? <span className="font-mono">{changedKeys.map((k) => k.key).join(', ')}</span>
+            : <span className="text-slate-500">{A.noChangedKeys}</span>}
+        </div>
+      )}
+      {!ha.done && <span className="text-slate-500">{A.readingHa}</span>}
+      {ha.error && <span className="text-rose-500">{ha.error}</span>}
+      {ha.done && !ha.error && !isHa && <span className="text-slate-500" data-testid="ha-apply-not-ha">{A.notHa}</span>}
+      {isHa && (
+        <>
+          <Typography variant="h4">{A.loginsTitle}</Typography>
+          <span className="text-slate-500">{A.loginsNote}</span>
+          {peers.length > 1 && <BulkSshTools hostUid={hostUid} nodes={peers} setNodes={setPeers} W={W} L={L} testId="ha-apply-bulk" />}
+          {peers.map((node) => (
+            <SshTargetCard
+              key={node.id}
+              hostUid={hostUid}
+              title={A.peerTitle(roleName[node.role])}
+              node={node}
+              onChange={patch(node.id)}
+              hostLocked={node.locked}
+              L={L}
+              labels={sshLabels}
+              causes={W.sshCauses}
+              sshLabels={W.sshLabels}
+            />
+          ))}
+          {planJob && isJobLive(planJob) && <span className="text-amber-600" data-testid="ha-apply-plan-running">{A.planRunning}</span>}
+          {planJob && !isJobLive(planJob) && !planReady && (
+            <span className="text-rose-500" data-testid="ha-apply-plan-failed">
+              {A.planFailed}: {[planJob.error || planJob.job_status, planJob.message].filter(Boolean).join(': ')}
+            </span>
+          )}
+          {loginFailure && <NodeLoginFailure failure={loginFailure} causes={W.sshCauses} labels={W.sshLabels} title={W.loginFailedTitle} testId="ha-apply-login-failed" />}
+          {planReady && (
+            <ApplyPlanView
+              plan={plan}
+              A={A}
+              W={W}
+              L={L}
+              later={later}
+              onChoose={setLater}
+              agreed={agreed}
+              onAgree={(key, on) => setAgreed((prev) => (on ? [...prev, key] : prev.filter((k) => k !== key)))}
+            />
+          )}
+          {startError && <span className="text-rose-500">{startError}</span>}
+          <div className="flex gap-2">
+            <Button variant="secondary" onClick={() => start('plan')} disabled={starting || live || !loginsOk}>{planJob ? A.planAgain : A.getPlan}</Button>
+            <Button onClick={() => start('run')} disabled={starting || !canRun} data-testid="ha-apply-start">{A.start}</Button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

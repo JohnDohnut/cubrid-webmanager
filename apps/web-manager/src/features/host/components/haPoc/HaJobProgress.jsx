@@ -10,16 +10,20 @@ import StageSteps from './StageSteps';
 import SshProblem, { NodeLoginFailure } from './SshProblem';
 import RelogModal from './RelogModal';
 
+// The job's task: node add by default; the HA settings apply passes its own.
+const ADD_NODES_API = { status: hostApi.haAddNodesStatus, cancel: hostApi.haAddNodesCancel, rollback: hostApi.haAddNodesRollback };
+
 /**
  * A run's state, its steps under their stage groups, the log and cancel; for
  * a finished run, the cleanup of the old database folders it moved aside on
  * the new nodes (`cleanupNodes`: their logins, which that request needs
  * again). `promoting`: a single server's promotion is part of the run.
- * `recovery`: undo and cleanup shown (off in the POC, see POC_RECOVERY).
+ * `recovery`: undo and cleanup shown (off in the POC, see POC_RECOVERY). `api`: { status, cancel, rollback }
+ * of the job's task.
  */
 export default function HaJobProgress({
   hostUid, job, setJob, L, cleanupNodes = [], rollbackNodes = null, passwordsKnown = true, promoting = false, causes = {}, sshLabels,
-  recovery = POC_RECOVERY,
+  recovery = POC_RECOVERY, api = ADD_NODES_API,
 }) {
   const [cleanup, setCleanup] = useState(null);
   const [relogOpen, setRelogOpen] = useState(false);
@@ -30,7 +34,7 @@ export default function HaJobProgress({
   // The old master did not become active in the full restart: the undo restarts the group once more, agreed first.
   const [stallUndoAgreed, setStallUndoAgreed] = useState(false);
   const logRef = useRef(null);
-  useHaJobPolling(hostUid, job, setJob);
+  useHaJobPolling(hostUid, job, setJob, api.status);
 
   // Keeps the newest log line in view.
   useEffect(() => {
@@ -40,7 +44,7 @@ export default function HaJobProgress({
   const live = isJobLive(job);
   const cancel = async () => {
     try {
-      const res = await hostApi.haAddNodesCancel(hostUid, job.uuid);
+      const res = await api.cancel(hostUid, job.uuid);
       setJob((prev) => ({ ...prev, phase: res?.phase ?? prev.phase }));
     } catch (err) {
       setJob((prev) => ({ ...prev, requestError: errorText(err) }));
@@ -76,7 +80,7 @@ export default function HaJobProgress({
   const startUndo = () => (askHosts.length > 0 ? setRelogOpen(true) : rollback());
   const rollback = async (nodes = rollbackNodes) => {
     try {
-      const res = await hostApi.haAddNodesRollback(hostUid, job.uuid, nodes);
+      const res = await api.rollback(hostUid, job.uuid, nodes);
       if (res?.login_failed) {
         setUndoLoginFailure(res);
         const failed = (Array.isArray(res.node_checks) ? res.node_checks : []).filter((c) => c.code && c.code !== 'ok').map((c) => c.node);
@@ -93,6 +97,8 @@ export default function HaJobProgress({
   };
 
   const keptPaths = Array.isArray(job?.kept_db_paths) ? job.kept_db_paths : [];
+  // The HA settings apply's replication check after the restarts, node by node.
+  const replChecks = Array.isArray(job?.replication_checks) ? job.replication_checks : [];
   // Nodes whose cub_master still runs on the host name settings it read when it started (the job wrote new ones).
   const restartPending = Array.isArray(job?.restart_pending) ? job.restart_pending.filter((r) => r?.host) : [];
   const steps = Array.isArray(job?.steps) ? job.steps : [];
@@ -223,6 +229,26 @@ export default function HaJobProgress({
               {r.detail ? <span className="block text-slate-500 break-all">{r.detail}</span> : null}
             </span>
           ))}
+        </div>
+      )}
+      {replChecks.length > 0 && (
+        <div className="flex flex-col gap-1 text-13" data-testid="ha-job-repl-checks">
+          <Typography variant="label">{L.replChecksTitle}</Typography>
+          <table className="w-fit border-collapse">
+            <tbody>
+              {replChecks.map((c, i) => {
+                const state = c.status ?? c.result ?? c.state ?? '';
+                return (
+                  <tr key={`${c.host ?? c.node ?? ''}|${c.db ?? ''}|${i}`} className="border-t border-slate-100 dark:border-white/5" data-testid={`ha-job-repl-check-${c.host ?? c.node ?? i}`}>
+                    <td className="py-0.5 pr-6 font-mono">{c.host ?? c.node ?? '-'}</td>
+                    <td className="py-0.5 pr-6 font-mono">{c.db ?? ''}</td>
+                    <td className={`py-0.5 pr-6 ${STATE_STYLE[state] ?? ''}`}>{state}</td>
+                    <td className="py-0.5 pr-6 text-slate-500 break-all">{c.message ?? c.detail ?? ''}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       )}
       {keptPaths.length > 0 && (
