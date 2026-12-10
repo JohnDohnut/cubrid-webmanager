@@ -3,14 +3,17 @@ import { Typography } from '../../../../components/ds/foundation/Typography';
 import { undoneResult } from './haPocShared';
 
 // POC (HA node add, HA settings apply): where a run stopped (failed or
-// cancelled), whether its automatic undo ran and how it ended, and without
-// one what it had changed by then (what the user needs to set things right by
-// hand). CMS gives: failure{no, stage, step, node, command, cause, stderr,
-// action}, changes[] (in the order made; kind file, folder or process; written
-// only when nothing was undone), remote_maybe_running[], and undone (yes,
-// partly or no).
+// cancelled), what its automatic undo did (and where an undo failed), and
+// without one what it had changed by then (what the user needs to set things
+// right by hand). CMS gives: failure{no, stage, step, node, command, cause,
+// stderr, action}, changes[] (in the order made; kind file, folder or process;
+// written only when the run stopped without an undo), remote_maybe_running[],
+// undone, auto_rollback, auto_rollback_result, auto_rollback_note and
+// rollback_failed_node / _command / _output.
 
-const UNDONE_STYLE = { yes: 'text-emerald-600', no: 'text-slate-600 dark:text-slate-300', stalled: 'text-amber-700 dark:text-amber-300' };
+const UNDONE_STYLE = { yes: 'text-emerald-600', no: 'text-slate-600 dark:text-slate-300', notRun: 'text-amber-700 dark:text-amber-300' };
+// The automatic undo ran (whole or in part): no change list comes, and a cancel's "nothing was undone" no longer holds.
+const UNDO_RAN = new Set(['yes', 'failed', 'blocked']);
 
 const cell = 'py-0.5 pr-6 align-top';
 
@@ -32,10 +35,8 @@ export default function FailureSummary({ job, L, causes = {}, sshLabels }) {
   const known = causes[job.error];
   // failure.cause is a code like the top-level error: its words first.
   const cause = causes[f?.cause]?.cause || known?.cause || f?.cause || job.error;
-  // What the automatic undo did; once it ran, the change list is not written (the steps show what was undone),
-  // and a cancel's "nothing was undone" no longer holds.
   const undone = undoneResult(job);
-  const autoUndone = Boolean(undone) && undone !== 'no' && undone !== 'stalled';
+  const autoUndone = UNDO_RAN.has(undone);
   const todo = cancelled && autoUndone ? null : job.error_action || f?.action || known?.todo;
   // The detail only when it says more than the message beside the cause.
   const rawDetail = f?.stderr || job.detail || stepAt?.detail || '';
@@ -57,7 +58,17 @@ export default function FailureSummary({ job, L, causes = {}, sshLabels }) {
       {undone && (
         <span className={UNDONE_STYLE[undone] ?? 'text-rose-600 dark:text-rose-300'} data-testid="ha-failure-undone" data-undone={undone}>
           {undone === 'no' ? L.notUndone : L.undone[undone]}
+          {undone !== 'no' && job.auto_rollback_note ? <span className="block text-slate-500 break-words">{job.auto_rollback_note}</span> : null}
         </span>
+      )}
+      {job.rollback_failed_node && (
+        <div className="flex flex-col gap-0.5" data-testid="ha-failure-undo-failed">
+          <span>
+            {L.rollbackFailedAt}: <b className="font-mono">{job.rollback_failed_node}</b>
+            {job.rollback_failed_command ? <> · <code className="font-mono break-all">{job.rollback_failed_command}</code></> : null}
+          </span>
+          {job.rollback_failed_output && <span className="font-mono text-slate-600 dark:text-slate-300 break-all">{job.rollback_failed_output}</span>}
+        </div>
       )}
       {at && (
         <span data-testid="ha-failure-step">

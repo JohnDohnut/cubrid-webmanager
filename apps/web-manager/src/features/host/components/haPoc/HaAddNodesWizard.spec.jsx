@@ -642,8 +642,12 @@ it('sends the service heartbeat choice, plans again for a full restart left for 
       needed: true, chosen: true, reasons: [{ host: 'hamaster', reasons: ['hosts_added'] }],
       stop_order: ['hareplica', 'hasl1', 'hamaster'], start_order: ['hamaster', 'ns1', 'hasl1', 'hareplica'], rollback_restarts_group: true, master_active_idle_sec: 60, nodes: [],
     };
+    const autoInfo = (group) => ({
+      supported: true, requested: false, rollback_restarts_group: group, rollback_effect: group ? 'stops every node and starts it again' : 'stops the new nodes',
+      not_undone: [{ code: 'master_start_stalled', why: 'the old master did not become active' }, { code: 'rollback_blocked', why: 'a command may still run' }],
+    });
     const planOf = (fr, confirm) => ({ local: { host: 'hamaster', state: 'master' }, master_host: 'hamaster', db_names: ['hadb'], nodes: [], convert: null,
-      confirm_required: confirm, changes: [], steps: [], full_restart: fr });
+      confirm_required: confirm, changes: [], steps: [], full_restart: fr, auto_rollback: autoInfo(fr.chosen) });
     mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
     mocks.status.mockResolvedValue({ uuid: 'p1', job_status: 'success', phase: 'done', steps: [], output: '', plan: planOf(full, ['confirm_full_restart']) });
     await click(button('Get the plan'));
@@ -653,13 +657,16 @@ it('sends the service heartbeat choice, plans again for a full restart left for 
     expect(button('Start').disabled).toBe(true);
     await click(container.querySelector('[data-testid="ha-plan-full-restart"] input[type="checkbox"]'));
     expect(button('Start').disabled).toBe(false);
-    // The automatic undo: off at first; on, it says the undo restarts the group again and a stalled master is not undone.
+    // The automatic undo: off at first; on, what an undo stops (the group again) and what is not undone, with CMS's reasons.
     const auto = () => container.querySelector('[data-testid="ha-auto-rollback"]');
     expect(auto().querySelector('input').checked).toBe(false);
     expect(auto().querySelector('[data-testid="ha-auto-rollback-group"]')).toBeNull();
     await click(auto().querySelector('input'));
     expect(auto().querySelector('[data-testid="ha-auto-rollback-group"]').textContent).toBe('Undoing may interrupt the service once more.');
-    expect(auto().querySelector('[data-testid="ha-auto-rollback-stalled"]')).not.toBeNull();
+    expect(auto().querySelector('[data-testid="ha-auto-rollback-effect"]').textContent).toBe('An undo: stops every node and starts it again');
+    expect(auto().querySelector('[data-testid="ha-auto-rollback-not-undone-master_start_stalled"]').textContent)
+      .toBe('The old master does not become active in the full restart: the run stops therethe old master did not become active');
+    expect(auto().querySelector('[data-testid="ha-auto-rollback-not-undone-rollback_blocked"]')).not.toBeNull();
 
     // Later: the plan is asked again with it, and the run goes without the restart.
     mocks.start.mockResolvedValueOnce({ uuid: 'p2', job_status: 'running' });
@@ -668,10 +675,11 @@ it('sends the service heartbeat choice, plans again for a full restart left for 
     expect(mocks.start.mock.calls[1][1]).toMatchObject({ action: 'plan', restartLater: true, serviceHeartbeat: false });
     await poll();
     expect(container.querySelector('[data-testid="ha-full-restart-later-note"]')).not.toBeNull();
-    // No full restart in this run: neither note; the choice stays.
+    // No full restart in this run: no second interruption; the choice stays, and went with the plan.
+    expect(mocks.start.mock.calls[1][1]).toMatchObject({ action: 'plan', autoRollback: true });
     expect(auto().querySelector('input').checked).toBe(true);
     expect(auto().querySelector('[data-testid="ha-auto-rollback-group"]')).toBeNull();
-    expect(auto().querySelector('[data-testid="ha-auto-rollback-stalled"]')).toBeNull();
+    expect(auto().querySelector('[data-testid="ha-auto-rollback-effect"]').textContent).toBe('An undo: stops the new nodes');
     expect(button('Start').disabled).toBe(false);
     mocks.start.mockResolvedValueOnce({ uuid: 'r1', job_status: 'running' });
     mocks.status.mockResolvedValue({ uuid: 'r1', job_status: 'running', phase: 'run', steps: [], output: '' });

@@ -675,10 +675,9 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
           )}
           {planReady && (
             <AutoRollbackOption
+              info={planJob.plan.auto_rollback}
               checked={options.autoRollback}
               onChange={(on) => setOptions((prev) => ({ ...prev, autoRollback: on }))}
-              restartsGroup={Boolean(planJob.plan.full_restart?.chosen && planJob.plan.full_restart.rollback_restarts_group)}
-              masterRestart={Boolean(planJob.plan.full_restart?.needed && planJob.plan.full_restart.chosen)}
               W={W}
               disabled={starting}
             />
