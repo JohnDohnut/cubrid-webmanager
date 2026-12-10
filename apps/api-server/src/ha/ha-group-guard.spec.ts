@@ -46,4 +46,13 @@ describe('HaGroupGuard', () => {
     const statusOf = jest.fn().mockResolvedValue({ job_status: 'fail', lock_held: true });
     expect(await guard.check('u1', 'hA', [], statusOf)).toMatchObject({ lock_owner: { uuid: 'r1', status: 'fail' } });
   });
+
+  it('finds the NCA host of a job by its uuid: one it started, or one of this user\'s kept runs', async () => {
+    guard.started('u1', 'hA', 'add-nodes', 'r1', []);
+    expect(await guard.hostOf('u1', 'r1')).toBe('hA');
+    registry.recent.mockResolvedValue([{ hostUid: 'hB', kind: 'apply-config', record: { uuid: 'a1' } }]);
+    expect(await guard.hostOf('u1', 'a1')).toBe('hB');
+    expect(registry.recent).toHaveBeenCalledWith('u1', 0);
+    expect(await guard.hostOf('u1', 'zz')).toBeUndefined();
+  });
 });

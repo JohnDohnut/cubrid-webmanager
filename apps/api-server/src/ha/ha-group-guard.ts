@@ -47,6 +47,14 @@ export class HaGroupGuard {
 
   constructor(private readonly registry: HaJobRegistry) {}
 
+  /** The NCA host a job runs on, by its uuid: a run this server started, or one of this user's kept runs. */
+  async hostOf(userId: string, uuid: string): Promise<string | undefined> {
+    const run = this.runs.get(uuid);
+    if (run) return run.hostUid;
+    const kept = await this.registry.recent(userId, 0).catch(() => []);
+    return kept.find((k) => k.record.uuid === uuid)?.hostUid;
+  }
+
   started(userId: string, hostUid: string, kind: HaJobKind, uuid: string, nodes: string[]) {
     this.runs.set(uuid, { userId, hostUid, kind, nodes: nodes.filter(Boolean) });
   }

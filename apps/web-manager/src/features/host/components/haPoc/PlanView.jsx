@@ -6,6 +6,7 @@ import HostsTable from './HostsTable';
 import DiffTable from './DiffTable';
 import FullRestartBox from './FullRestartBox';
 import { isPromoteStep, rowsOf, warningsBesideTables } from './haPocShared';
+import StaleLocks from './StaleLocks';
 
 // POC (HA node add): what CMS's plan (ha_add_nodes, action plan) says it
 // will do, shown before run: the nodes and their roles, the promotion to HA
@@ -44,7 +45,8 @@ export default function PlanView({
   const list = (names) => (Array.isArray(names) && names.length ? names.join(', ') : W.none);
   const roleName = { master: W.roleMaster, slave: W.roleSlave, replica: W.roleReplica };
   // The full restart's agreement is given in its own box.
-  const required = (Array.isArray(plan.confirm_required) ? plan.confirm_required : []).filter((key) => key !== 'confirm_full_restart');
+  // The full restart and the stale locks are agreed in their own boxes.
+  const required = (Array.isArray(plan.confirm_required) ? plan.confirm_required : []).filter((key) => key !== 'confirm_full_restart' && key !== 'clear_stale_locks');
   const confirmLabel = {
     confirm_master_restart: W.singleConfirm,
     confirm_other_db_restart: W.otherConfirm,
@@ -162,6 +164,7 @@ export default function PlanView({
         onAgree={(on) => onAgree('confirm_full_restart', on)}
         planning={planning}
       />
+      <StaleLocks locks={plan.stale_locks} W={W} agreed={agreed.includes('clear_stale_locks')} onAgree={(on) => onAgree('clear_stale_locks', on)} />
       {required.length > 0 && (
         <div className="flex flex-col gap-1" data-testid="ha-plan-confirm">
           {required.map((key) => (

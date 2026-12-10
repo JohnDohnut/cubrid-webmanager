@@ -11,9 +11,10 @@ import BulkSshTools from '../haPoc/BulkSshTools';
 import { NodeLoginFailure } from '../haPoc/SshProblem';
 import HaJobProgress from '../haPoc/HaJobProgress';
 import { useHaJobPolling } from '../haPoc/useHaJobPolling';
-import { NOT_WATCHED, errorText, isJobLive, isSshConfirmed, isUnfinishedJob, newSshNode, nodeIpOk } from '../haPoc/haPocShared';
+import { NOT_WATCHED, errorText, isJobLive, isSshConfirmed, isUnfinishedJob, unfinishedFromHeld, newSshNode, nodeIpOk } from '../haPoc/haPocShared';
 import UnfinishedJobs from '../haPoc/UnfinishedJobs';
 import BusyOwner from '../haPoc/BusyOwner';
+import { useHaJobOpener } from '../haPoc/haJobOpener';
 import { buildAddNodesRequest } from '../haPoc/addNodesRequest';
 import ApplyPlanView from './ApplyPlanView';
 import DiffTable from '../haPoc/DiffTable';
@@ -62,6 +63,9 @@ export default function HaApplyConfigPanel({ hostUid, saves = [], warnings = [],
   const [plannedLater, setPlannedLater] = useState(false);
   // This host's apply runs still going on or waiting for an undo: { record, status }.
   const [unfinished, setUnfinished] = useState([]);
+  // The HA group lock on this host held by a job of another node.
+  const [groupLock, setGroupLock] = useState(null);
+  const opener = useHaJobOpener();
   const saved = Array.isArray(saves) && saves.length > 0;
   // A run opened again after the browser closed: its nodes' logins from this host's list, no password.
   const [resumed, setResumed] = useState(null);
@@ -147,18 +151,36 @@ export default function HaApplyConfigPanel({ hostUid, saves = [], warnings = [],
   useEffect(() => {
     if (resumeUuid) return undefined;
     let cancelled = false;
-    hostApi.haApplyConfigJobs(hostUid)
-      .then(async (records) => {
-        const recent = (Array.isArray(records) ? records : []).slice(0, RESUME_LOOKUP);
-        const found = await Promise.all(recent.map((record) => hostApi.haApplyConfigStatus(hostUid, record.uuid, Number.MAX_SAFE_INTEGER)
-          .then((status) => ({ record, status }))
-          .catch(() => null)));
-        if (!cancelled) setUnfinished(found.filter((f) => f && isUnfinishedJob(f.status)));
+    // CMS's list of the jobs that hold the HA lock first (either kind, and another node's group lock), NCA's
+    // records for their nodes; without CMS's list, this host's apply records and each one's state.
+    const fromRecords = (records) => {
+      const recent = (Array.isArray(records) ? records : []).slice(0, RESUME_LOOKUP);
+      return Promise.all(recent.map((record) => hostApi.haApplyConfigStatus(hostUid, record.uuid, Number.MAX_SAFE_INTEGER)
+        .then((status) => ({ record, status }))
+        .catch(() => null)))
+        .then((found) => found.filter((f) => f && isUnfinishedJob(f.status)));
+    };
+    Promise.all([
+      hostApi.haHeldJobs(hostUid).catch(() => null),
+      hostApi.haApplyConfigJobs(hostUid).catch(() => []),
+      hostApi.haAddNodesJobs(hostUid).catch(() => []),
+    ])
+      .then(async ([held, applyRecords, addRecords]) => {
+        const fromCms = held && Array.isArray(held.jobs);
+        const records = [...(Array.isArray(applyRecords) ? applyRecords : []), ...(Array.isArray(addRecords) ? addRecords : [])];
+        const items = fromCms ? unfinishedFromHeld(held, records) : await fromRecords(applyRecords);
+        if (cancelled) return;
+        setUnfinished(items);
+        const lock = held?.group_lock;
+        setGroupLock(lock && typeof lock.uuid === 'string' && lock.uuid && !items.some((u) => u.record.uuid === lock.uuid) ? lock : null);
       })
       .catch(() => { /* none to show */ });
     return () => { cancelled = true; };
   }, [hostUid, resumeUuid]);
 
+  // A node add job opens in its own window; an apply job here.
+  const otherKind = (u) => Boolean(u.task) && u.task !== 'ha_apply_config';
+  const openerOf = (u) => opener({ hostUid, uuid: u.record.uuid, task: u.task, status: u.status?.job_status });
   const openUnfinished = async ({ record }) => {
     setStartError(null);
     try {
@@ -177,7 +199,9 @@ export default function HaApplyConfigPanel({ hostUid, saves = [], warnings = [],
   // Nodes whose account or paths differ from this server (node_env_mismatch): the refusal's table.
   const envMismatch = planJob && !isJobLive(planJob) && !planReady && Array.isArray(planJob.plan?.env_mismatch) ? planJob.plan.env_mismatch : [];
   const canRun = planReady && planJob.job_status === 'success' && !['none', 'refused'].includes(plan.overall)
-    && (later || required.every((key) => agreed.includes(key))) && later === plannedLater && !runJob;
+    // Later needs no restart agreed, but the old group locks are taken over in either case.
+    && (later ? required.filter((key) => key === 'clear_stale_locks') : required).every((key) => agreed.includes(key))
+    && later === plannedLater && !runJob;
 
   // later: the run only reloads and records the restarts; the plan is asked with it, so its order is the run's.
   const start = async (action, laterNow = later) => {
@@ -190,6 +214,7 @@ export default function HaApplyConfigPanel({ hostUid, saves = [], warnings = [],
       // The automatic undo goes with the plan too (it says what an undo does); not with later, which restarts nothing.
       const body = { action, existingNodes, changedKeys, autoRollback: action === 'run' ? !laterNow && autoRollback : autoRollback };
       if (laterNow) body.restartLater = true;
+      if (action === 'run' && agreed.includes('clear_stale_locks')) body.clearStaleLocks = true;
       if (action === 'run') {
         if (!laterNow) {
           if (agreed.includes('confirm_node_restart')) body.confirmNodeRestart = true;
@@ -231,6 +256,7 @@ export default function HaApplyConfigPanel({ hostUid, saves = [], warnings = [],
     const { existingNodes } = buildAddNodesRequest({ newNodes: [], peers, options: {} });
     return (
       <div className="flex flex-col gap-3" data-testid="ha-apply-progress">
+        {resumed?.noRecord && <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-apply-no-record">{W.unfinishedNoRecordNote}</span>}
         <HaJobProgress
           hostUid={hostUid}
           job={runJob}
@@ -238,7 +264,8 @@ export default function HaApplyConfigPanel({ hostUid, saves = [], warnings = [],
           L={L}
           causes={W.sshCauses}
           sshLabels={W.sshLabels}
-          rollbackNodes={resumed ? { newNodes: [], existingNodes: resumed.existingNodes ?? [] } : { newNodes: [], existingNodes }}
+          W={W}
+          rollbackNodes={resumed ? (resumed.noRecord ? null : { newNodes: [], existingNodes: resumed.existingNodes ?? [] }) : { newNodes: [], existingNodes }}
           passwordsKnown={!resumed}
           api={APPLY_API}
           stalledNote={A.stalledNote}
@@ -250,7 +277,18 @@ export default function HaApplyConfigPanel({ hostUid, saves = [], warnings = [],
   return (
     <div className="flex flex-col gap-4 text-13" data-testid="ha-apply">
       {!runJob && (
-        <UnfinishedJobs items={unfinished} onOpen={openUnfinished} W={W} L={L} nodesOf={(r) => r.existingNodes} testId="ha-apply-unfinished" />
+        <>
+          <UnfinishedJobs
+            items={unfinished}
+            onOpen={(u) => (otherKind(u) ? openerOf(u)?.() : openUnfinished(u))}
+            canOpen={(u) => !otherKind(u) || Boolean(openerOf(u))}
+            W={W}
+            L={L}
+            nodesOf={(r) => (r.newNodes?.length ? r.newNodes : r.existingNodes)}
+            testId="ha-apply-unfinished"
+          />
+          {groupLock && <BusyOwner busy={{ lock_owner: { ...groupLock, status: '' }, message: '' }} W={W} testId="ha-apply-group-lock" />}
+        </>
       )}
       {saved && <span>{A.savedNote}</span>}
       {warnings.length > 0 && (
@@ -297,6 +335,7 @@ export default function HaApplyConfigPanel({ hostUid, saves = [], warnings = [],
                 {envMismatch.length === 0 && planJob.message ? `: ${planJob.message}` : ''}
               </span>
               <DiffTable rows={envMismatch} title={W.envMismatchTitle} keyLabel={W.colItem} note={W.envMismatchNote} W={W} tone="rose" testId="ha-apply-env-mismatch" />
+              {planJob.error === 'busy' && <BusyOwner busy={planJob} W={W} testId="ha-apply-plan-busy" />}
             </div>
           )}
           <BusyOwner busy={busy} W={W} testId="ha-apply-busy" />

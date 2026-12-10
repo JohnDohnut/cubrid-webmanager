@@ -324,6 +324,7 @@ export class HaService extends BaseService {
       confirm_full_restart: yes(request.confirmFullRestart),
       restart_later: request.restartLater ? 'yes' : undefined,
       auto_rollback: request.autoRollback ? 'yes' : 'no',
+      clear_stale_locks: yes(request.clearStaleLocks),
       service_heartbeat: request.serviceHeartbeat === undefined ? undefined : (request.serviceHeartbeat ? 'yes' : 'no'),
       rollback_convert: promoting ? (request.rollbackConvert ? 'yes' : 'no') : undefined,
       start_ha: request.startHa === false ? 'no' : 'yes',
@@ -332,6 +333,7 @@ export class HaService extends BaseService {
       transfer_limit_mb_per_sec: request.transferLimitMbPerSec === undefined ? undefined : String(request.transferLimitMbPerSec),
       db_accounts: accounts,
     })));
+    if ((res as { busy?: unknown })?.busy) return this.withOwnerHost(userId, hostUid, res as Record<string, unknown>, true);
     // A run is kept (without passwords) so it can be found again after the browser closed.
     const uuid = (res as { uuid?: unknown })?.uuid;
     if (run && typeof uuid === 'string' && uuid) {
@@ -356,10 +358,39 @@ export class HaService extends BaseService {
   /** POC: a job's state, its steps, the plan and the log after `offset` (CMS ha_add_nodes_status). */
   @HandleCmsErrors()
   async addNodesStatus(userId: string, hostUid: string, request: HaAddNodesJobDto) {
-    return this.pocCall(userId, hostUid, this.pocRequest(HA_NODES_TASKS.status, {
+    const res = await this.pocCall(userId, hostUid, this.pocRequest(HA_NODES_TASKS.status, {
       uuid: request.uuid,
       offset: String(request.offset ?? 0),
     }));
+    return this.withOwnerHost(userId, hostUid, res as Record<string, unknown>, false);
+  }
+
+  /**
+   * POC: the jobs of this host's CMS that hold the HA lock (CMS ha_add_nodes, action jobs; both kinds of job),
+   * the HA group lock line on it (a job of this or another node) and its local lock line. The group lock's
+   * job gets its NCA host when it is known here.
+   */
+  @HandleCmsErrors()
+  async heldJobs(userId: string, hostUid: string) {
+    const res = (await this.pocCall(userId, hostUid, this.pocRequest(HA_NODES_TASKS.addNodes, { action: 'jobs' }))) as Record<string, unknown>;
+    const lock = res?.group_lock as { uuid?: unknown } | undefined;
+    if (lock && typeof lock === 'object' && typeof lock.uuid === 'string' && lock.uuid) {
+      const owner = await this.groupGuard.hostOf(userId, lock.uuid);
+      if (owner) res.group_lock = { ...lock, hostUid: owner };
+    }
+    return res;
+  }
+
+  /**
+   * The job that holds the lock (lock_owner, on a busy answer or a job's status) with its NCA host: a job this
+   * server knows by its uuid, or (`local`: CMS's own lock refused the request) the host asked.
+   */
+  private async withOwnerHost(userId: string, hostUid: string, res: Record<string, unknown>, local: boolean) {
+    const owner = res?.lock_owner as { uuid?: unknown; hostUid?: unknown } | undefined;
+    if (!owner || typeof owner !== 'object' || owner.hostUid) return res;
+    const known = typeof owner.uuid === 'string' && owner.uuid ? await this.groupGuard.hostOf(userId, owner.uuid) : undefined;
+    const found = known ?? (local ? hostUid : undefined);
+    return found ? { ...res, lock_owner: { ...owner, hostUid: found } } : res;
   }
 
   /** POC: cancels the running job; with auto_rollback the script then undoes what it changed (CMS ha_add_nodes_cancel). */
@@ -415,8 +446,10 @@ export class HaService extends BaseService {
       confirm_full_restart: yes(request.confirmFullRestart),
       // Later goes with the plan too, so that its order is the run's (reloads only, the restarts recorded).
       restart_later: request.restartLater ? 'yes' : undefined,
+      clear_stale_locks: yes(request.clearStaleLocks),
       auto_rollback: request.autoRollback ? 'yes' : 'no',
     })));
+    if ((res as { busy?: unknown })?.busy) return this.withOwnerHost(userId, hostUid, res as Record<string, unknown>, true);
     // A run is kept (without passwords) so it can be found again after the browser closed, apart from node add runs.
     const uuid = (res as { uuid?: unknown })?.uuid;
     if (run && typeof uuid === 'string' && uuid) {
@@ -440,11 +473,12 @@ export class HaService extends BaseService {
   /** POC: an apply job's state, its steps, the plan and the log after `offset` (ha_apply_config, action status). */
   @HandleCmsErrors()
   async applyConfigStatus(userId: string, hostUid: string, request: HaAddNodesJobDto) {
-    return this.pocCall(userId, hostUid, this.pocRequest(HA_NODES_TASKS.applyConfig, {
+    const res = await this.pocCall(userId, hostUid, this.pocRequest(HA_NODES_TASKS.applyConfig, {
       action: 'status',
       uuid: request.uuid,
       offset: String(request.offset ?? 0),
     }));
+    return this.withOwnerHost(userId, hostUid, res as Record<string, unknown>, false);
   }
 
   /** POC: cancels the running apply job (ha_apply_config, action cancel). */

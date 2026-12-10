@@ -12,7 +12,7 @@ describe('HaService HA node add POC', () => {
   let cmsClient: { postAuthenticated: jest.Mock };
   let isDbLoginActive: jest.Mock;
   let registry: { add: jest.Mock; list: jest.Mock };
-  let guard: { check: jest.Mock; started: jest.Mock };
+  let guard: { check: jest.Mock; started: jest.Mock; hostOf: jest.Mock };
   const host = {
     uid: 'h1', id: 'admin', address: '10.0.0.1', port: 8001, token: 't', alias: 'm',
     dbProfiles: {
@@ -29,7 +29,7 @@ describe('HaService HA node add POC', () => {
     cmsClient = { postAuthenticated: jest.fn().mockResolvedValue({ status: 'success', note: 'none', task: 'ha_add_nodes', uuid: 'u1', job_status: 'running' }) };
     isDbLoginActive = jest.fn();
     registry = { add: jest.fn(), list: jest.fn().mockResolvedValue([]) };
-    guard = { check: jest.fn().mockResolvedValue(null), started: jest.fn() };
+    guard = { check: jest.fn().mockResolvedValue(null), started: jest.fn(), hostOf: jest.fn().mockResolvedValue(undefined) };
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         HaService,
@@ -239,6 +239,42 @@ describe('HaService HA node add POC', () => {
   it('undoes an apply without the nodes gone for good', async () => {
     await service.rollbackApplyConfig('user', 'h1', { uuid: 'a1', existingNodes: [node('hasl1')], abandonNodes: ['hasl2'] });
     expect(sent()).toEqual(expect.objectContaining({ task: 'ha_apply_config', action: 'rollback', uuid: 'a1', abandon_nodes: ['hasl2'] }));
+  });
+
+  it('names the NCA host of the job that holds the lock: CMS\'s own lock is the host asked, a group lock\'s job by its uuid', async () => {
+    const req = { action: 'plan' as const, newNodes: [{ ...node('ns1'), role: 'slave' as const }], existingNodes: [] };
+    cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'busy', task: 'ha_add_nodes', error: 'busy', lock_owner: { host: 'nodeA', uuid: 'j1', task: 'ha_add_nodes', status: 'running' } });
+    expect(await service.addNodes('user', 'h1', req)).toMatchObject({ busy: true, lock_owner: { uuid: 'j1', hostUid: 'h1' } });
+    // A job's status naming the job of another node: only when that job is known here.
+    cmsClient.postAuthenticated.mockResolvedValue({ status: 'success', note: 'none', task: 'ha_add_nodes_status', job_status: 'fail', error: 'busy', lock_owner: { host: 'nodeB', uuid: 'j2', task: 'ha_apply_config', status: 'running' } });
+    expect((await service.addNodesStatus('user', 'h1', { uuid: 'p1' }) as { lock_owner: object }).lock_owner).not.toHaveProperty('hostUid');
+    guard.hostOf.mockResolvedValue('h2');
+    expect(await service.addNodesStatus('user', 'h1', { uuid: 'p1' })).toMatchObject({ lock_owner: { uuid: 'j2', hostUid: 'h2' } });
+    expect(guard.hostOf).toHaveBeenCalledWith('user', 'j2');
+  });
+
+  it('asks CMS for the jobs that hold the HA lock, with the group lock\'s host when it is known', async () => {
+    guard.hostOf.mockResolvedValue('h2');
+    cmsClient.postAuthenticated.mockResolvedValue({ status: 'success', note: 'none', task: 'ha_add_nodes', jobs: [{ uuid: 'j1', task: 'ha_add_nodes', job_status: 'interrupted' }], group_lock: { host: 'nodeB', uuid: 'g1', task: 'ha_apply_config', since: 1 }, lock: '' });
+    const res = await service.heldJobs('user', 'h1');
+    expect(sent()).toEqual(expect.objectContaining({ task: 'ha_add_nodes', action: 'jobs' }));
+    expect(res).toMatchObject({ jobs: [{ uuid: 'j1' }], group_lock: { uuid: 'g1', hostUid: 'h2' } });
+  });
+
+  it('takes over stale group locks only with run and only when agreed', async () => {
+    const base = { newNodes: [{ ...node('ns1'), role: 'slave' as const }], existingNodes: [] };
+    await service.addNodes('user', 'h1', { ...base, action: 'plan', clearStaleLocks: true });
+    expect(JSON.parse(JSON.stringify(sent()))).not.toHaveProperty('clear_stale_locks');
+    cmsClient.postAuthenticated.mockClear();
+    await service.addNodes('user', 'h1', { ...base, action: 'run', clearStaleLocks: true });
+    expect(sent()).toEqual(expect.objectContaining({ clear_stale_locks: 'yes' }));
+  });
+
+  it('takes over stale group locks with an apply run when agreed, and names the host of a busy apply\'s lock owner', async () => {
+    await service.applyConfig('user', 'h1', { action: 'run', existingNodes: [node('hasl1')], clearStaleLocks: true });
+    expect(sent()).toEqual(expect.objectContaining({ task: 'ha_apply_config', clear_stale_locks: 'yes' }));
+    cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'busy', task: 'ha_apply_config', error: 'busy', lock_owner: { host: 'nodeA', uuid: 'j1', task: 'ha_add_nodes', status: 'running' } });
+    expect(await service.applyConfig('user', 'h1', { action: 'plan', existingNodes: [node('hasl1')] })).toMatchObject({ busy: true, lock_owner: { hostUid: 'h1' } });
   });
 
   it('keeps no record of a plan', async () => {

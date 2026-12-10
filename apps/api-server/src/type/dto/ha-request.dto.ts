@@ -180,6 +180,11 @@ export class HaAddNodesDto {
   @IsBoolean()
   autoRollback?: boolean;
 
+  /** run only: take over the HA group lock that ended jobs left on nodes (the plan's stale_locks, agreed). */
+  @IsOptional()
+  @IsBoolean()
+  clearStaleLocks?: boolean;
+
   /** Whether the nodes the job sets up get heartbeat in cubrid.conf [service] service= (CMS's default: yes). */
   @IsOptional()
   @IsBoolean()
@@ -337,6 +342,11 @@ export class HaApplyConfigDto {
   @IsOptional()
   @IsBoolean()
   autoRollback?: boolean;
+
+  /** run only: take over the HA group lock that ended jobs left on nodes (the plan's stale_locks, agreed). */
+  @IsOptional()
+  @IsBoolean()
+  clearStaleLocks?: boolean;
 }
 
 /** POC (HA settings apply): undoes what a stopped apply changed; needs the other nodes' logins again. */

@@ -32,6 +32,7 @@ export default function BusyOwner({ busy, W, openers, testId = 'ha-busy' }) {
       ) : (
         <span>{W.busyNote}</span>
       )}
+      <span className="text-slate-500">{W.busyRetry}</span>
     </div>
   );
 }

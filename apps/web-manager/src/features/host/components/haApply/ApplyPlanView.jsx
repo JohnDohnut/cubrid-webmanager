@@ -5,6 +5,7 @@ import { Typography } from '../../../../components/ds/foundation/Typography';
 import FullRestartBox from '../haPoc/FullRestartBox';
 import DiffTable from '../haPoc/DiffTable';
 import AutoRollbackOption from '../haPoc/AutoRollbackOption';
+import StaleLocks from '../haPoc/StaleLocks';
 import { warningsBesideTables } from '../haPoc/haPocShared';
 
 const cell = 'py-1 pr-6 align-top';
@@ -119,6 +120,10 @@ export default function ApplyPlanView({ plan, A, W, L, later, onChoose, agreed, 
       <DiffTable rows={plan.env_diffs} title={W.envDiffsTitle} keyLabel={W.colVariable} W={W} testId="ha-apply-env-diffs" />
       <DiffTable rows={plan.ha_param_diffs} title={W.haParamDiffsTitle} keyLabel={W.colParameter} W={W} testId="ha-apply-ha-param-diffs" />
 
+      {/* The old group locks are taken over (or not) whether the restarts are now or later. */}
+      {!refused && !nothing && (
+        <StaleLocks locks={plan.stale_locks} W={W} agreed={agreed.includes('clear_stale_locks')} onAgree={(on) => onAgree('clear_stale_locks', on)} />
+      )}
       {!refused && !nothing && (
         <div className="flex flex-col gap-2">
           <div className="flex items-center gap-2">
