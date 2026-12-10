@@ -54,6 +54,12 @@ const modal = () => document.querySelector('[data-testid="ha-add-nodes-modal"]')
 const closeButton = () => document.querySelector('[data-testid="ha-add-nodes-modal-close"]');
 const button = (name) => [...document.querySelectorAll('button')].find((b) => b.textContent === name);
 const click = (el) => act(async () => el.click());
+const pendingBar = () => document.querySelector('[data-testid="ha-add-nodes-pending"]');
+const pendingCheck = () => document.querySelector('[data-testid="ha-add-nodes-pending-check"]');
+const fixedWith = (authorized) => ({
+  user: () => ({ preferences: { uiLocale: 'en' } }),
+  host: () => ({ hosts: [{ uid: 'h1', alias: 'hamaster' }], authorizedHosts: authorized() }),
+});
 
 it('shows the wizard of the host in a window, which closes while nothing runs', async () => {
   await mount();
@@ -147,31 +153,85 @@ it('picks the run up again with a new wizard when it mounts again while the run 
   expect(haRunLock()).toBeNull();
 });
 
-it('releases this tab on stop watching but keeps the run for the next look, which locks again while CMS still runs it', async () => {
+it('keeps the lock on stop watching, with a bar that looks again: shown while CMS still runs it, released once it ended', async () => {
   await mount();
   await act(async () => store.dispatch(openHaAddNodes('h1')));
   await click(button('live'));
   await click(button('unwatched'));
-  expect(haRunLock()).toBeNull();
+  // Not watched, the window can close, but the run is kept and still locks.
+  expect(store.getState().haAddNodes.running).toBeNull();
+  expect(haRunLock()).toEqual({ hostUid: 'h1', uuid: 'r1' });
   expect(closeButton()).not.toBeNull();
   expect(JSON.parse(localStorage.getItem(HA_RUN_HINT_KEY))).toEqual({ hostUid: 'h1', uuid: 'r1' });
+  expect(mocks.status).not.toHaveBeenCalled();
+  expect(pendingBar().textContent).toContain('An HA job on hamaster may still be running');
 
-  // A reload: a new store, the same browser.
-  await act(async () => root.unmount());
-  root = createRoot(container);
-  store = configureStore({ reducer: { user: () => ({ preferences: { uiLocale: 'en' } }), host: () => ({ hosts: [{ uid: 'h1', alias: 'hamaster' }], authorizedHosts: ['h1'] }), haAddNodes: haAddNodesReducer } });
   mocks.status.mockResolvedValue({ uuid: 'r1', job_status: 'running', phase: 'run' });
-  await mount();
+  await click(pendingCheck());
   expect(mocks.status).toHaveBeenCalledWith('h1', 'r1', Number.MAX_SAFE_INTEGER);
-  expect(haRunLock()).toEqual({ hostUid: 'h1', uuid: 'r1' });
   expect(document.querySelector('[data-testid="wizard"]').textContent).toContain('h1 resume r1');
+  expect(pendingBar()).toBeNull();
 
-  // Stopped watching again, and this time CMS says it ended: forgotten on the next mounting.
   await click(button('unwatched'));
-  await act(async () => root.unmount());
-  root = createRoot(container);
   mocks.status.mockResolvedValue({ uuid: 'r1', job_status: 'success', phase: 'done' });
-  await mount();
+  await click(pendingCheck());
   expect(haRunLock()).toBeNull();
   expect(localStorage.getItem(HA_RUN_HINT_KEY)).toBeNull();
+  expect(pendingBar()).toBeNull();
+});
+
+it('when the app opens, locks a kept run before its host is connected, and keeps the lock while its state cannot be read', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    localStorage.setItem(HA_RUN_HINT_KEY, JSON.stringify({ hostUid: 'h1', uuid: 'r7' }));
+    let authorized = [];
+    store = configureStore({ reducer: { ...fixedWith(() => authorized), haAddNodes: haAddNodesReducer } });
+    await mount();
+    // Not connected yet: locked, nothing asked.
+    expect(haRunLock()).toEqual({ hostUid: 'h1', uuid: 'r7' });
+    expect(mocks.status).not.toHaveBeenCalled();
+
+    mocks.status.mockRejectedValue(new Error('no answer'));
+    authorized = ['h1'];
+    await act(async () => store.dispatch({ type: 'host/changed' }));
+    expect(mocks.status).toHaveBeenCalledTimes(1);
+    expect(haRunLock()).toEqual({ hostUid: 'h1', uuid: 'r7' });
+    // Asked again after a while, a few times, then only on request.
+    for (const ms of [5000, 15000, 30000]) await act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    expect(mocks.status).toHaveBeenCalledTimes(4);
+    await act(async () => { await vi.advanceTimersByTimeAsync(60000); });
+    expect(mocks.status).toHaveBeenCalledTimes(4);
+    expect(pendingBar().textContent).toContain('Its state could not be read from CMS.');
+    expect(haRunLock()).toEqual({ hostUid: 'h1', uuid: 'r7' });
+
+    mocks.status.mockResolvedValue({ uuid: 'r7', job_status: 'running', phase: 'run' });
+    await click(pendingCheck());
+    expect(document.querySelector('[data-testid="wizard"]').textContent).toContain('h1 resume r7');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('locks while another tab runs one, without opening it here, and releases when that tab forgets it', async () => {
+  await mount();
+  expect(haRunLock()).toBeNull();
+  localStorage.setItem(HA_RUN_HINT_KEY, JSON.stringify({ hostUid: 'h1', uuid: 'r3' }));
+  await act(async () => window.dispatchEvent(new StorageEvent('storage', { key: HA_RUN_HINT_KEY, newValue: localStorage.getItem(HA_RUN_HINT_KEY) })));
+  expect(haRunLock()).toEqual({ hostUid: 'h1', uuid: 'r3' });
+  expect(mocks.status).not.toHaveBeenCalled();
+  expect(modal()).toBeNull();
+  expect(pendingBar()).not.toBeNull();
+
+  localStorage.removeItem(HA_RUN_HINT_KEY);
+  await act(async () => window.dispatchEvent(new StorageEvent('storage', { key: HA_RUN_HINT_KEY, newValue: null })));
+  expect(haRunLock()).toBeNull();
+  expect(pendingBar()).toBeNull();
+});
+
+it('leaves alone a run kept for a host this user does not have', async () => {
+  localStorage.setItem(HA_RUN_HINT_KEY, JSON.stringify({ hostUid: 'other', uuid: 'r5' }));
+  await mount();
+  expect(haRunLock()).toBeNull();
+  expect(mocks.status).not.toHaveBeenCalled();
+  expect(localStorage.getItem(HA_RUN_HINT_KEY)).not.toBeNull();
 });

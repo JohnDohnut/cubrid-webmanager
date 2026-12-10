@@ -1,0 +1,43 @@
+import { HaGroupGuard } from './ha-group-guard';
+
+// POC: a start is refused while another job holds the same HA group.
+describe('HaGroupGuard', () => {
+  const registry = { recent: jest.fn() };
+  let guard: HaGroupGuard;
+  beforeEach(() => {
+    registry.recent.mockReset().mockResolvedValue([]);
+    guard = new HaGroupGuard(registry as never);
+  });
+
+  it('refuses the same host, or a node of a group a job holds (also one only its status names), while CMS says it holds it', async () => {
+    guard.started('u1', 'hA', 'add-nodes', 'r1', ['nodeS']);
+    const statusOf = jest.fn().mockResolvedValue({ job_status: 'running', nodes: [{ host: 'nodeM' }, { host: 'nodeS' }] });
+    expect(await guard.check('u2', 'hA', [], statusOf)).toMatchObject({
+      busy: true, error: 'busy', lock_owner: { hostUid: 'hA', uuid: 'r1', task: 'ha_add_nodes', status: 'running' },
+    });
+    expect(statusOf).toHaveBeenCalledWith('u1', 'hA', 'r1', 'add-nodes');
+    // Another NCA host of the same group: its request names the master, which only the status lists.
+    expect(await guard.check('u1', 'hB', ['nodeM'], statusOf)).toMatchObject({ lock_owner: { uuid: 'r1' } });
+    expect(await guard.check('u1', 'hC', ['nodeX'], statusOf)).toBeNull();
+  });
+
+  it('lets a start go once the job ended, and forgets it; a state that cannot be read does not count', async () => {
+    guard.started('u1', 'hA', 'add-nodes', 'r1', []);
+    expect(await guard.check('u1', 'hA', [], jest.fn().mockRejectedValue(new Error('down')))).toBeNull();
+    const ended = jest.fn().mockResolvedValue({ job_status: 'success' });
+    expect(await guard.check('u1', 'hA', [], ended)).toBeNull();
+    const again = jest.fn();
+    expect(await guard.check('u1', 'hA', [], again)).toBeNull();
+    expect(again).not.toHaveBeenCalled();
+  });
+
+  it('counts a stopped job that keeps its lock, and after a restart this user\'s kept runs of either kind', async () => {
+    registry.recent.mockResolvedValue([{ hostUid: 'hA', kind: 'apply-config', record: { uuid: 'a1', newNodes: [], existingNodes: [{ host: 'nodeS' }] } }]);
+    const statusOf = jest.fn().mockResolvedValue({ job_status: 'rollback_blocked' });
+    expect(await guard.check('u1', 'hB', ['nodeS'], statusOf)).toMatchObject({
+      lock_owner: { hostUid: 'hA', uuid: 'a1', task: 'ha_apply_config', status: 'rollback_blocked' },
+    });
+    expect(statusOf).toHaveBeenCalledWith('u1', 'hA', 'a1', 'apply-config');
+    expect(registry.recent).toHaveBeenCalledWith('u1', expect.any(Number));
+  });
+});

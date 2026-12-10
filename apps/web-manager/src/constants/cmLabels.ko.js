@@ -1700,6 +1700,13 @@ export const CM_KO = {
     minimize: '접어 두기',
     runningBar: (host) => `${host}에서 HA 노드 추가 실행 중. 끝날 때까지 변경할 수 없습니다.`,
     showRun: '보기',
+    pendingBar: (host) => `${host}의 HA 작업이 아직 실행 중일 수 있습니다. 끝난 것이 확인될 때까지 변경할 수 없습니다.`,
+    pendingUnknown: 'CMS에서 상태를 읽지 못했습니다.',
+    pendingCheck: '다시 확인',
+    busyTitle: '다른 HA 작업이 이 그룹을 쓰고 있음',
+    busyTask: { ha_add_nodes: 'HA 노드 추가', ha_apply_config: 'HA 설정 적용' },
+    busyOpen: '그 작업 열기',
+    busyNote: '그 작업이 끝날 때까지 기다리거나, 그 호스트에서 열어 확인함(멈춘 작업이면 되돌림).',
     stepTarget: '대상',
     stepNewNodes: '추가할 노드',
     stepReplicas: '기존 노드 접속 정보',
@@ -1953,9 +1960,12 @@ export const CM_KO = {
   // POC(HA Slave 구성 시연용), 최종 문구 아님.
   haSlavePoc: {
     pollFailing: (n, error) => `작업 상태를 ${n}번 연속 읽지 못했습니다${error ? `: ${error}` : ''}.`,
-    pollFailingHint: '서버에서는 작업이 계속되고 있을 수 있습니다. 호스트 연결을 확인하거나 화면을 새로 고침하세요. 더 기다리지 않으려면 그만 보기를 누르세요(변경 잠금이 풀리고 이 창을 닫을 수 있음).',
+    pollFailingHint: '서버에서는 작업이 계속되고 있을 수 있습니다. 호스트 연결을 확인하거나 화면을 새로 고침하세요. 더 기다리지 않으려면 그만 보기를 누르세요(이 창은 닫을 수 있고, 작업이 끝난 것이 확인될 때까지 변경은 막혀 있음).',
     stopWatching: '그만 보기',
-    notWatchedNote: '더 이상 따라가지 않습니다. 서버에서는 작업이 계속되고 있을 수 있으니, 이 호스트에서 위자드를 다시 열어 확인하세요.',
+    stopWatchingConfirm: '작업이 아직 실행 중일 수 있습니다. 여기서 그만 볼까요? 작업이 끝난 것이 확인될 때까지 변경은 막혀 있습니다(아래 막대에서 다시 확인).',
+    stopWatchingYes: '그래도 그만 보기',
+    keepWatching: '계속 보기',
+    notWatchedNote: '더 이상 따라가지 않습니다. 서버에서는 작업이 계속되고 있을 수 있으니, 아래 막대에서 다시 확인하세요.',
     restartPendingTitle: '아직 예전 호스트명 설정을 쓰는 프로세스가 있는 노드',
     restartPendingNote: 'cub_master와 브로커는 시작할 때 읽은 설정을 계속 씀. cub_master는 재시작하면, 브로커는 cubrid broker restart를 하면 새 설정이 반영됨',
     restartReason: {

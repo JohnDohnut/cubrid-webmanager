@@ -14,7 +14,7 @@ const locks = {};
 const active = () => Object.values(locks).filter(Boolean);
 
 /** The problem type of a request refused here (apiClient sets it on the error). */
-export const HA_RUN_LOCKED_TYPE = '/errors/ha/add_nodes_running';
+export const HA_RUN_LOCKED_TYPE = '/errors/ha/job_running';
 const LOCKED_TEXTS = new Set([CM_EN.haAddSlave.runLocked, CM_KO.haAddSlave.runLocked]);
 
 /**

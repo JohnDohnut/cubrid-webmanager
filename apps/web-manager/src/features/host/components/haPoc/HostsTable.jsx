@@ -2,7 +2,7 @@ import React from 'react';
 import { Input } from '../../../../components/ds/forms/Input';
 import { Button } from '../../../../components/ds/foundation/Button';
 import { Typography } from '../../../../components/ds/foundation/Typography';
-import { isIpv4 } from './haPocShared';
+import { isIpv4, rowsOf } from './haPocShared';
 
 const cell = 'py-1 pr-4 align-top';
 
@@ -13,8 +13,9 @@ const cell = 'py-1 pr-4 align-top';
  * `onEdit(name, text | null)`); they go with the next plan as hosts_entries. `stale`: they changed since
  * this plan. `editable` false: shown only.
  */
-export default function HostsTable({ rows, W, edits = {}, onEdit, editable = true, stale = false, testId = 'ha-plan-hosts' }) {
-  if (!Array.isArray(rows) || rows.length === 0) return null;
+export default function HostsTable({ rows: given, W, edits = {}, onEdit, editable = true, stale = false, testId = 'ha-plan-hosts' }) {
+  const rows = rowsOf(given);
+  if (rows.length === 0) return null;
   const usedBy = (list) => (Array.isArray(list) && list.length ? list.map((u) => W.usedBy[u] ?? u).join(', ') : '-');
   const byNode = (map) => {
     const pairs = Object.entries(map ?? {});

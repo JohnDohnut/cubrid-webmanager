@@ -1629,6 +1629,13 @@ export const CM = {
     minimize: 'Minimize',
     runningBar: (host) => `HA node add running on ${host}. Changes are blocked until it ends.`,
     showRun: 'Show',
+    pendingBar: (host) => `An HA job on ${host} may still be running. Changes are blocked until it is known to have ended.`,
+    pendingUnknown: 'Its state could not be read from CMS.',
+    pendingCheck: 'Check again',
+    busyTitle: 'Another HA job holds this group',
+    busyTask: { ha_add_nodes: 'HA node add', ha_apply_config: 'HA settings apply' },
+    busyOpen: 'Open that job',
+    busyNote: 'Wait until it ends, or open it on its host (undo it if it stopped).',
     stepTarget: 'Target',
     stepNewNodes: 'Nodes to add',
     stepReplicas: 'Existing nodes',
@@ -1882,9 +1889,12 @@ export const CM = {
   // POC (HA slave setup demo); not final wording.
   haSlavePoc: {
     pollFailing: (n, error) => `The job's state could not be read ${n} times in a row${error ? `: ${error}` : ''}.`,
-    pollFailingHint: 'The job may still be running on the server. Check the host connection or reload the page; to stop waiting, stop watching it (changes are allowed again and this window can be closed).',
+    pollFailingHint: 'The job may still be running on the server. Check the host connection or reload the page; to stop waiting, stop watching it (this window can be closed; changes stay blocked until the job is known to have ended).',
     stopWatching: 'Stop watching',
-    notWatchedNote: 'No longer watched. The job may still be running on the server; open the wizard on this host again to see it.',
+    stopWatchingConfirm: 'The job may still be running. Stop watching it here? Changes stay blocked until it is known to have ended (the bar at the bottom checks again).',
+    stopWatchingYes: 'Stop watching anyway',
+    keepWatching: 'Keep watching',
+    notWatchedNote: 'No longer watched. The job may still be running on the server; check it again from the bar at the bottom.',
     restartPendingTitle: 'Nodes whose processes still use the old host name settings',
     restartPendingNote: 'cub_master and the broker keep the settings they read when they started; the new ones apply when cub_master restarts, and for the broker with cubrid broker restart.',
     restartReason: {

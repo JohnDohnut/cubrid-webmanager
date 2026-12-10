@@ -9,6 +9,7 @@ import { FileService } from '@file/file.service';
 import { DatabaseInfoService } from '../info/database-info.service';
 import { HaService } from '@ha';
 import { HaJobRegistry } from '../../ha/ha-job-registry';
+import { HaGroupGuard } from '../../ha/ha-group-guard';
 import { DatabaseUserService } from '../user/database-user.service';
 import { DatabaseConfigService } from '../config/database-config.service';
 import { BrokerService } from '@broker';
@@ -147,6 +148,7 @@ describe('DatabaseLifecycleService', () => {
         HaService,
         // HaService keeps the add-nodes runs it starts (POC); none here.
         { provide: HaJobRegistry, useValue: { add: jest.fn(), list: jest.fn() } },
+        { provide: HaGroupGuard, useValue: { check: jest.fn(), started: jest.fn() } },
         {
           provide: BrokerService,
           useValue: mockBrokerService,

@@ -43,3 +43,10 @@ it('reads the full restart phases from the job steps: none without a full restar
   ]);
   expect(fullRestartPhases([{ id: 'full_stop', state: 'done' }, { id: 'full_stop', state: 'running' }])[0].state).toBe('running');
 });
+
+it('takes table fields that are not arrays, or hold null entries, as rows without them', async () => {
+  const { rowsOf, warningsBesideTables } = await import('./haPocShared');
+  expect(rowsOf({})).toEqual([]);
+  expect(rowsOf([null, { a: 1 }, 'x'])).toEqual([{ a: 1 }]);
+  expect(warningsBesideTables({ env_diffs: {}, ha_param_diffs: [null], hosts_table: 'x', archive_check: { databases: null }, warnings: ['w', null] })).toEqual(['w']);
+});

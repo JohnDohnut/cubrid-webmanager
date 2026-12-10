@@ -268,7 +268,8 @@ export class HaChangedKeyDto {
 /**
  * POC (HA settings apply, CMS ha_apply_config): applies the HA settings saved on a running group. `plan`
  * reads every node and says, key by key, whether a reload, a node restart or a full restart is needed (or
- * refuses); `run` does it. With restartLater the run applies nothing and leaves the restarts to the user.
+ * refuses); `run` does it. With restartLater (with the plan too) the run does only the reloads, which stop
+ * nothing, and records the restarts for the user (restart_pending); the next plan finds them again.
  */
 export class HaApplyConfigDto {
   @IsIn(['plan', 'run'])

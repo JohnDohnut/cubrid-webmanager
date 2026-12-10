@@ -4,6 +4,7 @@ import { HostService } from '@host';
 import { CmsHttpsClientService } from '@cms-https-client/cms-https-client.service';
 import { DatabaseUserService } from '@database/user/database-user.service';
 import { HaJobRegistry } from './ha-job-registry';
+import { HaGroupGuard } from './ha-group-guard';
 
 // POC (HA node add): what the ha_add_nodes tasks get from the wizard's requests.
 describe('HaService HA node add POC', () => {
@@ -11,6 +12,7 @@ describe('HaService HA node add POC', () => {
   let cmsClient: { postAuthenticated: jest.Mock };
   let isDbLoginActive: jest.Mock;
   let registry: { add: jest.Mock; list: jest.Mock };
+  let guard: { check: jest.Mock; started: jest.Mock };
   const host = {
     uid: 'h1', id: 'admin', address: '10.0.0.1', port: 8001, token: 't', alias: 'm',
     dbProfiles: {
@@ -27,6 +29,7 @@ describe('HaService HA node add POC', () => {
     cmsClient = { postAuthenticated: jest.fn().mockResolvedValue({ status: 'success', note: 'none', task: 'ha_add_nodes', uuid: 'u1', job_status: 'running' }) };
     isDbLoginActive = jest.fn();
     registry = { add: jest.fn(), list: jest.fn().mockResolvedValue([]) };
+    guard = { check: jest.fn().mockResolvedValue(null), started: jest.fn() };
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         HaService,
@@ -34,6 +37,7 @@ describe('HaService HA node add POC', () => {
         { provide: CmsHttpsClientService, useValue: cmsClient },
         { provide: DatabaseUserService, useValue: { isDbLoginActive } },
         { provide: HaJobRegistry, useValue: registry },
+        { provide: HaGroupGuard, useValue: guard },
       ],
     }).compile();
     service = module.get(HaService);
@@ -183,6 +187,47 @@ describe('HaService HA node add POC', () => {
     await expect(service.addNodes('user', 'h1', { action: 'plan', newNodes: [{ ...node('ns1'), role: 'slave' }], existingNodes: [] })).rejects.toBeTruthy();
   });
 
+  it('refuses a start while another job holds the group, as data, and tells the guard of each run', async () => {
+    const owner = { hostUid: 'h2', uuid: 'o1', task: 'ha_add_nodes', status: 'running' };
+    guard.check.mockResolvedValueOnce({ busy: true, error: 'busy', message: 'held', lock_owner: owner });
+    const req = { newNodes: [{ ...node('ns1'), role: 'slave' as const }], existingNodes: [node('hasl1')] };
+    expect(await service.addNodes('user', 'h1', { ...req, action: 'plan' })).toEqual({ busy: true, error: 'busy', message: 'held', lock_owner: owner });
+    expect(guard.check).toHaveBeenCalledWith('user', 'h1', ['ns1', 'hasl1'], expect.any(Function));
+    expect(cmsClient.postAuthenticated).not.toHaveBeenCalled();
+    await service.addNodes('user', 'h1', { ...req, action: 'run' });
+    expect(guard.started).toHaveBeenCalledWith('user', 'h1', 'add-nodes', 'u1', ['ns1', 'hasl1']);
+    // The guard reads a job's state with the status task of its kind, without the log.
+    const statusOf = guard.check.mock.calls[0][3];
+    cmsClient.postAuthenticated.mockClear();
+    cmsClient.postAuthenticated.mockResolvedValue({ status: 'success', note: 'none', task: 'ha_add_nodes_status', job_status: 'running' });
+    await statusOf('user2', 'h2', 'o1', 'add-nodes');
+    expect(sent()).toEqual(expect.objectContaining({ task: 'ha_add_nodes_status', uuid: 'o1', offset: String(Number.MAX_SAFE_INTEGER) }));
+  });
+
+  it('gives CMS\'s busy back as data, with the job that holds the lock when CMS names it', async () => {
+    cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'busy: job u0 is running', task: 'ha_add_nodes' });
+    const req = { action: 'plan' as const, newNodes: [{ ...node('ns1'), role: 'slave' as const }], existingNodes: [] };
+    expect(await service.addNodes('user', 'h1', req)).toMatchObject({ busy: true, error: 'busy', message: 'busy: job u0 is running' });
+    const owner = { host: 'nodeB', uuid: 'u0', task: 'ha_apply_config', status: 'rollback_blocked' };
+    cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'busy', task: 'ha_add_nodes', error: 'busy', message: 'held by u0', lock_owner: owner });
+    expect(await service.addNodes('user', 'h1', req)).toMatchObject({ busy: true, message: 'held by u0', lock_owner: owner });
+  });
+
+  it('refuses an HA settings apply while another job holds the group, and tells the guard of its run', async () => {
+    const owner = { hostUid: 'h2', uuid: 'o1', task: 'ha_add_nodes', status: 'running' };
+    guard.check.mockResolvedValueOnce({ busy: true, error: 'busy', message: 'held', lock_owner: owner });
+    expect(await service.applyConfig('user', 'h1', { action: 'plan', existingNodes: [node('hasl1')] })).toMatchObject({ busy: true, lock_owner: owner });
+    expect(guard.check).toHaveBeenCalledWith('user', 'h1', ['hasl1'], expect.any(Function));
+    expect(cmsClient.postAuthenticated).not.toHaveBeenCalled();
+    await service.applyConfig('user', 'h1', { action: 'run', existingNodes: [node('hasl1')] });
+    expect(guard.started).toHaveBeenCalledWith('user', 'h1', 'apply-config', 'u1', ['hasl1']);
+    const statusOf = guard.check.mock.calls[0][3];
+    cmsClient.postAuthenticated.mockClear();
+    cmsClient.postAuthenticated.mockResolvedValue({ status: 'success', note: 'none', task: 'ha_apply_config', job_status: 'running' });
+    await statusOf('user', 'h1', 'a1', 'apply-config');
+    expect(sent()).toEqual(expect.objectContaining({ task: 'ha_apply_config', action: 'status', uuid: 'a1' }));
+  });
+
   it('keeps no record of a plan', async () => {
     await service.addNodes('user', 'h1', { action: 'plan', newNodes: [{ ...node('nx1'), role: 'slave' }], existingNodes: [] });
     expect(registry.add).not.toHaveBeenCalled();
@@ -208,7 +253,7 @@ describe('HaService HA node add POC', () => {
     expect(sent()).toEqual(expect.objectContaining({ task: 'ha_add_nodes', action: 'cleanup', uuid: 'u1', new_nodes: [{ role: 'slave', ...cmsNode('nx1') }] }));
   });
 
-  it('plans an HA settings apply with the other nodes and the keys changed, and confirms the restarts only with run', async () => {
+  it('plans an HA settings apply with the other nodes, the keys changed and later, and confirms the restarts only with run', async () => {
     await service.applyConfig('user', 'h1', {
       action: 'plan',
       existingNodes: [node('hasl1')],
@@ -224,6 +269,7 @@ describe('HaService HA node add POC', () => {
       existing_nodes: [cmsNode('hasl1')],
       changed_keys: [{ host: 'm', file: 'cubrid_ha.conf', key: 'ha_apply_max_mem_size' }],
       master_active_idle_sec: '90',
+      restart_later: 'yes',
       auto_rollback: 'no',
       token: 't',
     });
