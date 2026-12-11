@@ -541,7 +541,8 @@ it('lists the jobs CMS says hold the HA lock, with NCA\'s record for the undo, t
     lock: '',
   });
   await render(haDb);
-  expect(mocks.status).not.toHaveBeenCalled();
+  // The held jobs are not asked one by one; only this NCA's other recent run is (for the recently ended list).
+  expect(mocks.status.mock.calls.map((c) => c[1])).toEqual(['old']);
   const row = (uuid) => container.querySelector(`[data-testid="ha-unfinished-${uuid}"]`);
   expect(row('j1').textContent).toContain('ns1');
   expect(row('j1').textContent).toContain('HA group stopped');
@@ -555,6 +556,37 @@ it('lists the jobs CMS says hold the HA lock, with NCA\'s record for the undo, t
   mocks.status.mockResolvedValue({ uuid: 'j9', action: 'run', job_status: 'interrupted', phase: 'done', steps: [], output: '' });
   await click([...row('j9').querySelectorAll('button')].find((b) => b.textContent === 'Open'));
   expect(container.querySelector('[data-testid="ha-no-record"]')).not.toBeNull();
+  expect(container.querySelector('[data-testid="ha-job-undo"]')).toBeNull();
+});
+
+it('lists this NCA\'s recently ended runs CMS no longer holds (lock forced off, undone with warnings) and opens their result', async () => {
+  mocks.heartbeat.mockResolvedValue(heartbeat('master'));
+  const now = Date.now();
+  const rec = (uuid, hoursAgo) => ({ uuid, action: 'run', startedAt: new Date(now - hoursAgo * 3600000).toISOString(), newNodes: [{ role: 'slave', host: `n-${uuid}`, sshPort: 22, osUser: 'cubrid', hostKeyFingerprint: 'SHA256:s' }], existingNodes: [] });
+  mocks.jobs.mockResolvedValue([rec('f1', 30), rec('w1', 2), rec('ok1', 1), rec('stale', 40), rec('h1j', 1)]);
+  mocks.held.mockResolvedValue({ jobs: [{ uuid: 'h1j', task: 'ha_add_nodes', action: 'run', job_status: 'interrupted', message: 'x; the rollback did not start (busy: held)' }], lock: '' });
+  const sec = (hoursAgo) => Math.floor((now - hoursAgo * 3600000) / 1000);
+  const states = {
+    // Started 30 hours ago, its lock forced off an hour ago: listed.
+    f1: { uuid: 'f1', job_status: 'force_unlocked', force_unlocked_from: 'interrupted', force_unlocked_at: sec(1), steps: [], output: 'forced log' },
+    w1: { uuid: 'w1', job_status: 'rolled_back', rollback_result: 'rolled_back_with_warnings', rollback_warnings: 'n1: HA does not run', ended_at: sec(1), steps: [], output: '' },
+    ok1: { uuid: 'ok1', job_status: 'success', ended_at: sec(1), steps: [], output: '' },
+    // Forced off more than a day ago: not listed.
+    stale: { uuid: 'stale', job_status: 'force_unlocked', force_unlocked_at: sec(30), steps: [], output: '' },
+  };
+  mocks.status.mockImplementation(async (_h, uuid) => states[uuid]);
+  await render(haDb);
+  const row = (uuid) => container.querySelector(`[data-testid="ha-recent-ended-${uuid}"]`);
+  expect(container.querySelector('[data-testid="ha-recent-ended"]').textContent).toContain('Recently ended node add jobs');
+  expect(row('f1').textContent).toContain('force_unlocked');
+  expect(row('w1').textContent).toContain('rolled_back · Every change was undone, with warnings to check');
+  expect(row('ok1')).toBeNull();
+  expect(row('stale')).toBeNull();
+  // A held job whose rollback did not start: said so in the unfinished list.
+  expect(container.querySelector('[data-testid="ha-unfinished-h1j-not-started"]').textContent)
+    .toBe('The rollback did not start (Another job holds the HA group lock)');
+  await click([...row('f1').querySelectorAll('button')].find((b) => b.textContent === 'See the result'));
+  expect(container.querySelector('[data-testid="ha-job-force-unlocked"]').textContent).toContain('was: interrupted');
   expect(container.querySelector('[data-testid="ha-job-undo"]')).toBeNull();
 });
 

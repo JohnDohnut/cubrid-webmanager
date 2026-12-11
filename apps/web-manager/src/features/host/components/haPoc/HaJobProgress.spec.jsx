@@ -133,6 +133,34 @@ it('offers the undo again a moment later when another job holds the lock, refuse
   expect(undo().textContent).toBe('Roll back again in a moment');
 });
 
+it('says a rollback that did not start, keeps the job as it was, and offers the way on by its reason', async () => {
+  mocks.rollback.mockReset();
+  mocks.rollback.mockResolvedValue({ uuid: 'u1', job_status: 'running' });
+  let job = { uuid: 'u1', action: 'run', job_status: 'interrupted', phase: 'done', error: 'interrupted', rollback_not_started: 'busy',
+    message: 'the job stopped without finishing; the rollback did not start (busy: nodeB holds it, port 8001 accepts connections)', steps: [], log: '' };
+  const setJob = (fn) => { job = typeof fn === 'function' ? fn(job) : fn; };
+  const nodes = { newNodes: [], existingNodes: [] };
+  const { Provider } = await import('react-redux');
+  const { configureStore } = await import('@reduxjs/toolkit');
+  const store = configureStore({ reducer: { host: () => ({ hosts: [] }), user: () => ({ preferences: { uiLocale: 'en' } }) } });
+  const show = (j) => act(async () => root.render(<Provider store={store}><HaJobProgress hostUid="h1" job={j} setJob={setJob} L={CM.haSlavePoc} W={CM.haAddSlave} causes={CM.haAddSlave.sshCauses} rollbackNodes={nodes} /></Provider>));
+  await show(job);
+  expect(container.querySelector('[data-testid="ha-job-rollback-not-started"]').textContent)
+    .toBe('The rollback did not start (Another job holds the HA group lock). The job is left as it was.');
+  expect(container.querySelector('[data-testid="ha-job-busy"]').textContent).toContain('the rollback did not start (busy: nodeB holds it, port 8001 accepts connections)');
+  const undo = () => container.querySelector('[data-testid="ha-job-undo"]');
+  expect(undo().textContent).toBe('Roll back again in a moment');
+  expect(undo().disabled).toBe(false);
+  // The lost host's lock: the takeover agreed first, for this undo.
+  await show({ ...job, rollback_not_started: '', message: 'x; the rollback did not start (lock_owner_unreachable: nodeZ does not answer)' });
+  expect(container.querySelector('[data-testid="ha-job-busy"]')).toBeNull();
+  expect(undo().textContent).toBe('Undo');
+  expect(undo().disabled).toBe(true);
+  await act(async () => container.querySelector('[data-testid="ha-job-lost-owner-confirm"] input, input[data-testid="ha-job-lost-owner-confirm"]').click());
+  await act(async () => undo().click());
+  expect(mocks.rollback).toHaveBeenCalledWith('h1', 'u1', nodes, [], { takeOverLostOwner: true });
+});
+
 it('takes an undone job as ended, and offers Undo again after a blocked one', async () => {
   const nodes = { newNodes: [], existingNodes: [] };
   const render = (job) => act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} rollbackNodes={nodes} recovery />));

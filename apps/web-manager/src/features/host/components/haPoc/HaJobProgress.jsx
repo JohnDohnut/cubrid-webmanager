@@ -3,7 +3,7 @@ import { hostApi } from '../../hostApi';
 import { Checkbox } from '../../../../components/ds/forms/Checkbox';
 import { Button } from '../../../../components/ds/foundation/Button';
 import { Typography } from '../../../../components/ds/foundation/Typography';
-import { ENDED_UNWELL, NOT_WATCHED, isJobGone, POC_RECOVERY, POLL_FAILURE_NOTICE, STATE_STYLE, UNDO_ON_REQUEST, errorText, fullRestartPhases, isJobLive, isPromoteStep, refusalText, rollbackWarnings, stepTitle } from './haPocShared';
+import { ENDED_UNWELL, NOT_WATCHED, isJobGone, POC_RECOVERY, POLL_FAILURE_NOTICE, STATE_STYLE, UNDO_ON_REQUEST, errorText, fullRestartPhases, isJobLive, isPromoteStep, notStartedMessage, refusalText, rollbackNotStarted, rollbackWarnings, stepTitle } from './haPocShared';
 import FailureSummary from './FailureSummary';
 import { useHaJobPolling } from './useHaJobPolling';
 import StageSteps from './StageSteps';
@@ -138,9 +138,12 @@ export default function HaJobProgress({
   const heldLock = !isJobLive(job) && job?.lock_held === true;
   // An undo CMS refused at the HA group lock because the host of the job holding it does not answer: tried again
   // only with the takeover agreed (CMS does not keep a run's agreement for its rollback).
-  const lostOwnerUndo = !live && job?.action === 'rollback' && job?.error === 'lock_owner_unreachable';
+  // A rollback that did not start: CMS left the job as it was (its state and buttons) and says why.
+  const notStarted = live ? '' : rollbackNotStarted(job);
+  const refusedUndo = (code) => !live && (notStarted === code || (job?.action === 'rollback' && job?.error === code));
+  const lostOwnerUndo = refusedUndo('lock_owner_unreachable');
   // An undo refused because another job holds the HA group lock (busy): offered again for a moment later.
-  const busyUndo = !live && job?.action === 'rollback' && job?.error === 'busy';
+  const busyUndo = refusedUndo('busy');
   const canUndo = Boolean(rollbackNodes) && (interrupted || heldLock || lostOwnerUndo || busyUndo || (recovery
     && (UNDO_ON_REQUEST.has(job?.job_status) || (job?.job_status === 'rollback_failed' && (unrestoredNodes.length > 0 || lostNodes.length > 0)))));
   const stalled = job?.job_status === 'fail' && job?.error === 'master_start_stalled';
@@ -280,7 +283,13 @@ export default function HaJobProgress({
         <span className="text-13">{L.databases}: {job.db_names.join(', ')}</span>
       )}
       {/* Refused because another job holds the HA group lock: that job, to open. */}
+      {notStarted && (
+        <span className="text-13 text-rose-600 dark:text-rose-300" data-testid="ha-job-rollback-not-started">{L.rollbackNotStarted(causes[notStarted]?.cause ?? notStarted)}</span>
+      )}
       {W && !live && job.error === 'busy' && !undoBusy && <BusyOwner busy={job} W={W} testId="ha-job-busy" />}
+      {W && notStarted === 'busy' && job.error !== 'busy' && !undoBusy && (
+        <BusyOwner busy={{ lock_owner: job.lock_owner, message: notStartedMessage(job) }} W={W} testId="ha-job-busy" />
+      )}
       {undoBusy && (W ? <BusyOwner busy={undoBusy} W={W} testId="ha-job-undo-busy" /> : (
         <span className="text-13 text-rose-600 dark:text-rose-300 break-all" data-testid="ha-job-undo-busy">{undoBusy.message}</span>
       ))}

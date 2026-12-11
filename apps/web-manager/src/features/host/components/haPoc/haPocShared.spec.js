@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { fullRestartPhases, isIpv4, newSshNode, nodeIpOk, pathProblems, sshTarget } from './haPocShared';
+import { endedAtMs, fullRestartPhases, isIpv4, isRecentEndedJob, newSshNode, nodeIpOk, notStartedMessage, pathProblems, rollbackNotStarted, sshTarget } from './haPocShared';
 
 it('splits a plan check failure by path, and leaves other texts alone', () => {
   expect(pathProblems('haslave cannot write: /d/ha_add_nodes_backup (/d is not writable) /d/hadb (/d is not writable) ')).toEqual([
@@ -68,4 +68,21 @@ it('lists a run that keeps the HA lock among the unfinished ones', async () => {
   // Its lock let go by force (CMS answers lock_held false): nothing to look at from the list.
   expect(isUnfinishedJob({ job_status: 'force_unlocked', lock_held: false })).toBe(false);
   expect(isUnfinishedJob({ job_status: 'fail', error: 'master_start_stalled' })).toBe(true);
+});
+
+it('reads why a rollback did not start from CMS\'s field, else from the message of its held jobs list', () => {
+  expect(rollbackNotStarted({ rollback_not_started: 'busy', message: 'the rollback did not start (lock_owner_unreachable: x)' })).toBe('busy');
+  expect(rollbackNotStarted({ message: 'stopped; the rollback did not start (lock_owner_unreachable: nodeZ does not answer)' })).toBe('lock_owner_unreachable');
+  expect(rollbackNotStarted({ message: 'stopped' })).toBe('');
+  expect(rollbackNotStarted(null)).toBe('');
+  expect(notStartedMessage({ message: 'a; the rollback did not start (busy: b)' })).toBe('the rollback did not start (busy: b)');
+});
+
+it('takes a job whose lock was forced off or that was undone with warnings as recently ended, by when it ended', () => {
+  expect(isRecentEndedJob({ job_status: 'force_unlocked' })).toBe(true);
+  expect(isRecentEndedJob({ job_status: 'rolled_back', rollback_result: 'rolled_back_with_warnings' })).toBe(true);
+  expect(isRecentEndedJob({ job_status: 'rolled_back', rollback_result: 'rolled_back' })).toBe(false);
+  expect(endedAtMs({ force_unlocked_at: 20, ended_at: 10 })).toBe(20000);
+  expect(endedAtMs({ ended_at: 10 })).toBe(10000);
+  expect(endedAtMs({})).toBeNull();
 });

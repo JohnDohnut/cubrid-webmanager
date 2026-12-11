@@ -43,6 +43,34 @@ export const refusalText = (res, causes = {}) => {
 export const rollbackWarnings = (job) => (job?.rollback_result === 'rolled_back_with_warnings' && typeof job.rollback_warnings === 'string'
   ? job.rollback_warnings.split('; ').map((w) => w.trim()).filter(Boolean)
   : []);
+
+const NOT_STARTED_TEXT = /the rollback did not start \(([a-z_]+)[:)]/;
+/**
+ * A rollback that did not start (refused or failed before it undid anything): CMS leaves the job as it was and
+ * names why (rollback_not_started: busy, lock_owner_unreachable, ...); its list of held jobs only has the message
+ * ("the rollback did not start (<code>: ...)"). The code, or ''.
+ */
+export const rollbackNotStarted = (job) => {
+  if (typeof job?.rollback_not_started === 'string' && job.rollback_not_started) return job.rollback_not_started;
+  const found = typeof job?.message === 'string' ? NOT_STARTED_TEXT.exec(job.message) : null;
+  return found ? found[1] : '';
+};
+/** The part of the message that says why the rollback did not start, or ''. */
+export const notStartedMessage = (job) => {
+  const at = typeof job?.message === 'string' ? job.message.indexOf('the rollback did not start') : -1;
+  return at >= 0 ? job.message.slice(at) : '';
+};
+
+// How long a job that ended unwell without holding the lock (its lock forced off, or undone with warnings) stays
+// in the list of recently ended jobs, to be opened again.
+export const RECENT_ENDED_MS = 24 * 60 * 60 * 1000;
+/** Such a job: CMS no longer lists it as held, and the screen would have no way to show its result again. */
+export const isRecentEndedJob = (st) => st?.job_status === 'force_unlocked' || st?.rollback_result === 'rolled_back_with_warnings';
+/** When it ended (epoch ms): its lock forced off, else its end; null when CMS gives neither. */
+export const endedAtMs = (st) => {
+  const sec = Number(st?.force_unlocked_at) > 0 ? Number(st.force_unlocked_at) : Number(st?.ended_at);
+  return sec > 0 ? sec * 1000 : null;
+};
 // Polls failed in a row before the screen says so (one a second).
 export const POLL_FAILURE_NOTICE = 5;
 
