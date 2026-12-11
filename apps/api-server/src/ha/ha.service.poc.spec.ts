@@ -307,6 +307,39 @@ describe('HaService HA node add POC', () => {
     expect(sent()).toEqual(expect.objectContaining({ clear_stale_locks: 'yes' }));
   });
 
+  it('takes over a lost host\'s group lock only with run and only when agreed, and keeps that for the rollback', async () => {
+    const base = { newNodes: [{ ...node('ns1'), role: 'slave' as const }], existingNodes: [] };
+    await service.addNodes('user', 'h1', { ...base, action: 'plan', takeOverLostOwner: true });
+    expect(JSON.parse(JSON.stringify(sent()))).not.toHaveProperty('take_over_lost_owner');
+    cmsClient.postAuthenticated.mockClear();
+    cmsClient.postAuthenticated.mockResolvedValue({ status: 'success', note: 'none', task: 'ha_add_nodes', uuid: 'r1' });
+    await service.addNodes('user', 'h1', { ...base, action: 'run', takeOverLostOwner: true });
+    expect(sent()).toEqual(expect.objectContaining({ take_over_lost_owner: 'yes' }));
+    expect(registry.add).toHaveBeenCalledWith('user', 'h1', expect.objectContaining({ uuid: 'r1', takeOverLostOwner: true }));
+    await service.addNodes('user', 'h1', { ...base, action: 'run' });
+    expect(registry.add).toHaveBeenLastCalledWith('user', 'h1', expect.not.objectContaining({ takeOverLostOwner: true }));
+  });
+
+  it('sends the lost host\'s takeover with a rollback when asked, or when its run was agreed to it', async () => {
+    const rb = { uuid: 'r1', newNodes: [], existingNodes: [node('hasl1')] };
+    await service.rollbackAddNodes('user', 'h1', rb);
+    expect(JSON.parse(JSON.stringify(sent()))).not.toHaveProperty('take_over_lost_owner');
+    cmsClient.postAuthenticated.mockClear();
+    await service.rollbackAddNodes('user', 'h1', { ...rb, takeOverLostOwner: true });
+    expect(sent()).toEqual(expect.objectContaining({ action: 'rollback', take_over_lost_owner: 'yes' }));
+    cmsClient.postAuthenticated.mockClear();
+    registry.list.mockResolvedValue([{ uuid: 'r1', takeOverLostOwner: true }, { uuid: 'r2' }]);
+    await service.rollbackAddNodes('user', 'h1', rb);
+    expect(sent()).toEqual(expect.objectContaining({ take_over_lost_owner: 'yes' }));
+    cmsClient.postAuthenticated.mockClear();
+    await service.rollbackAddNodes('user', 'h1', { ...rb, uuid: 'r2' });
+    expect(JSON.parse(JSON.stringify(sent()))).not.toHaveProperty('take_over_lost_owner');
+    cmsClient.postAuthenticated.mockClear();
+    registry.list.mockRejectedValue(new Error('unreadable'));
+    await service.rollbackAddNodes('user', 'h1', rb);
+    expect(JSON.parse(JSON.stringify(sent()))).not.toHaveProperty('take_over_lost_owner');
+  });
+
   it('keeps no record of a plan', async () => {
     await service.addNodes('user', 'h1', { action: 'plan', newNodes: [{ ...node('nx1'), role: 'slave' }], existingNodes: [] });
     expect(registry.add).not.toHaveBeenCalled();
