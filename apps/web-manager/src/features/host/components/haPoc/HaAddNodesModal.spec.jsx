@@ -24,6 +24,7 @@ import haAddNodesReducer, { haRunChanged, openHaAddNodes } from '../../haAddNode
 import { haRunLock } from '../../../../infrastructure/haRunLock';
 import { isAnyModalOpen } from '../../../../infrastructure/hooks/useAnyModalOpen';
 import HaAddNodesModal, { HA_RUN_HINT_KEY } from './HaAddNodesModal';
+import { ToastContext } from '../../../../infrastructure/context/toastContextValue';
 
 let container;
 let root;
@@ -133,6 +134,23 @@ it('forgets a run kept in this browser that has ended', async () => {
   expect(haRunLock()).toBeNull();
   expect(modal()).toBeNull();
   expect(localStorage.getItem(HA_RUN_HINT_KEY)).toBeNull();
+});
+
+it('drops a kept run CMS no longer has, releases the lock, and tells it once', async () => {
+  localStorage.setItem(HA_RUN_HINT_KEY, JSON.stringify({ hostUid: 'h1', uuid: 'r8' }));
+  mocks.status.mockResolvedValue({ uuid: 'r8', job_status: 'gone', phase: 'done', error: 'no_such_job', message: 'no such job: r8' });
+  const toast = { warning: vi.fn() };
+  await act(async () => root.render(<ToastContext.Provider value={toast}><Provider store={store}><HaAddNodesModal /></Provider></ToastContext.Provider>));
+  expect(haRunLock()).toBeNull();
+  expect(pendingBar()).toBeNull();
+  expect(localStorage.getItem(HA_RUN_HINT_KEY)).toBeNull();
+  expect(mocks.status).toHaveBeenCalledTimes(1);
+  expect(toast.warning).toHaveBeenCalledTimes(1);
+  expect(toast.warning.mock.calls[0][0]).toContain('hamaster');
+  // Rendered again (a new toast object): not told again, nor asked.
+  await act(async () => root.render(<ToastContext.Provider value={{ warning: toast.warning }}><Provider store={store}><HaAddNodesModal /></Provider></ToastContext.Provider>));
+  expect(toast.warning).toHaveBeenCalledTimes(1);
+  expect(mocks.status).toHaveBeenCalledTimes(1);
 });
 
 it('picks the run up again with a new wizard when it mounts again while the run goes on (back from another page)', async () => {

@@ -31,6 +31,18 @@ describe('HaGroupGuard', () => {
     expect(again).not.toHaveBeenCalled();
   });
 
+  it('forgets a job CMS no longer has: gone, or forgotten when its status said so', async () => {
+    guard.started('u1', 'hA', 'add-nodes', 'r1', []);
+    expect(await guard.check('u1', 'hA', [], jest.fn().mockResolvedValue({ job_status: 'gone' }))).toBeNull();
+    const again = jest.fn();
+    expect(await guard.check('u1', 'hA', [], again)).toBeNull();
+    expect(again).not.toHaveBeenCalled();
+    guard.started('u1', 'hA', 'add-nodes', 'r2', []);
+    guard.forget('r2');
+    expect(await guard.check('u1', 'hA', [], again)).toBeNull();
+    expect(again).not.toHaveBeenCalled();
+  });
+
   it('counts a stopped job that keeps its lock, and after a restart this user\'s kept runs of either kind', async () => {
     registry.recent.mockResolvedValue([{ hostUid: 'hA', kind: 'apply-config', record: { uuid: 'a1', newNodes: [], existingNodes: [{ host: 'nodeS' }] } }]);
     const statusOf = jest.fn().mockResolvedValue({ job_status: 'rollback_blocked' });

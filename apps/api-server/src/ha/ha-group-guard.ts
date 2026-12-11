@@ -55,6 +55,11 @@ export class HaGroupGuard {
     return kept.find((k) => k.record.uuid === uuid)?.hostUid;
   }
 
+  /** A job CMS no longer has (no such job): not looked at again. */
+  forget(uuid: string) {
+    this.runs.delete(uuid);
+  }
+
   started(userId: string, hostUid: string, kind: HaJobKind, uuid: string, nodes: string[]) {
     this.runs.set(uuid, { userId, hostUid, kind, nodes: nodes.filter(Boolean) });
   }

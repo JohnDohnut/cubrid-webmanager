@@ -26,4 +26,16 @@ describe('HaJobRegistry', () => {
     expect(await reg.list('u', 'other')).toEqual([]);
     expect(await reg.list('v', 'h')).toEqual([]);
   });
+
+  it('marks a run CMS no longer has, keeps it listed, and leaves it out of the recent runs', async () => {
+    const reg = new HaJobRegistry();
+    const now = new Date().toISOString();
+    await reg.add('u', 'h', { ...record('j1'), startedAt: now });
+    await reg.add('u', 'h', { ...record('j2'), startedAt: now });
+    expect(await reg.markGone('u', 'h', 'j1')).toBe(true);
+    expect(await reg.markGone('u', 'h', 'j1')).toBe(false);
+    expect(await reg.markGone('u', 'h', 'none')).toBe(false);
+    expect((await reg.list('u', 'h')).find((r) => r.uuid === 'j1')?.gone).toEqual(expect.any(String));
+    expect((await reg.recent('u', 0)).map((k) => k.record.uuid)).toEqual(['j2']);
+  });
 });

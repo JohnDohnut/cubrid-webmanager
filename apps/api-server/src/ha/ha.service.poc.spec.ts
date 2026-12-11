@@ -11,8 +11,8 @@ describe('HaService HA node add POC', () => {
   let service: HaService;
   let cmsClient: { postAuthenticated: jest.Mock };
   let isDbLoginActive: jest.Mock;
-  let registry: { add: jest.Mock; list: jest.Mock };
-  let guard: { check: jest.Mock; started: jest.Mock; hostOf: jest.Mock };
+  let registry: { add: jest.Mock; list: jest.Mock; markGone: jest.Mock };
+  let guard: { check: jest.Mock; started: jest.Mock; hostOf: jest.Mock; forget: jest.Mock };
   const host = {
     uid: 'h1', id: 'admin', address: '10.0.0.1', port: 8001, token: 't', alias: 'm',
     dbProfiles: {
@@ -28,8 +28,8 @@ describe('HaService HA node add POC', () => {
   beforeEach(async () => {
     cmsClient = { postAuthenticated: jest.fn().mockResolvedValue({ status: 'success', note: 'none', task: 'ha_add_nodes', uuid: 'u1', job_status: 'running' }) };
     isDbLoginActive = jest.fn();
-    registry = { add: jest.fn(), list: jest.fn().mockResolvedValue([]) };
-    guard = { check: jest.fn().mockResolvedValue(null), started: jest.fn(), hostOf: jest.fn().mockResolvedValue(undefined) };
+    registry = { add: jest.fn(), list: jest.fn().mockResolvedValue([]), markGone: jest.fn().mockResolvedValue(true) };
+    guard = { check: jest.fn().mockResolvedValue(null), started: jest.fn(), hostOf: jest.fn().mockResolvedValue(undefined), forget: jest.fn() };
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         HaService,
@@ -231,6 +231,26 @@ describe('HaService HA node add POC', () => {
     guard.hostOf.mockResolvedValue('h2');
     expect(await service.addNodesStatus('user', 'h1', { uuid: 'p1' })).toMatchObject({ lock_owner: { uuid: 'j2', hostUid: 'h2' } });
     expect(guard.hostOf).toHaveBeenCalledWith('user', 'j2');
+  });
+
+  it('answers a job CMS no longer has as gone, marks its record and makes the guard forget it', async () => {
+    cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'no such job: u9', task: 'ha_add_nodes_status' });
+    expect(await service.addNodesStatus('user', 'h1', { uuid: 'u9', offset: 0 })).toEqual({
+      uuid: 'u9', job_status: 'gone', phase: 'done', error: 'no_such_job', message: 'no such job: u9',
+    });
+    expect(registry.markGone).toHaveBeenCalledWith('user', 'h1', 'u9');
+    expect(guard.forget).toHaveBeenCalledWith('u9');
+    // The guard's own look at a job gets the same answer (not counted, not asked again).
+    guard.check.mockClear();
+    cmsClient.postAuthenticated.mockResolvedValue({ status: 'success', note: 'none', task: 'ha_add_nodes', uuid: 'p1', job_status: 'running' });
+    await service.addNodes('user', 'h1', { action: 'plan', newNodes: [{ ...node('ns1'), role: 'slave' }], existingNodes: [] });
+    const statusOf = guard.check.mock.calls[0][3];
+    cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'no such job: u8', task: 'ha_add_nodes_status' });
+    expect(await statusOf('user', 'h1', 'u8', 'add-nodes')).toMatchObject({ job_status: 'gone' });
+    expect(registry.markGone).toHaveBeenCalledWith('user', 'h1', 'u8');
+    // Any other failure stays an error.
+    cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'invalid uuid or offset', task: 'ha_add_nodes_status' });
+    await expect(service.addNodesStatus('user', 'h1', { uuid: 'bad', offset: 0 })).rejects.toBeTruthy();
   });
 
   it('asks CMS for the jobs that hold the HA lock, with the group lock\'s host when it is known', async () => {

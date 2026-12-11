@@ -655,6 +655,57 @@ it('keeps a resumed run whose state cannot be read, says so after a few tries, a
   }
 });
 
+it('stops asking about a run CMS no longer has, says so once, and releases it without an undo', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    recovery = true;
+    mocks.heartbeat.mockResolvedValue(heartbeat('master'));
+    mocks.jobs.mockResolvedValue([]);
+    mocks.status.mockResolvedValue(liveStatus);
+    resumeUuid = 'r9';
+    await render(haOne);
+    expect(container.querySelector('[data-testid="ha-job-steps"]').textContent).toContain('Check this server');
+    mocks.status.mockResolvedValue({ uuid: 'r9', job_status: 'gone', phase: 'done', error: 'no_such_job', message: 'no such job: r9' });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1100); });
+    expect(container.querySelectorAll('[data-testid="ha-job-gone"]')).toHaveLength(1);
+    // Ended, not only unwatched: the window forgets it and drops the lock.
+    expect(onRunChange).toHaveBeenLastCalledWith(null, undefined);
+    // The steps seen so far stay; no undo, and no more asking.
+    expect(container.querySelector('[data-testid="ha-job-steps"]').textContent).toContain('Check this server');
+    expect(container.querySelector('[data-testid="ha-job-undo"]')).toBeNull();
+    const asked = mocks.status.mock.calls.length;
+    for (let i = 0; i < 3; i += 1) await act(async () => { await vi.advanceTimersByTimeAsync(1100); });
+    expect(mocks.status.mock.calls.length).toBe(asked);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('shows a run found when the app opened that CMS no longer has as such, and releases it', async () => {
+  mocks.heartbeat.mockResolvedValue(heartbeat('master'));
+  mocks.jobs.mockResolvedValue([]);
+  mocks.status.mockResolvedValue({ uuid: 'r9', job_status: 'gone', phase: 'done', error: 'no_such_job', message: 'no such job: r9' });
+  resumeUuid = 'r9';
+  await render(haOne);
+  expect(container.querySelector('[data-testid="ha-job-gone"]').textContent).toBe('CMS has no such job (deleted, or another CMS now). Its status is no longer asked; its run mark and record were cleared.');
+  expect(onRunChange).toHaveBeenLastCalledWith(null);
+  expect(mocks.status).toHaveBeenCalledTimes(1);
+});
+
+it('leaves out of the list the runs CMS no longer has, asks no more about those marked so, and says it once', async () => {
+  mocks.heartbeat.mockResolvedValue(heartbeat('master'));
+  mocks.jobs.mockResolvedValue([
+    { uuid: 'u1', action: 'run', startedAt: 't', newNodes: [], existingNodes: [] },
+    { uuid: 'u2', action: 'run', startedAt: 't', newNodes: [], existingNodes: [], gone: 't2' },
+  ]);
+  mocks.status.mockResolvedValue({ uuid: 'u1', job_status: 'gone', phase: 'done', error: 'no_such_job', message: 'no such job: u1' });
+  await render(haDb);
+  expect(mocks.status).toHaveBeenCalledTimes(1);
+  expect(mocks.status.mock.calls[0][1]).toBe('u1');
+  expect(container.querySelector('[data-testid="ha-unfinished"]')).toBeNull();
+  expect(container.querySelector('[data-testid="ha-unfinished-gone"]').textContent).toBe('1 job(s) no longer in CMS (deleted, or another CMS now) were cleared from the list.');
+});
+
 it('takes a node IP only as IPv4, and checks the node over ssh at it', async () => {
   mocks.heartbeat.mockResolvedValue(heartbeat('master'));
   mocks.check.mockImplementation(okCheck);

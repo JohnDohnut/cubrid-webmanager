@@ -38,6 +38,9 @@ const HA_NODES_TASKS = {
 // ha_check_ssh: a key scan, the login methods and the login, about 50 s at most (v5); under the
 // browser's 60 s.
 const SSH_CHECK_TIMEOUT_MS = 55_000;
+// CMS's note when it has no job of that uuid (status, rollback, cleanup), and the state the screen gets for it.
+const NO_SUCH_JOB = 'no such job';
+const JOB_GONE = 'gone';
 
 type CmsPocRequest = { task: string } & Record<string, unknown>;
 
@@ -200,7 +203,29 @@ export class HaService extends BaseService {
     const request = kind === 'apply-config'
       ? this.pocRequest('ha_apply_config', { action: 'status', ...fields })
       : this.pocRequest(HA_NODES_TASKS.status, fields);
-    return this.pocCall(userId, hostUid, request) as Promise<{ job_status?: unknown; nodes?: unknown }>;
+    return this.withJobGone(userId, hostUid, uuid, kind, () => this.pocCall(userId, hostUid, request)) as Promise<{ job_status?: unknown; nodes?: unknown }>;
+  }
+
+  /**
+   * A job's status when CMS has no such job (its folder deleted, or the group made again with another CMS): an
+   * answer, job_status `gone`, instead of the failure, so the screen stops asking; the run is marked so in this
+   * host's records and the group guard forgets it. Any other failure stays an error.
+   */
+  private async withJobGone(userId: string, hostUid: string, uuid: string, kind: HaJobKind, call: () => Promise<unknown>) {
+    try {
+      return await call();
+    } catch (err) {
+      const note = err instanceof CmsError ? err.additionalData?.response?.note : undefined;
+      if (typeof note !== 'string' || !note.startsWith(NO_SUCH_JOB)) throw err;
+      this.groupGuard.forget(uuid);
+      await this.markGone(userId, hostUid, uuid, kind).catch(() => undefined);
+      return { uuid, job_status: JOB_GONE, phase: 'done', error: 'no_such_job', message: note };
+    }
+  }
+
+  /** Marks a run's record as gone (the records of its kind). */
+  private markGone(userId: string, hostUid: string, uuid: string, kind: HaJobKind) {
+    return kind === 'add-nodes' ? this.jobRegistry.markGone(userId, hostUid, uuid) : Promise.resolve(false);
   }
 
   private async pocCall(userId: string, hostUid: string, request: CmsPocRequest, timeoutMs?: number) {
@@ -357,10 +382,10 @@ export class HaService extends BaseService {
   /** POC: a job's state, its steps, the plan and the log after `offset` (CMS ha_add_nodes_status). */
   @HandleCmsErrors()
   async addNodesStatus(userId: string, hostUid: string, request: HaAddNodesJobDto) {
-    const res = await this.pocCall(userId, hostUid, this.pocRequest(HA_NODES_TASKS.status, {
+    const res = await this.withJobGone(userId, hostUid, request.uuid, 'add-nodes', () => this.pocCall(userId, hostUid, this.pocRequest(HA_NODES_TASKS.status, {
       uuid: request.uuid,
       offset: String(request.offset ?? 0),
-    }));
+    })));
     return this.withOwnerHost(userId, hostUid, res as Record<string, unknown>, false);
   }
 

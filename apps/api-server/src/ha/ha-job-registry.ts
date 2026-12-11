@@ -21,6 +21,8 @@ export interface HaJobRecord {
   startedAt: string;
   newNodes: HaJobNode[];
   existingNodes: HaJobNode[];
+  /** When CMS answered it has no such job (its folder deleted, or another CMS now): not asked again. */
+  gone?: string;
 }
 
 const KEEP = 20;
@@ -53,7 +55,7 @@ export class HaJobRegistry {
 
   /**
    * This user's runs on every host started since `sinceMs` (epoch ms), with the host and the kind of job
-   * (a file named <host>.apply-config.json holds settings apply runs).
+   * (a file named <host>.apply-config.json holds settings apply runs); not the runs CMS no longer has.
    */
   async recent(userId: string, sinceMs: number): Promise<{ hostUid: string; kind: 'add-nodes' | 'apply-config'; record: HaJobRecord }[]> {
     const dir = path.dirname(this.file(userId, 'x'));
@@ -76,7 +78,7 @@ export class HaJobRegistry {
       }
       for (const record of Array.isArray(records) ? records : []) {
         const started = Date.parse(record?.startedAt);
-        if (typeof record?.uuid === 'string' && Number.isFinite(started) && started >= sinceMs) {
+        if (typeof record?.uuid === 'string' && !record.gone && Number.isFinite(started) && started >= sinceMs) {
           found.push({ hostUid, kind: apply ? 'apply-config' : 'add-nodes', record });
         }
       }
@@ -89,5 +91,15 @@ export class HaJobRegistry {
     const records = [record, ...(await this.list(userId, hostUid)).filter((r) => r.uuid !== record.uuid)].slice(0, KEEP);
     await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
     await fs.writeFile(file, JSON.stringify(records), { encoding: 'utf8', mode: 0o600 });
+  }
+
+  /** Marks a run CMS no longer has (no such job): kept in the list as such, no longer asked about. */
+  async markGone(userId: string, hostUid: string, uuid: string): Promise<boolean> {
+    const records = await this.list(userId, hostUid);
+    const record = records.find((r) => r.uuid === uuid);
+    if (!record || record.gone) return false;
+    record.gone = new Date().toISOString();
+    await fs.writeFile(this.file(userId, hostUid), JSON.stringify(records), { encoding: 'utf8', mode: 0o600 });
+    return true;
   }
 }

@@ -16,6 +16,7 @@ export const STATE_STYLE = {
   rolled_back: 'text-slate-500',
   pending: 'text-slate-400',
   abandoned: 'text-amber-600',
+  gone: 'text-slate-500',
 };
 
 // How a job ends (ha_add_nodes_status job_status): done, or failed / cancelled and undone (or not
@@ -28,6 +29,10 @@ export const TERMINAL_JOB_STATES = new Set(['success', 'fail', 'failure', 'cance
 export const UNDO_ON_REQUEST = new Set(['interrupted', 'rollback_blocked']);
 // The screen stopped following the job (its state could not be read); CMS may still run it.
 export const NOT_WATCHED = 'not_watched';
+// CMS has no job of that uuid (its folder deleted, or the group made again with another CMS): the API server's
+// answer for CMS's "no such job"; nothing to watch or undo, its run mark and record are cleared.
+export const JOB_GONE = 'gone';
+export const isJobGone = (job) => job?.job_status === JOB_GONE;
 // Polls failed in a row before the screen says so (one a second).
 export const POLL_FAILURE_NOTICE = 5;
 

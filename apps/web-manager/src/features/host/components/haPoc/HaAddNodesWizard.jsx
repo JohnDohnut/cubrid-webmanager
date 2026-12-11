@@ -11,7 +11,7 @@ import { Typography } from '../../../../components/ds/foundation/Typography';
 import { Steps } from '../../../../components/ds/layout/Steps';
 import { useCM } from '../../../../constants/useCM';
 import SshTargetCard from './SshTargetCard';
-import { NOT_WATCHED, POC_RECOVERY, STATE_STYLE, errorText, isJobLive, isUnfinishedJob, unfinishedFromHeld, isSshConfirmed, newSshNode, nodeIpOk, pathProblems, stepTitle } from './haPocShared';
+import { NOT_WATCHED, POC_RECOVERY, STATE_STYLE, errorText, isJobGone, isJobLive, isUnfinishedJob, unfinishedFromHeld, isSshConfirmed, newSshNode, nodeIpOk, pathProblems, stepTitle } from './haPocShared';
 import BulkSshTools from './BulkSshTools';
 import SshProblem, { NodeLoginFailure } from './SshProblem';
 import PlanView from './PlanView';
@@ -114,6 +114,8 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
   const [unfinished, setUnfinished] = useState([]);
   // The HA group lock on this host held by a job of another node (not one of this host's jobs).
   const [groupLock, setGroupLock] = useState(null);
+  // Runs of this host's records CMS no longer has, found by the list (told once: their records are marked so).
+  const [goneDropped, setGoneDropped] = useState(0);
   const [resumed, setResumed] = useState(null);
 
   // The window around it learns when a run (or its undo) goes on and when it ends: changes are refused meanwhile.
@@ -133,12 +135,17 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
   useEffect(() => {
     let cancelled = false;
     const fromRecords = (records) => {
-      const recent = (Array.isArray(records) ? records : []).slice(0, RESUME_LOOKUP);
+      // A run CMS no longer has (marked gone) is not asked again.
+      const recent = (Array.isArray(records) ? records : []).filter((r) => r && !r.gone).slice(0, RESUME_LOOKUP);
       // The state only (offset past the log's end: no log).
       return Promise.all(recent.map((record) => hostApi.haAddNodesStatus(hostUid, record.uuid, Number.MAX_SAFE_INTEGER)
         .then((status) => ({ record, status }))
         .catch(() => null)))
-        .then((found) => found.filter((f) => f && isUnfinishedJob(f.status)));
+        .then((found) => {
+          const gone = found.filter((f) => f && isJobGone(f.status)).length;
+          if (gone > 0 && !cancelled) setGoneDropped(gone);
+          return found.filter((f) => f && isUnfinishedJob(f.status));
+        });
     };
     Promise.all([hostApi.haHeldJobs(hostUid).catch(() => null), hostApi.haAddNodesJobs(hostUid).catch(() => [])])
       .then(async ([held, records]) => {
@@ -179,6 +186,14 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
     ])
       .then(([status, records]) => {
         if (cancelled) return;
+        // CMS no longer has it: shown ended (its note), which also drops the mark and the lock.
+        if (isJobGone(status)) {
+          show(status, (Array.isArray(records) ? records : []).find((r) => r?.uuid === resumeUuid));
+          // Never live here, so the report above does not see it end: told now.
+          reportedRun.current = null;
+          onRunChange?.(null);
+          return;
+        }
         if (!isJobLive({ ...status, uuid: resumeUuid })) {
           onRunChange?.(null);
           return;
@@ -373,6 +388,7 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
       {step === STEP_TARGET && !runJob && (
         <>
           <UnfinishedJobs items={unfinished} onOpen={openItem} canOpen={canOpenItem} W={W} L={L} nodesOf={(r) => r.newNodes} error={startError} />
+          {goneDropped > 0 && <span className="text-13 text-slate-500" data-testid="ha-unfinished-gone">{W.goneDropped(goneDropped)}</span>}
           {groupLock && <BusyOwner busy={{ lock_owner: { ...groupLock, status: '' }, message: '' }} W={W} testId="ha-group-lock" />}
         </>
       )}
