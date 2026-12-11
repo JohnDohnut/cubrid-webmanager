@@ -584,7 +584,7 @@ it('lists this NCA\'s recently ended runs CMS no longer holds (lock forced off, 
   expect(row('stale')).toBeNull();
   // A held job whose rollback did not start: said so in the unfinished list.
   expect(container.querySelector('[data-testid="ha-unfinished-h1j-not-started"]').textContent)
-    .toBe('The rollback did not start (Another job holds the HA group lock)');
+    .toBe('The rollback did not start (Another HA job is running on this group)');
   await click([...row('f1').querySelectorAll('button')].find((b) => b.textContent === 'See the result'));
   expect(container.querySelector('[data-testid="ha-job-force-unlocked"]').textContent).toContain('was: interrupted');
   expect(container.querySelector('[data-testid="ha-job-undo"]')).toBeNull();

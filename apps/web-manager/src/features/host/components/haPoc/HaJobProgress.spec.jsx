@@ -146,7 +146,7 @@ it('says a rollback that did not start, keeps the job as it was, and offers the 
   const show = (j) => act(async () => root.render(<Provider store={store}><HaJobProgress hostUid="h1" job={j} setJob={setJob} L={CM.haSlavePoc} W={CM.haAddSlave} causes={CM.haAddSlave.sshCauses} rollbackNodes={nodes} /></Provider>));
   await show(job);
   expect(container.querySelector('[data-testid="ha-job-rollback-not-started"]').textContent)
-    .toBe('The rollback did not start (Another job holds the HA group lock). The job is left as it was.');
+    .toBe('The rollback did not start (Another HA job is running on this group). The job is left as it was.');
   expect(container.querySelector('[data-testid="ha-job-busy"]').textContent).toContain('the rollback did not start (busy: nodeB holds it, port 8001 accepts connections)');
   const undo = () => container.querySelector('[data-testid="ha-job-undo"]');
   expect(undo().textContent).toBe('Roll back again in a moment');

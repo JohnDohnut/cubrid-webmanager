@@ -1837,7 +1837,7 @@ export const CM = {
       confirm_required: { cause: 'Forcing the lock off needs a confirmation', todo: 'Check HA on every node by hand, then try again.' },
       no_such_job: { cause: 'CMS has no such job (deleted, or another CMS now)', todo: 'Nothing to do: its mark and record were cleared.' },
       stale_group_lock: { cause: 'Ended jobs left the HA group lock on nodes', todo: 'Get the plan again and agree to take the old locks over, then run.' },
-      busy: { cause: 'Another job holds the HA group lock', todo: 'Try again once that job has ended or been rolled back; if both started at the same moment, try again in a moment.' },
+      busy: { cause: 'Another HA job is running on this group', todo: 'Wait until it ends (or undo the one that stopped), then try again.' },
       lock_owner_unreachable: { cause: 'The host of the job holding the HA group lock does not answer', todo: 'If that host is lost or its job will not go on, get the plan again, confirm the host is lost, then run. For a rollback, confirm the same and roll back again. Nothing is taken over while that host answers.' },
       stale_apply_info: { cause: 'An earlier attempt to add a node with this name left its applied position (db_ha_apply_info) on an existing node', todo: 'Delete the records in the table below, then run again. A record marked not deletable can be deleted only after a role change makes that node the Master.' },
       account_no_shell: { cause: 'The account on the node has no login shell', todo: 'Check the account\'s login shell on the node.' },
