@@ -71,6 +71,24 @@ export const endedAtMs = (st) => {
   const sec = Number(st?.force_unlocked_at) > 0 ? Number(st.force_unlocked_at) : Number(st?.ended_at);
   return sec > 0 ? sec * 1000 : null;
 };
+// Only runs started in the last week are asked (a lock is forced off, or an undo done, after its run).
+const RECENT_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
+/**
+ * This NCA's runs (`records`, newest first) that ended unwell without holding the lock in the last day, apart
+ * from the ones listed already (`items`): { record, status } each, `fetchStatus(uuid)` asked for at most `limit`.
+ */
+export const findRecentEnded = (records, items, fetchStatus, limit) => {
+  const shown = new Set((Array.isArray(items) ? items : []).map((u) => u.record.uuid));
+  const now = Date.now();
+  const candidates = (Array.isArray(records) ? records : [])
+    .filter((r) => r && typeof r.uuid === 'string' && !r.gone && !shown.has(r.uuid) && now - Date.parse(r.startedAt) <= RECENT_LOOKBACK_MS)
+    .slice(0, limit);
+  return Promise.all(candidates.map((record) => fetchStatus(record.uuid)
+    .then((status) => ({ record, status }))
+    .catch(() => null)))
+    .then((found) => found.filter((f) => f && isRecentEndedJob(f.status)
+      && now - (endedAtMs(f.status) ?? Date.parse(f.record.startedAt)) <= RECENT_ENDED_MS));
+};
 // Polls failed in a row before the screen says so (one a second).
 export const POLL_FAILURE_NOTICE = 5;
 

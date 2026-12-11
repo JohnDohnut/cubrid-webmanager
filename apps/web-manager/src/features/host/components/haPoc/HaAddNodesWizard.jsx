@@ -11,7 +11,7 @@ import { Typography } from '../../../../components/ds/foundation/Typography';
 import { Steps } from '../../../../components/ds/layout/Steps';
 import { useCM } from '../../../../constants/useCM';
 import SshTargetCard from './SshTargetCard';
-import { NOT_WATCHED, POC_RECOVERY, RECENT_ENDED_MS, STATE_STYLE, endedAtMs, errorText, isJobGone, isJobLive, isRecentEndedJob, isUnfinishedJob, unfinishedFromHeld, isSshConfirmed, newSshNode, nodeIpOk, pathProblems, stepTitle } from './haPocShared';
+import { NOT_WATCHED, POC_RECOVERY, STATE_STYLE, errorText, findRecentEnded, isJobGone, isJobLive, isUnfinishedJob, unfinishedFromHeld, isSshConfirmed, newSshNode, nodeIpOk, pathProblems, stepTitle } from './haPocShared';
 import BulkSshTools from './BulkSshTools';
 import SshProblem, { NodeLoginFailure } from './SshProblem';
 import PlanView from './PlanView';
@@ -48,7 +48,6 @@ const STEP_SUMMARY = 4;
 const STEP_PROGRESS = 5;
 // How many of this host's latest runs are looked at for one still going or to undo.
 const RESUME_LOOKUP = 5;
-const RECENT_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
 const newJob = (res) => ({ uuid: res?.uuid, job_status: res?.job_status ?? 'running', steps: [], log: '', offset: 0 });
 const NONE = [];
 const ROLES = ['slave', 'replica'];
@@ -152,19 +151,6 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
           return found.filter((f) => f && isUnfinishedJob(f.status));
         });
     };
-    const recentEndedOf = (records, items) => {
-      const shown = new Set(items.map((u) => u.record.uuid));
-      const now = Date.now();
-      // Only runs started in the last week are asked (a lock is forced off, or an undo done, after its run).
-      const candidates = (Array.isArray(records) ? records : [])
-        .filter((r) => r && !r.gone && !shown.has(r.uuid) && now - Date.parse(r.startedAt) <= RECENT_LOOKBACK_MS)
-        .slice(0, RESUME_LOOKUP);
-      return Promise.all(candidates.map((record) => hostApi.haAddNodesStatus(hostUid, record.uuid, Number.MAX_SAFE_INTEGER)
-        .then((status) => ({ record, status }))
-        .catch(() => null)))
-        .then((found) => found.filter((f) => f && isRecentEndedJob(f.status)
-          && now - (endedAtMs(f.status) ?? Date.parse(f.record.startedAt)) <= RECENT_ENDED_MS));
-    };
     Promise.all([hostApi.haHeldJobs(hostUid).catch(() => null), hostApi.haAddNodesJobs(hostUid).catch(() => [])])
       .then(async ([held, records]) => {
         const fromCms = held && Array.isArray(held.jobs);
@@ -173,7 +159,7 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
         setUnfinished(items);
         const lock = held?.group_lock;
         setGroupLock(lock && typeof lock.uuid === 'string' && lock.uuid && !items.some((u) => u.record.uuid === lock.uuid) ? lock : null);
-        const ended = await recentEndedOf(records, items);
+        const ended = await findRecentEnded(records, items, (uuid) => hostApi.haAddNodesStatus(hostUid, uuid, Number.MAX_SAFE_INTEGER), RESUME_LOOKUP);
         if (!cancelled) setRecentEnded(ended);
       })
       .catch(() => { /* none to show */ });
