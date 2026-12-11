@@ -1970,6 +1970,7 @@ export const CM = {
     abandonedNone: 'Nothing left',
     lockHeldNote: 'This job keeps the HA lock until it is undone: other HA jobs are refused meanwhile.',
     forceUnlockButton: 'Recovered by hand: force unlock',
+    undoAgainLater: 'Roll back again in a moment',
     takeOverLostOwnerConfirm: 'The host that set the lock is lost — take it over and go on',
     forceUnlockTitle: 'Force unlock the HA lock',
     forceUnlockNote: 'Use this only after you brought HA back by hand. The changes left are not undone.',

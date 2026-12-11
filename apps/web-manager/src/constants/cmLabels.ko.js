@@ -2041,6 +2041,7 @@ export const CM_KO = {
     abandonedNone: '남은 것 없음',
     lockHeldNote: '이 작업이 되돌릴 때까지 HA 잠금을 쥐고 있어, 그동안 다른 HA 작업은 거절됨',
     forceUnlockButton: '직접 복구했음 — 잠금 강제 해제',
+    undoAgainLater: '잠시 뒤 다시 되돌리기',
     takeOverLostOwnerConfirm: '잠금을 건 서버를 잃었음을 확인함 — 넘겨받고 진행',
     forceUnlockTitle: 'HA 잠금 강제 해제',
     forceUnlockNote: 'HA를 직접 복구한 뒤에만 쓰세요. 남은 변경은 되돌리지 않습니다.',
