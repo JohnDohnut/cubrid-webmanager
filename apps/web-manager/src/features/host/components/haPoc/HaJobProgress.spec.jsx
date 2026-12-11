@@ -151,8 +151,22 @@ it('says a rollback that did not start, keeps the job as it was, and offers the 
   const undo = () => container.querySelector('[data-testid="ha-job-undo"]');
   expect(undo().textContent).toBe('Roll back again in a moment');
   expect(undo().disabled).toBe(false);
+  // CMS's own fields (c4919ac): the reason alone, and the job that refused it to open (not the job's own lock owner).
+  const hosted = configureStore({ reducer: { host: () => ({ hosts: [{ uid: 'h3', alias: 'apply-host' }] }), user: () => ({ preferences: { uiLocale: 'en' } }) } });
+  const refused = {
+    ...job, rollback_not_started_message: 'nodeC holds it', lock_owner: { host: 'self', uuid: 'own', task: 'ha_add_nodes', hostUid: 'h3' },
+    rollback_lock_owner: { host: 'nodeC', uuid: 'j3', task: 'ha_add_nodes', status: 'running', hostUid: 'h3' },
+  };
+  await act(async () => root.render(<Provider store={hosted}><HaJobProgress hostUid="h1" setJob={setJob} L={CM.haSlavePoc} W={CM.haAddSlave} causes={CM.haAddSlave.sshCauses} rollbackNodes={nodes} job={refused} /></Provider>));
+  const box = container.querySelector('[data-testid="ha-job-busy"]');
+  expect(box.textContent).toContain('nodeC holds it');
+  expect(box.textContent).not.toContain('the rollback did not start');
+  expect(container.querySelector('[data-testid="ha-job-busy-owner"]').textContent).toBe('HA node add · apply-host · running');
+  expect(container.querySelector('[data-testid="ha-job-busy-open"]')).not.toBeNull();
   // The lost host's lock: the takeover agreed first, for this undo.
-  await show({ ...job, rollback_not_started: '', message: 'x; the rollback did not start (lock_owner_unreachable: nodeZ does not answer)' });
+  // (An older CMS without the field: read from the message.)
+  const { rollback_not_started: _field, ...older } = job;
+  await show({ ...older, message: 'x; the rollback did not start (lock_owner_unreachable: nodeZ does not answer)' });
   expect(container.querySelector('[data-testid="ha-job-busy"]')).toBeNull();
   expect(undo().textContent).toBe('Undo');
   expect(undo().disabled).toBe(true);

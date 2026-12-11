@@ -51,12 +51,14 @@ const NOT_STARTED_TEXT = /the rollback did not start \(([a-z_]+)[:)]/;
  * ("the rollback did not start (<code>: ...)"). The code, or ''.
  */
 export const rollbackNotStarted = (job) => {
-  if (typeof job?.rollback_not_started === 'string' && job.rollback_not_started) return job.rollback_not_started;
+  // The field when CMS gives it (empty: the last rollback started), the message only from an older CMS.
+  if (typeof job?.rollback_not_started === 'string') return job.rollback_not_started;
   const found = typeof job?.message === 'string' ? NOT_STARTED_TEXT.exec(job.message) : null;
   return found ? found[1] : '';
 };
-/** The part of the message that says why the rollback did not start, or ''. */
+/** Why the rollback did not start: CMS's own field for it, else that part of the message; or ''. */
 export const notStartedMessage = (job) => {
+  if (typeof job?.rollback_not_started_message === 'string' && job.rollback_not_started_message) return job.rollback_not_started_message;
   const at = typeof job?.message === 'string' ? job.message.indexOf('the rollback did not start') : -1;
   return at >= 0 ? job.message.slice(at) : '';
 };

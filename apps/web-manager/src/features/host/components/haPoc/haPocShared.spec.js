@@ -76,6 +76,9 @@ it('reads why a rollback did not start from CMS\'s field, else from the message 
   expect(rollbackNotStarted({ message: 'stopped' })).toBe('');
   expect(rollbackNotStarted(null)).toBe('');
   expect(notStartedMessage({ message: 'a; the rollback did not start (busy: b)' })).toBe('the rollback did not start (busy: b)');
+  // CMS's field, when it gives one, decides (empty: the last rollback started), and its own message.
+  expect(rollbackNotStarted({ rollback_not_started: '', message: 'a; the rollback did not start (busy: b)' })).toBe('');
+  expect(notStartedMessage({ rollback_not_started_message: 'nodeB holds it', message: 'a; the rollback did not start (busy: nodeB holds it)' })).toBe('nodeB holds it');
 });
 
 it('takes a job whose lock was forced off or that was undone with warnings as recently ended, by when it ended', () => {
