@@ -431,11 +431,16 @@ export class HaService extends BaseService {
    * server knows by its uuid, or (`local`: CMS's own lock refused the request) the host asked.
    */
   private async withOwnerHost(userId: string, hostUid: string, res: Record<string, unknown>, local: boolean) {
-    const owner = res?.lock_owner as { uuid?: unknown; hostUid?: unknown } | undefined;
-    if (!owner || typeof owner !== 'object' || owner.hostUid) return res;
-    const known = typeof owner.uuid === 'string' && owner.uuid ? await this.groupGuard.hostOf(userId, owner.uuid) : undefined;
-    const found = known ?? (local ? hostUid : undefined);
-    return found ? { ...res, lock_owner: { ...owner, hostUid: found } } : res;
+    // lock_owner: the job's own (or the start's) refusing job; rollback_lock_owner: the one that refused its rollback.
+    let out = res;
+    for (const field of ['lock_owner', 'rollback_lock_owner']) {
+      const owner = res?.[field] as { uuid?: unknown; hostUid?: unknown } | undefined;
+      if (!owner || typeof owner !== 'object' || owner.hostUid) continue;
+      const known = typeof owner.uuid === 'string' && owner.uuid ? await this.groupGuard.hostOf(userId, owner.uuid) : undefined;
+      const found = known ?? (local ? hostUid : undefined);
+      if (found) out = { ...out, [field]: { ...owner, hostUid: found } };
+    }
+    return out;
   }
 
   /** POC: cancels the running job; with auto_rollback the script then undoes what it changed (CMS ha_add_nodes_cancel). */

@@ -286,9 +286,10 @@ export default function HaJobProgress({
       {notStarted && (
         <span className="text-13 text-rose-600 dark:text-rose-300" data-testid="ha-job-rollback-not-started">{L.rollbackNotStarted(causes[notStarted]?.cause ?? notStarted)}</span>
       )}
-      {W && !live && job.error === 'busy' && !undoBusy && <BusyOwner busy={job} W={W} testId="ha-job-busy" />}
-      {W && notStarted === 'busy' && job.error !== 'busy' && !undoBusy && (
-        <BusyOwner busy={{ lock_owner: job.lock_owner, message: notStartedMessage(job) }} W={W} testId="ha-job-busy" />
+      {W && !live && job.error === 'busy' && notStarted !== 'busy' && !undoBusy && <BusyOwner busy={job} W={W} testId="ha-job-busy" />}
+      {/* The rollback refused as busy: the job that refused it (rollback_lock_owner, not the job's own lock_owner), to open. */}
+      {W && notStarted === 'busy' && !undoBusy && (
+        <BusyOwner busy={{ lock_owner: job.rollback_lock_owner, message: notStartedMessage(job) }} W={W} testId="ha-job-busy" />
       )}
       {undoBusy && (W ? <BusyOwner busy={undoBusy} W={W} testId="ha-job-undo-busy" /> : (
         <span className="text-13 text-rose-600 dark:text-rose-300 break-all" data-testid="ha-job-undo-busy">{undoBusy.message}</span>

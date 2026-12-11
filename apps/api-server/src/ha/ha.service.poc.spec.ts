@@ -231,6 +231,13 @@ describe('HaService HA node add POC', () => {
     guard.hostOf.mockResolvedValue('h2');
     expect(await service.addNodesStatus('user', 'h1', { uuid: 'p1' })).toMatchObject({ lock_owner: { uuid: 'j2', hostUid: 'h2' } });
     expect(guard.hostOf).toHaveBeenCalledWith('user', 'j2');
+    // A rollback that did not start: the job that refused it, apart from the job's own lock owner.
+    guard.hostOf.mockImplementation(async (_u, uuid) => (uuid === 'j3' ? 'h3' : undefined));
+    cmsClient.postAuthenticated.mockResolvedValue({ status: 'success', note: 'none', task: 'ha_add_nodes_status', job_status: 'interrupted', rollback_not_started: 'busy',
+      lock_owner: { host: 'nodeB', uuid: 'j2', task: 'ha_add_nodes', status: 'running' }, rollback_lock_owner: { host: 'nodeC', uuid: 'j3', task: 'ha_apply_config', status: 'running' } });
+    const res = await service.addNodesStatus('user', 'h1', { uuid: 'p1' }) as { lock_owner: object; rollback_lock_owner: object };
+    expect(res.rollback_lock_owner).toEqual({ host: 'nodeC', uuid: 'j3', task: 'ha_apply_config', status: 'running', hostUid: 'h3' });
+    expect(res.lock_owner).not.toHaveProperty('hostUid');
   });
 
   it('answers a job CMS no longer has as gone, marks its record and makes the guard forget it', async () => {
