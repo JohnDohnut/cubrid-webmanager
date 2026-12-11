@@ -3,25 +3,27 @@ import { hostApi } from '../../hostApi';
 import { Checkbox } from '../../../../components/ds/forms/Checkbox';
 import { Button } from '../../../../components/ds/foundation/Button';
 import { Typography } from '../../../../components/ds/foundation/Typography';
-import { ENDED_UNWELL, NOT_WATCHED, isJobGone, POC_RECOVERY, POLL_FAILURE_NOTICE, STATE_STYLE, UNDO_ON_REQUEST, errorText, fullRestartPhases, isJobLive, isPromoteStep, stepTitle } from './haPocShared';
+import { ENDED_UNWELL, NOT_WATCHED, isJobGone, POC_RECOVERY, POLL_FAILURE_NOTICE, STATE_STYLE, UNDO_ON_REQUEST, errorText, fullRestartPhases, isJobLive, isPromoteStep, refusalText, rollbackWarnings, stepTitle } from './haPocShared';
 import FailureSummary from './FailureSummary';
 import { useHaJobPolling } from './useHaJobPolling';
 import StageSteps from './StageSteps';
 import SshProblem, { NodeLoginFailure } from './SshProblem';
 import RelogModal from './RelogModal';
 import AbandonNodeModal from './AbandonNodeModal';
+import ForceUnlockModal from './ForceUnlockModal';
+import StaleRecords from './StaleRecords';
 import BusyOwner from './BusyOwner';
 import ReplicationChecks from './ReplicationChecks';
 
 // The job's task: node add by default; the HA settings apply passes its own.
-const ADD_NODES_API = { status: hostApi.haAddNodesStatus, cancel: hostApi.haAddNodesCancel, rollback: hostApi.haAddNodesRollback };
+const ADD_NODES_API = { status: hostApi.haAddNodesStatus, cancel: hostApi.haAddNodesCancel, rollback: hostApi.haAddNodesRollback, forceUnlock: hostApi.haAddNodesForceUnlock };
 
 /**
  * A run's state, its steps under their stage groups, the log and cancel; for
  * a finished run, the cleanup of the old database folders it moved aside on
  * the new nodes (`cleanupNodes`: their logins, which that request needs
  * again). `promoting`: a single server's promotion is part of the run.
- * `recovery`: undo and cleanup shown (off in the POC, see POC_RECOVERY). `api`: { status, cancel, rollback }
+ * `recovery`: undo and cleanup shown (off in the POC, see POC_RECOVERY). `api`: { status, cancel, rollback, forceUnlock }
  * of the job's task. `stalledNote`: what the undo of a stalled full restart does, when not the node add's.
  */
 export default function HaJobProgress({
@@ -43,6 +45,9 @@ export default function HaJobProgress({
   // A node gone for good the user is asked about leaving out of the undo, and the nodes the next undo leaves out.
   const [abandonAsk, setAbandonAsk] = useState(null);
   const [abandoning, setAbandoning] = useState([]);
+  // The forced release of the job's HA lock: asked (its confirm window), and its request on its way.
+  const [forceAsk, setForceAsk] = useState(false);
+  const [forcing, setForcing] = useState(false);
   const logRef = useRef(null);
   useHaJobPolling(hostUid, job, setJob, api.status);
 
@@ -52,17 +57,56 @@ export default function HaJobProgress({
   }, [job?.log]);
 
   const live = isJobLive(job);
+  // An answer about the job itself: CMS no longer has it (gone: shown so, nothing more asked), or CMS refused the
+  // request by a code (its words); true when it was one of those.
+  const tookAnswer = (res) => {
+    if (isJobGone(res)) {
+      setJob((prev) => ({ ...prev, ...res, requestError: null }));
+      return true;
+    }
+    if (res?.refused) {
+      setJob((prev) => ({ ...prev, requestError: refusalText(res, causes) }));
+      return true;
+    }
+    return false;
+  };
   const cancel = async () => {
     try {
       const res = await api.cancel(hostUid, job.uuid);
+      if (tookAnswer(res)) return;
       setJob((prev) => ({ ...prev, phase: res?.phase ?? prev.phase }));
     } catch (err) {
       setJob((prev) => ({ ...prev, requestError: errorText(err) }));
     }
   };
+  // After HA was brought back by hand: the job's lock on this server goes, nothing of it undone.
+  const forceUnlock = async () => {
+    setForceAsk(false);
+    setForcing(true);
+    try {
+      const res = await api.forceUnlock(hostUid, job.uuid);
+      if (tookAnswer(res)) return;
+      setJob((prev) => ({
+        ...prev,
+        job_status: 'force_unlocked',
+        phase: 'done',
+        lock_held: false,
+        force_unlocked_from: res?.previous_status || prev.job_status,
+        requestError: null,
+      }));
+    } catch (err) {
+      setJob((prev) => ({ ...prev, requestError: errorText(err) }));
+    } finally {
+      setForcing(false);
+    }
+  };
   const cleanupOld = async () => {
     try {
       const res = await hostApi.haAddNodesCleanup(hostUid, job.uuid, cleanupNodes);
+      if (tookAnswer(res)) {
+        setCleanup(null);
+        return;
+      }
       setCleanup(res?.login_failed ? { loginFailed: res } : { done: true, res });
     } catch (err) {
       setCleanup({ error: errorText(err) });
@@ -116,6 +160,8 @@ export default function HaJobProgress({
       }
       setUndoLoginFailure(null);
       setRetryHosts([]);
+      // Refused (a node left out still answers) or the job gone: the job's state stays as it was.
+      if (tookAnswer(res)) return;
       setJob((prev) => ({ ...prev, job_status: 'running', phase: 'rollback', requestError: null }));
     } catch (err) {
       setJob((prev) => ({ ...prev, requestError: errorText(err) }));
@@ -142,6 +188,7 @@ export default function HaJobProgress({
   const currentTitle = current ? stepTitle(current, L.stepTitles) : job.step;
   const where = [job.step_node, job.step_db].filter(Boolean).join(' · ');
   const phases = fullRestartPhases(steps);
+  const warnings = rollbackWarnings(job);
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center gap-3 text-13">
@@ -157,6 +204,23 @@ export default function HaJobProgress({
       {heldLock && !blocked && !interrupted && (
         <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-job-lock-held">{L.lockHeldNote}</span>
       )}
+      {/* The way out when the undo cannot finish: HA brought back by hand, then the lock let go (no record needed). */}
+      {heldLock && (
+        <div>
+          <Button size="sm" variant="secondary" onClick={() => setForceAsk(true)} disabled={forcing || undoing} data-testid="ha-job-force-unlock">{L.forceUnlockButton}</Button>
+        </div>
+      )}
+      {forceAsk && <ForceUnlockModal L={L} onCancel={() => setForceAsk(false)} onConfirm={forceUnlock} />}
+      {job.job_status === 'force_unlocked' && (
+        <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-job-force-unlocked">{L.forceUnlockedNote(job.force_unlocked_from)}</span>
+      )}
+      {warnings.length > 0 && (
+        <div className="flex flex-col gap-1 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10 text-13" data-testid="ha-job-rollback-warnings">
+          <Typography variant="label">{L.rollbackWarningsTitle}</Typography>
+          {warnings.map((w) => <span key={w} className="break-words">{w}</span>)}
+        </div>
+      )}
+      <StaleRecords rows={job.stale_records} L={L} testId="ha-job-stale-records" />
       {interrupted && rollbackNodes && <span className="text-13 text-amber-700 dark:text-amber-300">{L.interruptedNote}</span>}
       {blocked && (
         <div className="flex flex-col gap-2 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10 text-13" data-testid="ha-job-blocked">

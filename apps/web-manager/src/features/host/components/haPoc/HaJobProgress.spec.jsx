@@ -2,12 +2,12 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ rollback: vi.fn() }));
+const mocks = vi.hoisted(() => ({ rollback: vi.fn(), cancel: vi.fn(), forceUnlock: vi.fn() }));
 vi.hoisted(() => {
   window.matchMedia ??= () => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined });
 });
 vi.mock('../../../../api/apiClient', () => ({ default: { defaults: { headers: { common: {} } } } }));
-vi.mock('../../hostApi', () => ({ hostApi: { haAddNodesRollback: mocks.rollback } }));
+vi.mock('../../hostApi', () => ({ hostApi: { haAddNodesRollback: mocks.rollback, haAddNodesCancel: mocks.cancel, haAddNodesForceUnlock: mocks.forceUnlock } }));
 import HaJobProgress from './HaJobProgress';
 import { CM } from '../../../../constants/cmLabels';
 
@@ -421,4 +421,100 @@ it('offers the undo of a failed run that keeps the HA lock, and says why', async
   // One that does not keep it: no undo in the POC.
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...job, lock_held: false }} setJob={() => {}} L={CM.haSlavePoc} rollbackNodes={{ newNodes: [], existingNodes: [] }} />));
   expect(container.querySelector('[data-testid="ha-job-undo"]')).toBeNull();
+});
+
+const withStore = async (node) => {
+  const { Provider } = await import('react-redux');
+  const { configureStore } = await import('@reduxjs/toolkit');
+  const store = configureStore({ reducer: { user: () => ({ preferences: { uiLocale: 'en' } }) } });
+  return <Provider store={store}>{node}</Provider>;
+};
+
+it('lets go of a held lock by force after the user agrees, also without the job\'s record, and says what it means', async () => {
+  let job = { uuid: 'u1', action: 'run', job_status: 'rollback_failed', phase: 'done', steps: [], log: '', error: 'rollback_incomplete', lock_held: true, changes: [] };
+  const setJob = (fn) => { job = typeof fn === 'function' ? fn(job) : fn; };
+  const show = async () => {
+    const el = await withStore(<HaJobProgress hostUid="h1" job={job} setJob={setJob} L={CM.haSlavePoc} causes={CM.haAddSlave.sshCauses} sshLabels={CM.haAddSlave.sshLabels} />);
+    await act(async () => root.render(el));
+  };
+  mocks.forceUnlock.mockReset().mockResolvedValue({ uuid: 'u1', job_status: 'force_unlocked', previous_status: 'rollback_failed' });
+  await show();
+  await act(async () => container.querySelector('[data-testid="ha-job-force-unlock"]').click());
+  const dialog = document.querySelector('[data-testid="ha-force-unlock-modal"]');
+  expect(dialog.querySelector('[data-testid="ha-force-unlock-note"]').textContent).toBe('Use this only after you brought HA back by hand. The changes left are not undone.');
+  const go = dialog.querySelector('[data-testid="ha-force-unlock-go"]');
+  expect(go.disabled).toBe(true);
+  await act(async () => dialog.querySelector('input[type="checkbox"]').click());
+  await act(async () => go.click());
+  expect(mocks.forceUnlock).toHaveBeenCalledWith('h1', 'u1');
+  expect(job).toMatchObject({ job_status: 'force_unlocked', lock_held: false, force_unlocked_from: 'rollback_failed' });
+  await show();
+  expect(container.querySelector('[data-testid="ha-job-force-unlocked"]').textContent).toContain('(was: rollback_failed)');
+  expect(container.querySelector('[data-testid="ha-job-force-unlock"]')).toBeNull();
+  // Still a run that ended unwell: what it changed stays shown.
+  expect(container.querySelector('[data-testid="ha-failure"]')).not.toBeNull();
+
+  // Refused while it runs: its words, the job left as it was.
+  job = { uuid: 'u2', action: 'run', job_status: 'interrupted', phase: 'done', steps: [], log: '', lock_held: true };
+  mocks.forceUnlock.mockResolvedValue({ refused: true, error: 'job_running', message: 'the job is still running: u2' });
+  await show();
+  await act(async () => container.querySelector('[data-testid="ha-job-force-unlock"]').click());
+  await act(async () => document.querySelector('[data-testid="ha-force-unlock-modal"] input[type="checkbox"]').click());
+  await act(async () => document.querySelector('[data-testid="ha-force-unlock-go"]').click());
+  expect(job.job_status).toBe('interrupted');
+  expect(job.requestError).toBe('The job is still running: Cancel it, wait for its end, then try again.');
+});
+
+it('keeps a job as it was when its undo or cancel is refused, and shows a job CMS no longer has as such', async () => {
+  let job = { uuid: 'u1', action: 'rollback', job_status: 'rollback_blocked', phase: 'done', steps: [], log: '', lock_held: true, blocked_node: 'haxs1' };
+  const setJob = (fn) => { job = typeof fn === 'function' ? fn(job) : fn; };
+  const show = async () => { const el = await withStore(<HaJobProgress hostUid="h1" job={job} setJob={setJob} L={CM.haSlavePoc} causes={CM.haAddSlave.sshCauses} rollbackNodes={{ newNodes: [], existingNodes: [] }} />); await act(async () => root.render(el)); };
+  mocks.rollback.mockReset().mockResolvedValue({ refused: true, error: 'abandon_node_alive', message: 'haxs1 answers on the network' });
+  await show();
+  await act(async () => container.querySelector('[data-testid="ha-job-blocked-undo"]').click());
+  expect(job.job_status).toBe('rollback_blocked');
+  expect(job.requestError).toContain('The node answers on the network (it is not gone)');
+
+  job = { uuid: 'u3', action: 'run', job_status: 'running', phase: 'run', steps: [], log: '' };
+  mocks.cancel.mockReset().mockResolvedValue({ refused: true, error: 'job_not_running', message: 'no such running job: u3' });
+  await show();
+  await act(async () => [...container.querySelectorAll('button')].find((b) => b.textContent === 'Cancel').click());
+  expect(job.job_status).toBe('running');
+  expect(job.requestError).toContain('The job has already ended: nothing to cancel');
+  mocks.cancel.mockResolvedValue({ uuid: 'u3', job_status: 'gone', phase: 'done', error: 'no_such_job', message: 'no such running job: u3' });
+  await act(async () => [...container.querySelectorAll('button')].find((b) => b.textContent === 'Cancel').click());
+  expect(job.job_status).toBe('gone');
+  await show();
+  expect(container.querySelector('[data-testid="ha-job-gone"]')).not.toBeNull();
+});
+
+it('lists the warnings of a rollback that undid everything, after an undo on request or an automatic one', async () => {
+  const warn = 'hasl1: not checked, HA did not fully run there when the job started (stopped); hasl2: HA does not run now (no cub_master)';
+  const asked = { uuid: 'u1', action: 'rollback', job_status: 'rolled_back', phase: 'done', steps: [], log: '', rollback_result: 'rolled_back_with_warnings', rollback_warnings: warn };
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={asked} setJob={() => {}} L={CM.haSlavePoc} />));
+  const box = container.querySelector('[data-testid="ha-job-rollback-warnings"]');
+  expect([...box.querySelectorAll('span')].map((s) => s.textContent)).toEqual([
+    'hasl1: not checked, HA did not fully run there when the job started (stopped)',
+    'hasl2: HA does not run now (no cub_master)',
+  ]);
+  const auto = { uuid: 'u2', action: 'run', job_status: 'fail', phase: 'done', steps: [], log: '', auto_rollback: 'yes', auto_rollback_result: 'rolled_back', rollback_result: 'rolled_back_with_warnings', rollback_warnings: 'hasl1: x' };
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={auto} setJob={() => {}} L={CM.haSlavePoc} />));
+  expect(container.querySelector('[data-testid="ha-job-rollback-warnings"]').textContent).toContain('hasl1: x');
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...asked, rollback_result: 'rolled_back' }} setJob={() => {}} L={CM.haSlavePoc} />));
+  expect(container.querySelector('[data-testid="ha-job-rollback-warnings"]')).toBeNull();
+});
+
+it('lists the records an earlier node of the same name left, and which cannot be deleted off the Master', async () => {
+  const job = {
+    uuid: 'u1', action: 'run', job_status: 'fail', phase: 'done', steps: [], log: '', error: 'stale_apply_info',
+    stale_records: [
+      { node: 'hamaster', role: 'master', kind: 'row', db: 'hadb', path: '/c/hadb_hax', deletable: true },
+      { node: 'hasl1', role: 'slave', kind: 'row', db: 'hadb', path: '/c/hadb_hax', deletable: false },
+      { node: 'hasl1', role: 'slave', kind: 'folder', db: '', path: '/c/hadb_hax', deletable: true },
+    ],
+  };
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} />));
+  expect(container.querySelector('[data-testid="ha-job-stale-records-hamaster-row"]').textContent).toBe('hamasterMasterApplied position (db_ha_apply_info) · hadb/c/hadb_haxYes');
+  expect(container.querySelector('[data-testid="ha-job-stale-records-hasl1-row"]').textContent).toContain('Not unless it is the Master (needs a role change)');
+  expect(container.querySelector('[data-testid="ha-job-stale-records-hasl1-folder"]').textContent).toBe('hasl1SlaveReplication log folder/c/hadb_haxYes');
 });

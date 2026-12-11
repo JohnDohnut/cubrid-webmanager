@@ -277,6 +277,49 @@ describe('HaService HA node add POC', () => {
     await expect(service.addNodesStatus('user', 'h1', { uuid: 'bad', offset: 0 })).rejects.toBeTruthy();
   });
 
+  it('takes CMS\'s no_such_job field first, and its note only without the field, on every call of a job', async () => {
+    // The field: also cancel, whose note does not say "no such job".
+    cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'no such running job: c1', task: 'ha_add_nodes_cancel', error: 'no_such_job' });
+    expect(await service.cancelAddNodes('user', 'h1', { uuid: 'c1' })).toMatchObject({ uuid: 'c1', job_status: 'gone' });
+    cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'no such job: c2', task: 'ha_add_nodes', error: 'no_such_job' });
+    expect(await service.rollbackAddNodes('user', 'h1', { uuid: 'c2', newNodes: [], existingNodes: [] })).toMatchObject({ job_status: 'gone' });
+    expect(await service.cleanupAddNodes('user', 'h1', { uuid: 'c2', newNodes: [] })).toMatchObject({ job_status: 'gone' });
+    // Another code wins over the note.
+    cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'no such job: c3', task: 'ha_add_nodes_status', error: 'other' });
+    await expect(service.addNodesStatus('user', 'h1', { uuid: 'c3' })).rejects.toBeTruthy();
+  });
+
+  it('gives a cancel of an ended job and a rollback leaving out a node that answers back as refusals, as data', async () => {
+    cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'no such running job: c1', task: 'ha_add_nodes_cancel', error: 'job_not_running' });
+    expect(await service.cancelAddNodes('user', 'h1', { uuid: 'c1' })).toEqual({ refused: true, error: 'job_not_running', message: 'no such running job: c1', error_action: undefined });
+    cmsClient.postAuthenticated.mockResolvedValue({
+      status: 'failure', note: 'ns1 answers', task: 'ha_add_nodes', error: 'abandon_node_alive', message: 'ns1 answers on the network', error_action: 'Give its account',
+    });
+    expect(await service.rollbackAddNodes('user', 'h1', { uuid: 'c1', newNodes: [], existingNodes: [], abandonNodes: ['ns1'] }))
+      .toEqual({ refused: true, error: 'abandon_node_alive', message: 'ns1 answers on the network', error_action: 'Give its account' });
+    expect(registry.markGone).not.toHaveBeenCalled();
+    // The same for a settings apply job.
+    cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'no such running job: a1', task: 'ha_apply_config', error: 'job_not_running' });
+    expect(await service.cancelApplyConfig('user', 'h1', { uuid: 'a1' })).toMatchObject({ refused: true, error: 'job_not_running' });
+    cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'no such job: a2', task: 'ha_apply_config', error: 'no_such_job' });
+    expect(await service.rollbackApplyConfig('user', 'h1', { uuid: 'a2', existingNodes: [] })).toMatchObject({ job_status: 'gone' });
+    expect(registry.markGone).toHaveBeenCalledWith('user', 'h1', 'a2', 'apply-config');
+  });
+
+  it('lets go of a stopped job\'s lock with confirm=yes, by its kind\'s task, and forgets it; refused while it runs', async () => {
+    cmsClient.postAuthenticated.mockResolvedValue({ status: 'success', note: 'none', task: 'ha_add_nodes', uuid: 'f1', job_status: 'force_unlocked', previous_status: 'rollback_failed' });
+    expect(await service.forceUnlock('user', 'h1', { uuid: 'f1' }, 'add-nodes')).toMatchObject({ job_status: 'force_unlocked', previous_status: 'rollback_failed' });
+    expect(sent()).toEqual(expect.objectContaining({ task: 'ha_add_nodes', action: 'force_unlock', uuid: 'f1', confirm: 'yes' }));
+    expect(guard.forget).toHaveBeenCalledWith('f1');
+    cmsClient.postAuthenticated.mockClear();
+    await service.forceUnlock('user', 'h1', { uuid: 'f2' }, 'apply-config');
+    expect(sent()).toEqual(expect.objectContaining({ task: 'ha_apply_config', action: 'force_unlock', uuid: 'f2', confirm: 'yes' }));
+    guard.forget.mockClear();
+    cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'the job is still running: f3', task: 'ha_add_nodes', error: 'job_running' });
+    expect(await service.forceUnlock('user', 'h1', { uuid: 'f3' }, 'add-nodes')).toMatchObject({ refused: true, error: 'job_running' });
+    expect(guard.forget).not.toHaveBeenCalled();
+  });
+
   it('asks CMS for the jobs that hold the HA lock, with the group lock\'s host when it is known', async () => {
     guard.hostOf.mockResolvedValue('h2');
     cmsClient.postAuthenticated.mockResolvedValue({ status: 'success', note: 'none', task: 'ha_add_nodes', jobs: [{ uuid: 'j1', task: 'ha_add_nodes', job_status: 'interrupted' }], group_lock: { host: 'nodeB', uuid: 'g1', task: 'ha_apply_config', since: 1 }, lock: '' });

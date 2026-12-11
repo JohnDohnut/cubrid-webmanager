@@ -61,8 +61,8 @@ const ALLOWED_WHILE_RUNNING = [
   new RegExp(`^${HOST}/ha/apply-config/(jobs|status)$`),
 ];
 
-// What the run itself may do to its own job (on its host, with its uuid): stop it, undo it, clean up after it.
-const RUN_OWN = /^([^/]+)\/ha\/(?:add-nodes|apply-config)\/(cancel|rollback|cleanup)$/;
+// What the run itself may do to its own job (on its host, with its uuid): stop it, undo it, clean up after it, let go of its lock.
+const RUN_OWN = /^([^/]+)\/ha\/(?:add-nodes|apply-config)\/(cancel|rollback|cleanup|force-unlock)$/;
 
 const pathOf = (url) => (url || '')
   .replace(/^https?:\/\/[^/]+/i, '')

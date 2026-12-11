@@ -96,6 +96,18 @@ export class HaController {
   }
 
   /**
+   * POC: lets go of the HA lock of a stopped job whose undo cannot finish, after HA was brought back by hand
+   * (nothing of the job is undone).
+   *
+   * @route POST /:hostUid/ha/add-nodes/force-unlock
+   */
+  @Post('add-nodes/force-unlock')
+  async forceUnlockAddNodes(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaAddNodesJobDto) {
+    this.logger.log(`HA node add POC: force unlock on host ${hostUid}`);
+    return await this.haService.forceUnlock(req.user.sub, hostUid, body, 'add-nodes');
+  }
+
+  /**
    * POC: cancels the running job.
    *
    * @route POST /:hostUid/ha/add-nodes/cancel
@@ -157,6 +169,18 @@ export class HaController {
   @Post('apply-config/status')
   async applyConfigStatus(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaAddNodesJobDto) {
     return await this.haService.applyConfigStatus(req.user.sub, hostUid, body);
+  }
+
+  /**
+   * POC: lets go of the HA lock of a stopped apply job whose undo cannot finish, after HA was brought back by hand
+   * (nothing of the job is undone).
+   *
+   * @route POST /:hostUid/ha/apply-config/force-unlock
+   */
+  @Post('apply-config/force-unlock')
+  async forceUnlockApplyConfig(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaAddNodesJobDto) {
+    this.logger.log(`HA settings apply POC: force unlock on host ${hostUid}`);
+    return await this.haService.forceUnlock(req.user.sub, hostUid, body, 'apply-config');
   }
 
   /**

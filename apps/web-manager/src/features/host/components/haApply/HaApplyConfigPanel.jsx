@@ -24,7 +24,7 @@ import { confChangedKeys } from './confChangedKeys';
 // a running HA group, the logins of the other nodes, the plan (what each value that differs needs), the
 // choice to apply now or later by hand, and the progress with the replication check.
 
-const APPLY_API = { status: hostApi.haApplyConfigStatus, cancel: hostApi.haApplyConfigCancel, rollback: hostApi.haApplyConfigRollback };
+const APPLY_API = { status: hostApi.haApplyConfigStatus, cancel: hostApi.haApplyConfigCancel, rollback: hostApi.haApplyConfigRollback, forceUnlock: hostApi.haApplyConfigForceUnlock };
 // How many of this host's latest apply runs are looked at for one still going or to undo.
 const RESUME_LOOKUP = 5;
 const newJob = (res) => ({ uuid: res?.uuid, job_status: res?.job_status ?? 'running', steps: [], log: '', offset: 0 });

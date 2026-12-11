@@ -65,5 +65,7 @@ it('lists a run that keeps the HA lock among the unfinished ones', async () => {
   const { isUnfinishedJob } = await import('./haPocShared');
   expect(isUnfinishedJob({ job_status: 'fail', lock_held: true })).toBe(true);
   expect(isUnfinishedJob({ job_status: 'fail', lock_held: false })).toBe(false);
+  // Its lock let go by force (CMS answers lock_held false): nothing to look at from the list.
+  expect(isUnfinishedJob({ job_status: 'force_unlocked', lock_held: false })).toBe(false);
   expect(isUnfinishedJob({ job_status: 'fail', error: 'master_start_stalled' })).toBe(true);
 });

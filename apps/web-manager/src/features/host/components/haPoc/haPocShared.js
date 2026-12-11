@@ -17,6 +17,7 @@ export const STATE_STYLE = {
   pending: 'text-slate-400',
   abandoned: 'text-amber-600',
   gone: 'text-slate-500',
+  force_unlocked: 'text-amber-600',
 };
 
 // How a job ends (ha_add_nodes_status job_status): done, or failed / cancelled and undone (or not
@@ -33,6 +34,15 @@ export const NOT_WATCHED = 'not_watched';
 // answer for CMS's "no such job"; nothing to watch or undo, its run mark and record are cleared.
 export const JOB_GONE = 'gone';
 export const isJobGone = (job) => job?.job_status === JOB_GONE;
+/** A request CMS refused by a code ({ refused, error, message }): ours for the code (cause: what to do), else CMS's text. */
+export const refusalText = (res, causes = {}) => {
+  const known = causes[res?.error];
+  return known ? [known.cause, known.todo].filter(Boolean).join(': ') : (res?.message || res?.error || '');
+};
+/** A rollback that undid everything but left warnings (rollback_result rolled_back_with_warnings): one per line. */
+export const rollbackWarnings = (job) => (job?.rollback_result === 'rolled_back_with_warnings' && typeof job.rollback_warnings === 'string'
+  ? job.rollback_warnings.split('; ').map((w) => w.trim()).filter(Boolean)
+  : []);
 // Polls failed in a row before the screen says so (one a second).
 export const POLL_FAILURE_NOTICE = 5;
 
@@ -57,7 +67,8 @@ export function pathProblems(detail) {
 export const POC_RECOVERY = false;
 
 /** A run that ended without success: failed, cancelled, stopped, or after an undo. */
-export const ENDED_UNWELL = new Set(['fail', 'failure', 'cancelled', 'interrupted', 'rolled_back', 'rollback_failed', 'rollback_blocked']);
+// force_unlocked: its lock let go by hand (CMS force_unlock), nothing of it undone: what it changed stays shown.
+export const ENDED_UNWELL = new Set(['fail', 'failure', 'cancelled', 'interrupted', 'rolled_back', 'rollback_failed', 'rollback_blocked', 'force_unlocked']);
 
 /** The steps that promote a single server to an HA master (the convert_* ids). */
 export const isPromoteStep = (step) => String(step?.id ?? '').startsWith('convert_');

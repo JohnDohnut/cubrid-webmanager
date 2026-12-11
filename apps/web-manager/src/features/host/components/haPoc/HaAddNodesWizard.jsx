@@ -21,6 +21,7 @@ import UnfinishedJobs from './UnfinishedJobs';
 import BusyOwner from './BusyOwner';
 import { useHaJobOpener } from './haJobOpener';
 import DiffTable from './DiffTable';
+import StaleRecords from './StaleRecords';
 import HaJobProgress from './HaJobProgress';
 import { useHaJobPolling } from './useHaJobPolling';
 import { buildAddNodesRequest, convertPlan, hostsEntriesFrom, newNodesProblem, summarizeRequest } from './addNodesRequest';
@@ -624,6 +625,7 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
                 tone="rose"
                 testId="ha-plan-env-mismatch"
               />
+              <StaleRecords rows={planJob.stale_records} L={L} testId="ha-plan-stale-records" />
               {preflight.length > 0 && (
                 <table className="w-fit border-collapse" data-testid="ha-plan-preflight">
                   <tbody>
