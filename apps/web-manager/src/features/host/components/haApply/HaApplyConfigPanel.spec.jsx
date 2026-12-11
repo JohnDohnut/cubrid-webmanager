@@ -347,6 +347,28 @@ it('lists this host\'s apply runs left stopped, including a stalled full restart
   expect(container.querySelector('[data-testid="ha-job-stalled-undo"]')).not.toBeNull();
 });
 
+it('shows a resumed apply run CMS no longer has as such, releases it, and leaves such runs out of the list once told', async () => {
+  mocks.heartbeat.mockResolvedValue(beat);
+  mocks.status.mockResolvedValue({ uuid: 'r9', job_status: 'gone', phase: 'done', error: 'no_such_job', message: 'no such job: r9' });
+  const onRunChange = vi.fn();
+  await render({ resumeUuid: 'r9', onRunChange });
+  expect(container.querySelector('[data-testid="ha-job-gone"]')).not.toBeNull();
+  expect(onRunChange).toHaveBeenLastCalledWith(null);
+  expect(mocks.status).toHaveBeenCalledTimes(1);
+
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  mocks.status.mockClear();
+  const record = { uuid: 'a5', action: 'run', startedAt: 't', newNodes: [], existingNodes: [] };
+  mocks.jobs.mockResolvedValue([record, { ...record, uuid: 'a4', gone: 't2' }]);
+  mocks.status.mockResolvedValue({ uuid: 'a5', job_status: 'gone', phase: 'done', error: 'no_such_job', message: 'no such job: a5' });
+  await render({});
+  expect(mocks.status).toHaveBeenCalledTimes(1);
+  expect(mocks.status.mock.calls[0][1]).toBe('a5');
+  expect(container.querySelector('[data-testid="ha-apply-unfinished-a5"]')).toBeNull();
+  expect(container.querySelector('[data-testid="ha-apply-unfinished-gone"]').textContent).toContain('1 job(s) no longer in CMS');
+});
+
 it('shows the job that holds the group when the plan is refused as busy', async () => {
   mocks.heartbeat.mockResolvedValue(beat);
   mocks.check.mockImplementation(okCheck);

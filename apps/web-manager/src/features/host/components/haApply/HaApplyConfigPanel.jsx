@@ -11,7 +11,7 @@ import BulkSshTools from '../haPoc/BulkSshTools';
 import { NodeLoginFailure } from '../haPoc/SshProblem';
 import HaJobProgress from '../haPoc/HaJobProgress';
 import { useHaJobPolling } from '../haPoc/useHaJobPolling';
-import { NOT_WATCHED, errorText, isJobLive, isSshConfirmed, isUnfinishedJob, unfinishedFromHeld, newSshNode, nodeIpOk } from '../haPoc/haPocShared';
+import { NOT_WATCHED, errorText, isJobGone, isJobLive, isSshConfirmed, isUnfinishedJob, unfinishedFromHeld, newSshNode, nodeIpOk } from '../haPoc/haPocShared';
 import UnfinishedJobs from '../haPoc/UnfinishedJobs';
 import BusyOwner from '../haPoc/BusyOwner';
 import { useHaJobOpener } from '../haPoc/haJobOpener';
@@ -65,6 +65,8 @@ export default function HaApplyConfigPanel({ hostUid, saves = [], warnings = [],
   const [unfinished, setUnfinished] = useState([]);
   // The HA group lock on this host held by a job of another node.
   const [groupLock, setGroupLock] = useState(null);
+  // Runs of this host's apply records CMS no longer has, found by the list (told once: their records are marked so).
+  const [goneDropped, setGoneDropped] = useState(0);
   const opener = useHaJobOpener();
   const saved = Array.isArray(saves) && saves.length > 0;
   // A run opened again after the browser closed: its nodes' logins from this host's list, no password.
@@ -95,6 +97,13 @@ export default function HaApplyConfigPanel({ hostUid, saves = [], warnings = [],
     ])
       .then(([status, records]) => {
         if (cancelled) return;
+        // CMS no longer has it: shown ended (its note), and told ended (never live here).
+        if (isJobGone(status)) {
+          show(status, (Array.isArray(records) ? records : []).find((r) => r?.uuid === resumeUuid));
+          reportedRun.current = null;
+          onRunChange?.(null);
+          return;
+        }
         if (!isJobLive({ ...status, uuid: resumeUuid })) {
           onRunChange?.(null);
           return;
@@ -154,11 +163,16 @@ export default function HaApplyConfigPanel({ hostUid, saves = [], warnings = [],
     // CMS's list of the jobs that hold the HA lock first (either kind, and another node's group lock), NCA's
     // records for their nodes; without CMS's list, this host's apply records and each one's state.
     const fromRecords = (records) => {
-      const recent = (Array.isArray(records) ? records : []).slice(0, RESUME_LOOKUP);
+      // A run CMS no longer has (marked gone) is not asked again.
+      const recent = (Array.isArray(records) ? records : []).filter((r) => r && !r.gone).slice(0, RESUME_LOOKUP);
       return Promise.all(recent.map((record) => hostApi.haApplyConfigStatus(hostUid, record.uuid, Number.MAX_SAFE_INTEGER)
         .then((status) => ({ record, status }))
         .catch(() => null)))
-        .then((found) => found.filter((f) => f && isUnfinishedJob(f.status)));
+        .then((found) => {
+          const gone = found.filter((f) => f && isJobGone(f.status)).length;
+          if (gone > 0 && !cancelled) setGoneDropped(gone);
+          return found.filter((f) => f && isUnfinishedJob(f.status));
+        });
     };
     Promise.all([
       hostApi.haHeldJobs(hostUid).catch(() => null),
@@ -287,6 +301,7 @@ export default function HaApplyConfigPanel({ hostUid, saves = [], warnings = [],
             nodesOf={(r) => (r.newNodes?.length ? r.newNodes : r.existingNodes)}
             testId="ha-apply-unfinished"
           />
+          {goneDropped > 0 && <span className="text-13 text-slate-500" data-testid="ha-apply-unfinished-gone">{W.goneDropped(goneDropped)}</span>}
           {groupLock && <BusyOwner busy={{ lock_owner: { ...groupLock, status: '' }, message: '' }} W={W} testId="ha-apply-group-lock" />}
         </>
       )}

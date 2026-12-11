@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSelector } from 'react-redux';
-import { isJobLive } from './haPocShared';
+import { isJobGone, isJobLive } from './haPocShared';
 
 // The waits between the automatic re-asks after a status that could not be read (then only on request).
 export const HINT_RETRY_MS = [5000, 15000, 30000];
@@ -29,8 +29,10 @@ const writeHint = (key, hint) => {
  * connected: at mounting (a run going on then is shown: `onLive`), and again on request (`recheck`).
  * A status that cannot be read is asked again a few times (HINT_RETRY_MS), then only on request; the
  * lock stays meanwhile. A run kept by another tab is locked and offered (the bar), not opened by itself.
+ * A run CMS no longer has (gone) is dropped like an ended one and told once (`onGone`, here only: the
+ * other tabs drop it with the storage event).
  */
-export function useHaRunHint({ key, running, fetchStatus, onLive }) {
+export function useHaRunHint({ key, running, fetchStatus, onLive, onGone }) {
   const hosts = useSelector((state) => state.host.hosts);
   const authorizedHosts = useSelector((state) => state.host.authorizedHosts);
   const [hint, setHint] = useState(() => readHint(key));
@@ -41,6 +43,10 @@ export function useHaRunHint({ key, running, fetchStatus, onLive }) {
   // The ask last sent. Without a run kept at mounting, the mounting's ask is spent: a run this tab stops
   // watching later is not opened again by itself.
   const asked = useRef(hint ? 0 : 1);
+  const toldGone = useRef(null);
+  // Kept out of the status ask's dependencies: a new callback must not drop an answer on its way.
+  const onGoneRef = useRef(onGone);
+  useEffect(() => { onGoneRef.current = onGone; }, [onGone]);
 
   // Another tab started a run or forgot one: the same key, seen here at once.
   useEffect(() => {
@@ -81,6 +87,10 @@ export function useHaRunHint({ key, running, fetchStatus, onLive }) {
       .then((status) => {
         if (cancelled) return;
         setFailed(0);
+        if (isJobGone(status) && toldGone.current !== uuid) {
+          toldGone.current = uuid;
+          onGoneRef.current?.({ hostUid, uuid });
+        }
         if (!isJobLive({ ...status, uuid })) remember(null);
         else if (open) onLive({ hostUid, uuid });
       })

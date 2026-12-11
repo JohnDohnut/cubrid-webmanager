@@ -1,9 +1,10 @@
-import React, { useCallback, useEffect, useRef } from 'react';
+import React, { useCallback, useContext, useEffect, useRef } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { Modal } from '../../../../components/ds/layout/Modal';
 import { Button } from '../../../../components/ds/foundation/Button';
 import { useCM } from '../../../../constants/useCM';
 import { setHaRunLock } from '../../../../infrastructure/haRunLock';
+import { ToastContext } from '../../../../infrastructure/context/toastContextValue';
 import { closeHaApplyConfig, haApplyRunChanged, haApplyRunResumed, minimizeHaApplyConfig, openHaApplyConfig } from '../../haApplyConfigSlice';
 import { hostApi } from '../../hostApi';
 import { useHaRunHint } from '../haPoc/useHaRunHint';
@@ -27,8 +28,15 @@ export default function HaApplyConfigModal() {
   const host = useSelector((state) => (state.host.hosts ?? []).find((h) => h.uid === session?.hostUid));
 
   const onLive = useCallback((hint) => dispatch(haApplyRunResumed(hint)), [dispatch]);
+  // A kept run CMS no longer has: dropped (the lock goes with it), told once.
+  const toast = useContext(ToastContext);
+  const hosts = useSelector((state) => state.host.hosts);
+  const onGone = useCallback(({ hostUid: goneHost }) => {
+    const h = (hosts ?? []).find((x) => x.uid === goneHost);
+    toast?.warning(CM.haAddSlave.goneToast(h?.alias || h?.address || goneHost));
+  }, [toast, hosts, CM]);
   const { pending, checking, failed, remember, recheck } = useHaRunHint({
-    key: HA_APPLY_HINT_KEY, running, fetchStatus: hostApi.haApplyConfigStatus, onLive,
+    key: HA_APPLY_HINT_KEY, running, fetchStatus: hostApi.haApplyConfigStatus, onLive, onGone,
   });
   const pendingHost = useSelector((state) => (state.host.hosts ?? []).find((h) => h.uid === pending?.hostUid));
 

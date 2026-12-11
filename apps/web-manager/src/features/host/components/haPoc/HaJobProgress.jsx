@@ -3,7 +3,7 @@ import { hostApi } from '../../hostApi';
 import { Checkbox } from '../../../../components/ds/forms/Checkbox';
 import { Button } from '../../../../components/ds/foundation/Button';
 import { Typography } from '../../../../components/ds/foundation/Typography';
-import { ENDED_UNWELL, NOT_WATCHED, POC_RECOVERY, POLL_FAILURE_NOTICE, STATE_STYLE, UNDO_ON_REQUEST, errorText, fullRestartPhases, isJobLive, isPromoteStep, stepTitle } from './haPocShared';
+import { ENDED_UNWELL, NOT_WATCHED, isJobGone, POC_RECOVERY, POLL_FAILURE_NOTICE, STATE_STYLE, UNDO_ON_REQUEST, errorText, fullRestartPhases, isJobLive, isPromoteStep, stepTitle } from './haPocShared';
 import FailureSummary from './FailureSummary';
 import { useHaJobPolling } from './useHaJobPolling';
 import StageSteps from './StageSteps';
@@ -249,6 +249,7 @@ export default function HaJobProgress({
         </div>
       )}
       {job.job_status === NOT_WATCHED && <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-job-not-watched">{L.notWatchedNote}</span>}
+      {isJobGone(job) && <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-job-gone">{L.goneNote}</span>}
       {undoLoginFailure && sshLabels && (
         <NodeLoginFailure failure={undoLoginFailure} causes={causes} labels={sshLabels} title={L.loginFailedTitle} testId="ha-undo-login-failed" />
       )}
