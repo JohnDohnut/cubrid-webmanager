@@ -91,7 +91,10 @@ export default function HaJobProgress({
         job_status: 'force_unlocked',
         phase: 'done',
         lock_held: false,
+        // CMS's status gives both from then on (force_unlocked_from, force_unlocked_at); until it is read again, the
+        // answer's previous state and now.
         force_unlocked_from: res?.previous_status || prev.job_status,
+        force_unlocked_at: Math.floor(Date.now() / 1000),
         requestError: null,
       }));
     } catch (err) {
@@ -212,7 +215,7 @@ export default function HaJobProgress({
       )}
       {forceAsk && <ForceUnlockModal L={L} onCancel={() => setForceAsk(false)} onConfirm={forceUnlock} />}
       {job.job_status === 'force_unlocked' && (
-        <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-job-force-unlocked">{L.forceUnlockedNote(job.force_unlocked_from)}</span>
+        <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-job-force-unlocked">{L.forceUnlockedNote(job.force_unlocked_from, Number(job.force_unlocked_at) > 0 ? new Date(Number(job.force_unlocked_at) * 1000).toLocaleString() : '')}</span>
       )}
       {warnings.length > 0 && (
         <div className="flex flex-col gap-1 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10 text-13" data-testid="ha-job-rollback-warnings">
