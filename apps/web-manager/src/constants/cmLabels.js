@@ -1903,7 +1903,7 @@ export const CM = {
     forceUnlockScope: 'Only this server\'s lock lines go; the lock lines left on the other nodes come as old locks with the next plan.',
     forceUnlockConfirm: 'I checked and brought back HA on every node by hand',
     forceUnlockGo: 'Force unlock',
-    forceUnlockedNote: (from) => `The lock was let go by force${from ? ` (was: ${from})` : ''}. Nothing this job changed was undone. Lock lines left on the other nodes come as old locks with the next plan.`,
+    forceUnlockedNote: (from, at) => `The lock was let go by force${from || at ? ` (${[from && `was: ${from}`, at].filter(Boolean).join(', ')})` : ''}. Nothing this job changed was undone. Lock lines left on the other nodes come as old locks with the next plan.`,
     rollbackWarningsTitle: 'Every change was undone, with warnings to check',
     staleRecordsTitle: 'Replication records left by an earlier node of the same name',
     staleCols: { node: 'Node', role: 'Role', kind: 'Kind', path: 'Path', deletable: 'Deletable' },

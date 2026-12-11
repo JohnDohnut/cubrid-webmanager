@@ -449,7 +449,8 @@ it('lets go of a held lock by force after the user agrees, also without the job\
   expect(mocks.forceUnlock).toHaveBeenCalledWith('h1', 'u1');
   expect(job).toMatchObject({ job_status: 'force_unlocked', lock_held: false, force_unlocked_from: 'rollback_failed' });
   await show();
-  expect(container.querySelector('[data-testid="ha-job-force-unlocked"]').textContent).toContain('(was: rollback_failed)');
+  expect(container.querySelector('[data-testid="ha-job-force-unlocked"]').textContent).toContain('(was: rollback_failed, ');
+  expect(job.force_unlocked_at).toBeGreaterThan(0);
   expect(container.querySelector('[data-testid="ha-job-force-unlock"]')).toBeNull();
   // Still a run that ended unwell: what it changed stays shown.
   expect(container.querySelector('[data-testid="ha-failure"]')).not.toBeNull();
@@ -517,4 +518,16 @@ it('lists the records an earlier node of the same name left, and which cannot be
   expect(container.querySelector('[data-testid="ha-job-stale-records-hamaster-row"]').textContent).toBe('hamasterMasterApplied position (db_ha_apply_info) · hadb/c/hadb_haxYes');
   expect(container.querySelector('[data-testid="ha-job-stale-records-hasl1-row"]').textContent).toContain('Not unless it is the Master (needs a role change)');
   expect(container.querySelector('[data-testid="ha-job-stale-records-hasl1-folder"]').textContent).toBe('hasl1SlaveReplication log folder/c/hadb_haxYes');
+});
+
+it('says when a job\'s lock was let go by force and from which state, as CMS\'s status gives it on opening it again', async () => {
+  const at = 1765400000;
+  const job = { uuid: 'u1', action: 'run', job_status: 'force_unlocked', phase: 'done', steps: [], log: '', lock_held: false, force_unlocked_from: 'rollback_blocked', force_unlocked_at: at };
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} />));
+  expect(container.querySelector('[data-testid="ha-job-force-unlocked"]').textContent)
+    .toBe(`The lock was let go by force (was: rollback_blocked, ${new Date(at * 1000).toLocaleString()}). Nothing this job changed was undone. Lock lines left on the other nodes come as old locks with the next plan.`);
+  expect(container.querySelector('[data-testid="ha-job-force-unlock"]')).toBeNull();
+  // A CMS without the two: no parentheses.
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...job, force_unlocked_from: undefined, force_unlocked_at: undefined }} setJob={() => {}} L={CM.haSlavePoc} />));
+  expect(container.querySelector('[data-testid="ha-job-force-unlocked"]').textContent).toMatch(/^The lock was let go by force\. /);
 });
