@@ -402,6 +402,28 @@ it('lists the jobs CMS says hold the HA lock, an apply here and a node add in it
   expect(container.querySelector('[data-testid="ha-job-undo"]')).not.toBeNull();
 });
 
+it('lists this host\'s apply runs whose lock was forced off in the last day, and opens their result', async () => {
+  mocks.heartbeat.mockResolvedValue(beat);
+  const now = Date.now();
+  const rec = (uuid) => ({ uuid, action: 'run', startedAt: new Date(now - 3600000).toISOString(), newNodes: [], existingNodes: [{ host: 'nodeB', sshPort: 22, osUser: 'cubrid', hostKeyFingerprint: 'SHA256:nodeB' }] });
+  mocks.jobs.mockResolvedValue([rec('a7'), rec('a8')]);
+  mocks.held.mockResolvedValue({ jobs: [], lock: '' });
+  const states = {
+    a7: { uuid: 'a7', action: 'run', job_status: 'force_unlocked', force_unlocked_from: 'rollback_blocked', force_unlocked_at: Math.floor(now / 1000) - 60, phase: 'done', steps: [], output: 'log a7' },
+    a8: { uuid: 'a8', action: 'run', job_status: 'success', phase: 'done', steps: [], output: '' },
+  };
+  mocks.status.mockImplementation(async (_h, uuid) => states[uuid]);
+  await render({});
+  const row = (uuid) => container.querySelector(`[data-testid="ha-apply-recent-ended-${uuid}"]`);
+  expect(container.querySelector('[data-testid="ha-apply-recent-ended"]').textContent).toContain('Recently ended HA settings apply jobs');
+  expect(row('a7').textContent).toContain('nodeB');
+  expect(row('a8')).toBeNull();
+  await click([...row('a7').querySelectorAll('button')].find((b) => b.textContent === 'See the result'));
+  expect(container.querySelector('[data-testid="ha-apply-progress"]').textContent).toContain('log a7');
+  expect(container.querySelector('[data-testid="ha-job-force-unlocked"]').textContent).toContain('was: rollback_blocked');
+  expect(container.querySelector('[data-testid="ha-job-undo"]')).toBeNull();
+});
+
 it('takes the old group locks over only when agreed, now or later, and shows the job of a busy plan', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {

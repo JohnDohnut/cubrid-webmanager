@@ -11,7 +11,7 @@ import { Typography } from '../../../../components/ds/foundation/Typography';
 import { Steps } from '../../../../components/ds/layout/Steps';
 import { useCM } from '../../../../constants/useCM';
 import SshTargetCard from './SshTargetCard';
-import { NOT_WATCHED, POC_RECOVERY, STATE_STYLE, errorText, isJobGone, isJobLive, isUnfinishedJob, unfinishedFromHeld, isSshConfirmed, newSshNode, nodeIpOk, pathProblems, stepTitle } from './haPocShared';
+import { NOT_WATCHED, POC_RECOVERY, STATE_STYLE, errorText, findRecentEnded, isJobGone, isJobLive, isUnfinishedJob, unfinishedFromHeld, isSshConfirmed, newSshNode, nodeIpOk, pathProblems, stepTitle } from './haPocShared';
 import BulkSshTools from './BulkSshTools';
 import SshProblem, { NodeLoginFailure } from './SshProblem';
 import PlanView from './PlanView';
@@ -113,6 +113,9 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
   // Runs started on this host earlier (another tab, a closed browser) that are still going or
   // can be undone: { record, status }. A run opened from here holds no password (`resumed`).
   const [unfinished, setUnfinished] = useState([]);
+  // This host's runs that ended unwell without holding the lock in the last day (forced off, undone with
+  // warnings): CMS no longer lists them, so their result is offered here.
+  const [recentEnded, setRecentEnded] = useState([]);
   // The HA group lock on this host held by a job of another node (not one of this host's jobs).
   const [groupLock, setGroupLock] = useState(null);
   // Runs of this host's records CMS no longer has, found by the list (told once: their records are marked so).
@@ -156,6 +159,8 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
         setUnfinished(items);
         const lock = held?.group_lock;
         setGroupLock(lock && typeof lock.uuid === 'string' && lock.uuid && !items.some((u) => u.record.uuid === lock.uuid) ? lock : null);
+        const ended = await findRecentEnded(records, items, (uuid) => hostApi.haAddNodesStatus(hostUid, uuid, Number.MAX_SAFE_INTEGER), RESUME_LOOKUP);
+        if (!cancelled) setRecentEnded(ended);
       })
       .catch(() => { /* none to show */ });
     return () => { cancelled = true; };
@@ -389,6 +394,10 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
       {step === STEP_TARGET && !runJob && (
         <>
           <UnfinishedJobs items={unfinished} onOpen={openItem} canOpen={canOpenItem} W={W} L={L} nodesOf={(r) => r.newNodes} error={startError} />
+          <UnfinishedJobs
+            items={recentEnded} onOpen={openUnfinished} W={W} L={L} nodesOf={(r) => r.newNodes} testId="ha-recent-ended"
+            title={W.recentEndedTitle} note={W.recentEndedNote} openLabel={W.recentEndedOpen}
+          />
           {goneDropped > 0 && <span className="text-13 text-slate-500" data-testid="ha-unfinished-gone">{W.goneDropped(goneDropped)}</span>}
           {groupLock && <BusyOwner busy={{ lock_owner: { ...groupLock, status: '' }, message: '' }} W={W} testId="ha-group-lock" />}
         </>

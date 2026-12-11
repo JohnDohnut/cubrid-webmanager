@@ -11,7 +11,7 @@ import BulkSshTools from '../haPoc/BulkSshTools';
 import { NodeLoginFailure } from '../haPoc/SshProblem';
 import HaJobProgress from '../haPoc/HaJobProgress';
 import { useHaJobPolling } from '../haPoc/useHaJobPolling';
-import { NOT_WATCHED, errorText, isJobGone, isJobLive, isSshConfirmed, isUnfinishedJob, unfinishedFromHeld, newSshNode, nodeIpOk } from '../haPoc/haPocShared';
+import { NOT_WATCHED, errorText, findRecentEnded, isJobGone, isJobLive, isSshConfirmed, isUnfinishedJob, unfinishedFromHeld, newSshNode, nodeIpOk } from '../haPoc/haPocShared';
 import UnfinishedJobs from '../haPoc/UnfinishedJobs';
 import BusyOwner from '../haPoc/BusyOwner';
 import { useHaJobOpener } from '../haPoc/haJobOpener';
@@ -64,6 +64,9 @@ export default function HaApplyConfigPanel({ hostUid, saves = [], warnings = [],
   const [plannedLater, setPlannedLater] = useState(false);
   // This host's apply runs still going on or waiting for an undo: { record, status }.
   const [unfinished, setUnfinished] = useState([]);
+  // This host's apply runs that ended unwell without holding the lock in the last day (forced off, undone with
+  // warnings): CMS no longer lists them, so their result is offered here.
+  const [recentEnded, setRecentEnded] = useState([]);
   // The HA group lock on this host held by a job of another node.
   const [groupLock, setGroupLock] = useState(null);
   // Runs of this host's apply records CMS no longer has, found by the list (told once: their records are marked so).
@@ -188,6 +191,8 @@ export default function HaApplyConfigPanel({ hostUid, saves = [], warnings = [],
         setUnfinished(items);
         const lock = held?.group_lock;
         setGroupLock(lock && typeof lock.uuid === 'string' && lock.uuid && !items.some((u) => u.record.uuid === lock.uuid) ? lock : null);
+        const ended = await findRecentEnded(applyRecords, items, (uuid) => hostApi.haApplyConfigStatus(hostUid, uuid, Number.MAX_SAFE_INTEGER), RESUME_LOOKUP);
+        if (!cancelled) setRecentEnded(ended);
       })
       .catch(() => { /* none to show */ });
     return () => { cancelled = true; };
@@ -302,6 +307,10 @@ export default function HaApplyConfigPanel({ hostUid, saves = [], warnings = [],
             L={L}
             nodesOf={(r) => (r.newNodes?.length ? r.newNodes : r.existingNodes)}
             testId="ha-apply-unfinished"
+          />
+          <UnfinishedJobs
+            items={recentEnded} onOpen={openUnfinished} W={W} L={L} nodesOf={(r) => r.existingNodes} testId="ha-apply-recent-ended"
+            title={A.recentEndedTitle} note={W.recentEndedNote} openLabel={W.recentEndedOpen}
           />
           {goneDropped > 0 && <span className="text-13 text-slate-500" data-testid="ha-apply-unfinished-gone">{W.goneDropped(goneDropped)}</span>}
           {groupLock && <BusyOwner busy={{ lock_owner: { ...groupLock, status: '' }, message: '' }} W={W} testId="ha-apply-group-lock" />}
