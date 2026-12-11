@@ -372,6 +372,29 @@ it('shows on which node and path the plan failed', async () => {
   }
 });
 
+it('lists the records an earlier node of the same name left when the plan refuses them', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    await toSummary(haDb);
+    mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
+    mocks.status.mockResolvedValue({
+      uuid: 'p1', job_status: 'fail', phase: 'done', error: 'stale_apply_info', message: 'an earlier attempt left its applied position', output: '', steps: [],
+      stale_records: [
+        { node: 'hamaster', role: 'master', kind: 'row', db: 'hadb', path: '/c/hadb_ns1', deletable: true },
+        { node: 'hasl1', role: 'slave', kind: 'row', db: 'hadb', path: '/c/hadb_ns1', deletable: false },
+      ],
+    });
+    await click(button('Get the plan'));
+    await poll();
+    const table = container.querySelector('[data-testid="ha-plan-stale-records"]');
+    expect(table.querySelector('[data-testid="ha-plan-stale-records-hamaster-row"]').textContent).toContain('Yes');
+    expect(table.querySelector('[data-testid="ha-plan-stale-records-hasl1-row"]').textContent).toContain('Not unless it is the Master (needs a role change)');
+    expect(button('Start').disabled).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('lists the failed plan checks by node, path and reason when CMS gives them', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {

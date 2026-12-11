@@ -41,6 +41,12 @@ const SSH_CHECK_TIMEOUT_MS = 55_000;
 // CMS's note when it has no job of that uuid (status, rollback, cleanup), and the state the screen gets for it.
 const NO_SUCH_JOB = 'no such job';
 const JOB_GONE = 'gone';
+/** CMS has no job of that uuid: its error no_such_job, or (a CMS without the field) its note. */
+const isNoSuchJob = (response: { error?: unknown; note?: unknown } | undefined) => {
+  if (!response) return false;
+  if (typeof response.error === 'string' && response.error) return response.error === 'no_such_job';
+  return typeof response.note === 'string' && response.note.startsWith(NO_SUCH_JOB);
+};
 
 type CmsPocRequest = { task: string } & Record<string, unknown>;
 
@@ -215,11 +221,25 @@ export class HaService extends BaseService {
     try {
       return await call();
     } catch (err) {
-      const note = err instanceof CmsError ? err.additionalData?.response?.note : undefined;
-      if (typeof note !== 'string' || !note.startsWith(NO_SUCH_JOB)) throw err;
+      if (!isNoSuchJob(err instanceof CmsError ? err.additionalData?.response : undefined)) throw err;
       this.groupGuard.forget(uuid);
       await this.markGone(userId, hostUid, uuid, kind).catch(() => undefined);
-      return { uuid, job_status: JOB_GONE, phase: 'done', error: 'no_such_job', message: note };
+      const note = (err as CmsError).additionalData?.response?.note;
+      return { uuid, job_status: JOB_GONE, phase: 'done', error: 'no_such_job', message: typeof note === 'string' ? note : '' };
+    }
+  }
+
+  /**
+   * A request CMS refused with one of `codes` (its `error`): an answer for the screen, { refused, error, message,
+   * error_action }, instead of the failure. Any other failure stays an error.
+   */
+  private async withRefusal(codes: string[], call: () => Promise<unknown>) {
+    try {
+      return await call();
+    } catch (err) {
+      const response = err instanceof CmsError ? err.additionalData?.response : undefined;
+      if (!response || typeof response.error !== 'string' || !codes.includes(response.error)) throw err;
+      return { refused: true, error: response.error, message: response.message ?? response.note, error_action: response.error_action };
     }
   }
 
@@ -420,28 +440,49 @@ export class HaService extends BaseService {
   /** POC: cancels the running job; with auto_rollback the script then undoes what it changed (CMS ha_add_nodes_cancel). */
   @HandleCmsErrors()
   async cancelAddNodes(userId: string, hostUid: string, request: HaAddNodesJobDto) {
-    return this.pocCall(userId, hostUid, this.pocRequest(HA_NODES_TASKS.cancel, { uuid: request.uuid }));
+    return this.withJobGone(userId, hostUid, request.uuid, 'add-nodes', () => this.withRefusal(['job_not_running'], () => (
+      this.pocCall(userId, hostUid, this.pocRequest(HA_NODES_TASKS.cancel, { uuid: request.uuid }))
+    )));
+  }
+
+  /**
+   * POC: lets go of a stopped job's HA lock on this host (CMS action force_unlock, either kind), after the user
+   * brought HA back by hand: the job ends force_unlocked, nothing of it undone; its group lock lines on the other
+   * nodes come as stale_locks with the next plan. The screen's confirm window is the confirmation CMS asks.
+   * Refused (as data) while the job runs.
+   */
+  @HandleCmsErrors()
+  async forceUnlock(userId: string, hostUid: string, request: HaAddNodesJobDto, kind: HaJobKind) {
+    const task = kind === 'apply-config' ? 'ha_apply_config' : HA_NODES_TASKS.addNodes;
+    const res = await this.withJobGone(userId, hostUid, request.uuid, kind, () => this.withRefusal(['job_running', 'confirm_required'], () => (
+      this.pocCall(userId, hostUid, this.pocRequest(task, { action: 'force_unlock', uuid: request.uuid, confirm: 'yes' }))
+    )));
+    if ((res as { job_status?: unknown })?.job_status === 'force_unlocked') this.groupGuard.forget(request.uuid);
+    return res;
   }
 
   /** POC: undoes what an interrupted job changed, from its undo record (CMS ha_add_nodes, action rollback, same uuid). */
   @HandleCmsErrors()
   async rollbackAddNodes(userId: string, hostUid: string, request: HaAddNodesRollbackDto) {
-    return this.withLoginFailure(() => this.pocCall(userId, hostUid, this.pocRequest(HA_NODES_TASKS.addNodes, {
-      action: 'rollback',
-      uuid: request.uuid,
-      new_nodes: request.newNodes.map((n) => this.newNodeFields(n)),
-      existing_nodes: request.existingNodes.map((n) => this.nodeFields(n)),
-      abandon_nodes: request.abandonNodes?.length ? request.abandonNodes : undefined,
-    })));
+    // A node left out that still answers on the network is refused (abandon_node_alive), as data.
+    return this.withJobGone(userId, hostUid, request.uuid, 'add-nodes', () => this.withRefusal(['abandon_node_alive'], () => (
+      this.withLoginFailure(() => this.pocCall(userId, hostUid, this.pocRequest(HA_NODES_TASKS.addNodes, {
+        action: 'rollback',
+        uuid: request.uuid,
+        new_nodes: request.newNodes.map((n) => this.newNodeFields(n)),
+        existing_nodes: request.existingNodes.map((n) => this.nodeFields(n)),
+        abandon_nodes: request.abandonNodes?.length ? request.abandonNodes : undefined,
+      })))
+    )));
   }
 
   /** POC: deletes the old database folders a successful job moved aside on the new nodes (CMS ha_add_nodes, action cleanup). */
   @HandleCmsErrors()
   async cleanupAddNodes(userId: string, hostUid: string, request: HaAddNodesCleanupDto) {
-    return this.withLoginFailure(() => this.pocCall(userId, hostUid, this.pocRequest(HA_NODES_TASKS.addNodes, {
+    return this.withJobGone(userId, hostUid, request.uuid, 'add-nodes', () => this.withLoginFailure(() => this.pocCall(userId, hostUid, this.pocRequest(HA_NODES_TASKS.addNodes, {
       action: 'cleanup',
       uuid: request.uuid,
       new_nodes: request.newNodes.map((n) => this.newNodeFields(n)),
-    })));
+    }))));
   }
 }
