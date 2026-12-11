@@ -122,7 +122,7 @@ export default function ApplyPlanView({ plan, A, W, L, later, onChoose, agreed, 
 
       {/* The old group locks are taken over (or not) whether the restarts are now or later. */}
       {!refused && !nothing && (
-        <StaleLocks locks={plan.stale_locks} W={W} agreed={agreed.includes('clear_stale_locks')} onAgree={(on) => onAgree('clear_stale_locks', on)} />
+        <StaleLocks locks={plan.stale_locks} required={required} W={W} agreed={agreed} onAgree={onAgree} />
       )}
       {!refused && !nothing && (
         <div className="flex flex-col gap-2">

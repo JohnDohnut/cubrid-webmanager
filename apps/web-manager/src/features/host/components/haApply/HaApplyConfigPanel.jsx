@@ -24,6 +24,7 @@ import { confChangedKeys } from './confChangedKeys';
 // a running HA group, the logins of the other nodes, the plan (what each value that differs needs), the
 // choice to apply now or later by hand, and the progress with the replication check.
 
+const LOCK_KEYS = ['clear_stale_locks', 'take_over_lost_owner'];
 const APPLY_API = { status: hostApi.haApplyConfigStatus, cancel: hostApi.haApplyConfigCancel, rollback: hostApi.haApplyConfigRollback, forceUnlock: hostApi.haApplyConfigForceUnlock };
 // How many of this host's latest apply runs are looked at for one still going or to undo.
 const RESUME_LOOKUP = 5;
@@ -213,8 +214,8 @@ export default function HaApplyConfigPanel({ hostUid, saves = [], warnings = [],
   // Nodes whose account or paths differ from this server (node_env_mismatch): the refusal's table.
   const envMismatch = planJob && !isJobLive(planJob) && !planReady && Array.isArray(planJob.plan?.env_mismatch) ? planJob.plan.env_mismatch : [];
   const canRun = planReady && planJob.job_status === 'success' && !['none', 'refused'].includes(plan.overall)
-    // Later needs no restart agreed, but the old group locks are taken over in either case.
-    && (later ? required.filter((key) => key === 'clear_stale_locks') : required).every((key) => agreed.includes(key))
+    // Later needs no restart agreed, but the old group locks (of ended jobs, of a lost host's job) are taken over in either case.
+    && (later ? required.filter((key) => LOCK_KEYS.includes(key)) : required).every((key) => agreed.includes(key))
     && later === plannedLater && !runJob;
 
   // later: the run only reloads and records the restarts; the plan is asked with it, so its order is the run's.
@@ -229,6 +230,7 @@ export default function HaApplyConfigPanel({ hostUid, saves = [], warnings = [],
       const body = { action, existingNodes, changedKeys, autoRollback: action === 'run' ? !laterNow && autoRollback : autoRollback };
       if (laterNow) body.restartLater = true;
       if (action === 'run' && agreed.includes('clear_stale_locks')) body.clearStaleLocks = true;
+      if (action === 'run' && agreed.includes('take_over_lost_owner')) body.takeOverLostOwner = true;
       if (action === 'run') {
         if (!laterNow) {
           if (agreed.includes('confirm_node_restart')) body.confirmNodeRestart = true;

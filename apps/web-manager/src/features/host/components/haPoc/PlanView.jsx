@@ -33,6 +33,8 @@ const duration = (secs, W) => {
   return min < 60 ? W.minutes(min) : W.hoursMinutes(Math.floor(min / 60), min % 60);
 };
 
+const OWN_BOX = new Set(['confirm_full_restart', 'clear_stale_locks', 'take_over_lost_owner']);
+
 /**
  * `plan`: the status response's plan. `agreed`: the confirmation keys the
  * user gave (here or in the first step); `onAgree(key, on)`. `hostsEdits`,
@@ -44,9 +46,9 @@ export default function PlanView({
 }) {
   const list = (names) => (Array.isArray(names) && names.length ? names.join(', ') : W.none);
   const roleName = { master: W.roleMaster, slave: W.roleSlave, replica: W.roleReplica };
-  // The full restart's agreement is given in its own box.
-  // The full restart and the stale locks are agreed in their own boxes.
-  const required = (Array.isArray(plan.confirm_required) ? plan.confirm_required : []).filter((key) => key !== 'confirm_full_restart' && key !== 'clear_stale_locks');
+  // The full restart and the stale locks (of ended jobs, of a lost host's job) are agreed in their own boxes.
+  const asked = Array.isArray(plan.confirm_required) ? plan.confirm_required : [];
+  const required = asked.filter((key) => !OWN_BOX.has(key));
   const confirmLabel = {
     confirm_master_restart: W.singleConfirm,
     confirm_other_db_restart: W.otherConfirm,
@@ -164,7 +166,7 @@ export default function PlanView({
         onAgree={(on) => onAgree('confirm_full_restart', on)}
         planning={planning}
       />
-      <StaleLocks locks={plan.stale_locks} W={W} agreed={agreed.includes('clear_stale_locks')} onAgree={(on) => onAgree('clear_stale_locks', on)} />
+      <StaleLocks locks={plan.stale_locks} required={asked} W={W} agreed={agreed} onAgree={onAgree} />
       {required.length > 0 && (
         <div className="flex flex-col gap-1" data-testid="ha-plan-confirm">
           {required.map((key) => (

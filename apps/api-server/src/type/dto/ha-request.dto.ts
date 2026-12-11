@@ -185,6 +185,14 @@ export class HaAddNodesDto {
   @IsBoolean()
   clearStaleLocks?: boolean;
 
+  /**
+   * run only: take over the HA group lock of a job whose host no longer answers (the plan's stale_locks with
+   * status owner_unreachable, agreed). CMS tries that host again first and takes nothing while it answers.
+   */
+  @IsOptional()
+  @IsBoolean()
+  takeOverLostOwner?: boolean;
+
   /** Whether the nodes the job sets up get heartbeat in cubrid.conf [service] service= (CMS's default: yes). */
   @IsOptional()
   @IsBoolean()
@@ -250,6 +258,14 @@ export class HaAddNodesRollbackDto {
   @IsString({ each: true })
   @IsNotEmpty({ each: true })
   abandonNodes?: string[];
+
+  /**
+   * Take over the HA group lock of a job whose host no longer answers (agreed again: CMS does not keep a run's
+   * agreement for its rollback). A run agreed to it is sent with it by itself.
+   */
+  @IsOptional()
+  @IsBoolean()
+  takeOverLostOwner?: boolean;
 }
 
 /** POC: deletes the old database folders a successful job moved aside on the new nodes; needs their logins again. */
@@ -347,6 +363,11 @@ export class HaApplyConfigDto {
   @IsOptional()
   @IsBoolean()
   clearStaleLocks?: boolean;
+
+  /** run only: take over the HA group lock of a job whose host no longer answers (stale_locks owner_unreachable, agreed). */
+  @IsOptional()
+  @IsBoolean()
+  takeOverLostOwner?: boolean;
 }
 
 /** POC (HA settings apply): undoes what a stopped apply changed; needs the other nodes' logins again. */
@@ -368,4 +389,9 @@ export class HaApplyConfigRollbackDto {
   @IsString({ each: true })
   @IsNotEmpty({ each: true })
   abandonNodes?: string[];
+
+  /** Take over a lost host's HA group lock (agreed again); a run agreed to it is sent with it by itself. */
+  @IsOptional()
+  @IsBoolean()
+  takeOverLostOwner?: boolean;
 }

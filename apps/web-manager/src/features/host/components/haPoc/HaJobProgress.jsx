@@ -48,6 +48,8 @@ export default function HaJobProgress({
   // The forced release of the job's HA lock: asked (its confirm window), and its request on its way.
   const [forceAsk, setForceAsk] = useState(false);
   const [forcing, setForcing] = useState(false);
+  // An undo refused because a lost host's job holds the HA group lock: agreed again to take it over.
+  const [takeOverAgreed, setTakeOverAgreed] = useState(false);
   const logRef = useRef(null);
   useHaJobPolling(hostUid, job, setJob, api.status);
 
@@ -136,7 +138,10 @@ export default function HaJobProgress({
   // A run that keeps CMS's HA lock until it is undone (changes not undone, or the group stopped): every other HA
   // job is refused meanwhile, so its undo is offered in the POC too.
   const heldLock = !isJobLive(job) && job?.lock_held === true;
-  const canUndo = Boolean(rollbackNodes) && (interrupted || heldLock || (recovery
+  // An undo CMS refused at the HA group lock because the host of the job holding it does not answer: tried again
+  // only with the takeover agreed (CMS does not keep a run's agreement for its rollback).
+  const lostOwnerUndo = !live && job?.action === 'rollback' && job?.error === 'lock_owner_unreachable';
+  const canUndo = Boolean(rollbackNodes) && (interrupted || heldLock || lostOwnerUndo || (recovery
     && (UNDO_ON_REQUEST.has(job?.job_status) || (job?.job_status === 'rollback_failed' && (unrestoredNodes.length > 0 || lostNodes.length > 0)))));
   const stalled = job?.job_status === 'fail' && job?.error === 'master_start_stalled';
   // An undo stopped on a command that may still run on a node (rollback_blocked): which node and command, and
@@ -153,7 +158,9 @@ export default function HaJobProgress({
     setUndoing(true);
     const kept = (list) => (list ?? []).filter((n) => !abandon.includes(n.host));
     try {
-      const res = await api.rollback(hostUid, job.uuid, { newNodes: kept(nodes?.newNodes), existingNodes: kept(nodes?.existingNodes) }, abandon);
+      // The lost host's takeover goes only when agreed here (a run agreed to it: the API server sends it again).
+      const takeOver = lostOwnerUndo && takeOverAgreed ? [{ takeOverLostOwner: true }] : [];
+      const res = await api.rollback(hostUid, job.uuid, { newNodes: kept(nodes?.newNodes), existingNodes: kept(nodes?.existingNodes) }, abandon, ...takeOver);
       if (res?.login_failed) {
         setUndoLoginFailure(res);
         const failed = (Array.isArray(res.node_checks) ? res.node_checks : []).filter((c) => c.code && c.code !== 'ok').map((c) => c.node);
@@ -201,9 +208,12 @@ export default function HaJobProgress({
         </span>
         <Button size="sm" variant="secondary" onClick={cancel} disabled={!live || job.phase === 'rollback'}>{L.cancel}</Button>
         {canUndo && !blocked && !stalled && (
-          <Button size="sm" variant="secondary" onClick={() => startUndo()} disabled={undoing} data-testid="ha-job-undo">{L.rollback}</Button>
+          <Button size="sm" variant="secondary" onClick={() => startUndo()} disabled={undoing || (lostOwnerUndo && !takeOverAgreed)} data-testid="ha-job-undo">{L.rollback}</Button>
         )}
       </div>
+      {canUndo && lostOwnerUndo && (
+        <Checkbox label={L.takeOverLostOwnerConfirm} checked={takeOverAgreed} onChange={(e) => setTakeOverAgreed(e.target.checked)} data-testid="ha-job-lost-owner-confirm" />
+      )}
       {heldLock && !blocked && !interrupted && (
         <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-job-lock-held">{L.lockHeldNote}</span>
       )}

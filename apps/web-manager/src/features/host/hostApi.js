@@ -10,7 +10,9 @@ export const hostApi = {
   haAddNodesStatus: (hostUid, uuid, offset) => apiClient.post(`/${hostUid}/ha/add-nodes/status`, { uuid, offset }),
   haAddNodesCancel: (hostUid, uuid) => apiClient.post(`/${hostUid}/ha/add-nodes/cancel`, { uuid }),
   // abandonNodes: nodes gone for good, left out of the undo (their undo lines stay, listed as abandoned).
-  haAddNodesRollback: (hostUid, uuid, nodes, abandonNodes = []) => apiClient.post(`/${hostUid}/ha/add-nodes/rollback`, { uuid, ...nodes, ...(abandonNodes.length ? { abandonNodes } : {}) }),
+  haAddNodesRollback: (hostUid, uuid, nodes, abandonNodes = [], { takeOverLostOwner = false } = {}) => apiClient.post(`/${hostUid}/ha/add-nodes/rollback`, {
+    uuid, ...nodes, ...(abandonNodes.length ? { abandonNodes } : {}), ...(takeOverLostOwner ? { takeOverLostOwner: true } : {}),
+  }),
   haAddNodesCleanup: (hostUid, uuid, newNodes) => apiClient.post(`/${hostUid}/ha/add-nodes/cleanup`, { uuid, newNodes }),
   // The HA lock of a stopped job let go by force, after HA was brought back by hand (nothing undone).
   haAddNodesForceUnlock: (hostUid, uuid) => apiClient.post(`/${hostUid}/ha/add-nodes/force-unlock`, { uuid }),
@@ -18,7 +20,9 @@ export const hostApi = {
   haApplyConfigJobs: (hostUid) => apiClient.post(`/${hostUid}/ha/apply-config/jobs`, {}),
   haApplyConfigStatus: (hostUid, uuid, offset) => apiClient.post(`/${hostUid}/ha/apply-config/status`, { uuid, offset }),
   haApplyConfigCancel: (hostUid, uuid) => apiClient.post(`/${hostUid}/ha/apply-config/cancel`, { uuid }),
-  haApplyConfigRollback: (hostUid, uuid, nodes, abandonNodes = []) => apiClient.post(`/${hostUid}/ha/apply-config/rollback`, { uuid, existingNodes: nodes.existingNodes, ...(abandonNodes.length ? { abandonNodes } : {}) }),
+  haApplyConfigRollback: (hostUid, uuid, nodes, abandonNodes = [], { takeOverLostOwner = false } = {}) => apiClient.post(`/${hostUid}/ha/apply-config/rollback`, {
+    uuid, existingNodes: nodes.existingNodes, ...(abandonNodes.length ? { abandonNodes } : {}), ...(takeOverLostOwner ? { takeOverLostOwner: true } : {}),
+  }),
   haApplyConfigForceUnlock: (hostUid, uuid) => apiClient.post(`/${hostUid}/ha/apply-config/force-unlock`, { uuid }),
   getHosts: () => {
     return apiClient.get('/host');

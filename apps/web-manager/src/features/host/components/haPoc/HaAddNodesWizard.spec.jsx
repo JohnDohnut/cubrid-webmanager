@@ -600,6 +600,38 @@ it('agrees to take the stale group locks over in their own box, and sends it wit
   }
 });
 
+it('shows a lost host\'s group lock as such, and takes it over only with its own agreement', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    await toSummary(haDb);
+    mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
+    mocks.status.mockResolvedValue({ uuid: 'p1', job_status: 'success', phase: 'done', steps: [], output: '', plan: {
+      local: { host: 'hamaster', state: 'master' }, master_host: 'hamaster', db_names: ['hadb'], nodes: [], convert: null, changes: [], steps: [],
+      confirm_required: ['clear_stale_locks', 'take_over_lost_owner'],
+      stale_locks: [
+        { node: 'hasl1', holder_host: 'nodeZ', uuid: 'x1', task: 'ha_add_nodes', status: 'fail' },
+        { node: 'hareplica', holder_host: 'nodeY', uuid: 'x2', task: 'ha_apply_config', status: 'owner_unreachable' },
+      ],
+    } });
+    await click(button('Get the plan'));
+    await poll();
+    expect(container.querySelector('[data-testid="ha-plan-stale-lock-hareplica"]').textContent).toBe('hareplicanodeYx2HA settings applyOwner host not answering');
+    expect(container.querySelector('[data-testid="ha-plan-lost-owner-note"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="ha-plan-confirm"]')).toBeNull();
+    const box = (id) => container.querySelector(`[data-testid="${id}"] input, input[data-testid="${id}"]`);
+    await click(box('ha-plan-stale-locks-confirm'));
+    expect(button('Start').disabled).toBe(true);
+    await click(box('ha-plan-lost-owner-confirm'));
+    expect(button('Start').disabled).toBe(false);
+    mocks.start.mockResolvedValueOnce({ uuid: 'r1', job_status: 'running' });
+    mocks.status.mockResolvedValue({ uuid: 'r1', job_status: 'running', phase: 'run', steps: [], output: '' });
+    await click(button('Start'));
+    expect(mocks.start.mock.calls[1][1]).toMatchObject({ action: 'run', clearStaleLocks: true, takeOverLostOwner: true });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('shows no unfinished runs when every one ended', async () => {
   mocks.heartbeat.mockResolvedValue(heartbeat('master'));
   mocks.jobs.mockResolvedValue([{ uuid: 'u1', action: 'run', startedAt: 't', newNodes: [], existingNodes: [] }]);

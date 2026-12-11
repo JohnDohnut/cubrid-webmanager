@@ -435,6 +435,40 @@ it('takes the old group locks over only when agreed, now or later, and shows the
     mocks.start.mockResolvedValueOnce({ uuid: 'r1', job_status: 'running' });
     await click(button('Start'));
     expect(mocks.start.mock.calls.at(-1)[1]).toMatchObject({ action: 'run', restartLater: true, clearStaleLocks: true });
+    expect(mocks.start.mock.calls.at(-1)[1]).not.toHaveProperty('takeOverLostOwner');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('takes a lost host\'s group lock over only with its own agreement, later too', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    mocks.heartbeat.mockResolvedValue(beat);
+    mocks.check.mockImplementation(okCheck);
+    await render({ saved: true, before, after });
+    await confirmPeer();
+    mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
+    mocks.status.mockResolvedValue({ uuid: 'p1', job_status: 'success', phase: 'done', steps: [], output: '', plan: {
+      overall: 'reload', restart_later: true, changes: [], nodes: [], order: [{ host: 'nodeB', action: 'reload' }],
+      confirm_required: ['take_over_lost_owner'], stale_locks: [{ node: 'nodeB', holder_host: 'nodeZ', uuid: 'x1', task: 'ha_add_nodes', status: 'owner_unreachable' }],
+    } });
+    await click(button('Get the plan'));
+    await poll();
+    // Later: asked again with it.
+    mocks.start.mockResolvedValueOnce({ uuid: 'p2', job_status: 'running' });
+    await click(container.querySelector('[data-testid="ha-apply-later"]'));
+    await poll();
+    expect(container.querySelector('[data-testid="ha-plan-stale-lock-nodeB"]').textContent).toContain('Owner host not answering');
+    expect(container.querySelector('[data-testid="ha-plan-stale-locks-confirm"]')).toBeNull();
+    expect(button('Start').disabled).toBe(true);
+    const box = container.querySelector('[data-testid="ha-plan-lost-owner-confirm"] input, input[data-testid="ha-plan-lost-owner-confirm"]');
+    await click(box);
+    expect(button('Start').disabled).toBe(false);
+    mocks.start.mockResolvedValueOnce({ uuid: 'r1', job_status: 'running' });
+    await click(button('Start'));
+    expect(mocks.start.mock.calls.at(-1)[1]).toMatchObject({ action: 'run', restartLater: true, takeOverLostOwner: true });
+    expect(mocks.start.mock.calls.at(-1)[1]).not.toHaveProperty('clearStaleLocks');
   } finally {
     vi.useRealTimers();
   }

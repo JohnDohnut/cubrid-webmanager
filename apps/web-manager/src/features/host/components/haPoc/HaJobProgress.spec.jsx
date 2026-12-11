@@ -79,6 +79,26 @@ it('undoes an interrupted job with every node\'s login, then polls it again', as
   expect(job).toMatchObject({ job_status: 'running', phase: 'rollback' });
 });
 
+it('undoes again with the lost host\'s takeover agreed after CMS refused the undo at the HA group lock', async () => {
+  mocks.rollback.mockReset();
+  mocks.rollback.mockResolvedValue({ uuid: 'u1', job_status: 'running' });
+  let job = { uuid: 'u1', action: 'rollback', job_status: 'fail', phase: 'done', error: 'lock_owner_unreachable', lock_held: false, steps: [], log: '' };
+  const setJob = (fn) => { job = typeof fn === 'function' ? fn(job) : fn; };
+  const nodes = { newNodes: [], existingNodes: [] };
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={setJob} L={CM.haSlavePoc} rollbackNodes={nodes} />));
+  const undo = container.querySelector('[data-testid="ha-job-undo"]');
+  expect(undo.disabled).toBe(true);
+  await act(async () => container.querySelector('[data-testid="ha-job-lost-owner-confirm"] input, input[data-testid="ha-job-lost-owner-confirm"]').click());
+  expect(undo.disabled).toBe(false);
+  await act(async () => undo.click());
+  expect(mocks.rollback).toHaveBeenCalledWith('h1', 'u1', nodes, [], { takeOverLostOwner: true });
+  expect(job).toMatchObject({ job_status: 'running', phase: 'rollback' });
+  // A run refused at the lock changed nothing: no undo, no box.
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...job, action: 'run', job_status: 'fail', phase: 'done' }} setJob={setJob} L={CM.haSlavePoc} rollbackNodes={nodes} />));
+  expect(container.querySelector('[data-testid="ha-job-undo"]')).toBeNull();
+  expect(container.querySelector('[data-testid="ha-job-lost-owner-confirm"]')).toBeNull();
+});
+
 it('takes an undone job as ended, and offers Undo again after a blocked one', async () => {
   const nodes = { newNodes: [], existingNodes: [] };
   const render = (job) => act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} rollbackNodes={nodes} recovery />));
