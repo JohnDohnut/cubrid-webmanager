@@ -260,8 +260,8 @@ export class HaAddNodesRollbackDto {
   abandonNodes?: string[];
 
   /**
-   * Take over the HA group lock of a job whose host no longer answers (agreed again: CMS does not keep a run's
-   * agreement for its rollback). A run agreed to it is sent with it by itself.
+   * Take over the HA group lock of a job whose host no longer answers, agreed again for this undo (CMS does not
+   * keep a run's agreement for its rollback).
    */
   @IsOptional()
   @IsBoolean()

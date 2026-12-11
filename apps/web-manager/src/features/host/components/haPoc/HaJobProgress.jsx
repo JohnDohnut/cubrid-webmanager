@@ -46,6 +46,8 @@ export default function HaJobProgress({
   const [forcing, setForcing] = useState(false);
   // An undo refused because a lost host's job holds the HA group lock: agreed again to take it over.
   const [takeOverAgreed, setTakeOverAgreed] = useState(false);
+  // An undo CMS refused at once because another job holds the lock (busy): that job, and the undo offered again.
+  const [undoBusy, setUndoBusy] = useState(null);
   const logRef = useRef(null);
   useHaJobPolling(hostUid, job, setJob);
 
@@ -137,7 +139,9 @@ export default function HaJobProgress({
   // An undo CMS refused at the HA group lock because the host of the job holding it does not answer: tried again
   // only with the takeover agreed (CMS does not keep a run's agreement for its rollback).
   const lostOwnerUndo = !live && job?.action === 'rollback' && job?.error === 'lock_owner_unreachable';
-  const canUndo = Boolean(rollbackNodes) && (interrupted || heldLock || lostOwnerUndo || (recovery
+  // An undo refused because another job holds the HA group lock (busy): offered again for a moment later.
+  const busyUndo = !live && job?.action === 'rollback' && job?.error === 'busy';
+  const canUndo = Boolean(rollbackNodes) && (interrupted || heldLock || lostOwnerUndo || busyUndo || (recovery
     && (UNDO_ON_REQUEST.has(job?.job_status) || (job?.job_status === 'rollback_failed' && (unrestoredNodes.length > 0 || lostNodes.length > 0)))));
   const stalled = job?.job_status === 'fail' && job?.error === 'master_start_stalled';
   // An undo stopped on a command that may still run on a node (rollback_blocked): which node and command, and
@@ -154,8 +158,9 @@ export default function HaJobProgress({
     setUndoing(true);
     const kept = (list) => (list ?? []).filter((n) => !abandon.includes(n.host));
     try {
-      // The lost host's takeover goes only when agreed here (a run agreed to it: the API server sends it again).
+      // The lost host's takeover goes only when agreed here, for this undo only (CMS does not keep it from the run).
       const takeOver = lostOwnerUndo && takeOverAgreed ? [{ takeOverLostOwner: true }] : [];
+      setTakeOverAgreed(false);
       const res = await hostApi.haAddNodesRollback(hostUid, job.uuid, { newNodes: kept(nodes?.newNodes), existingNodes: kept(nodes?.existingNodes) }, abandon, ...takeOver);
       if (res?.login_failed) {
         setUndoLoginFailure(res);
@@ -166,6 +171,12 @@ export default function HaJobProgress({
       }
       setUndoLoginFailure(null);
       setRetryHosts([]);
+      // Another job holds the lock: the job's state stays as it was, the undo is offered again.
+      if (res?.busy) {
+        setUndoBusy(res);
+        return;
+      }
+      setUndoBusy(null);
       // Refused (a node left out still answers) or the job gone: the job's state stays as it was.
       if (tookAnswer(res)) return;
       setJob((prev) => ({ ...prev, job_status: 'running', phase: 'rollback', requestError: null }));
@@ -204,7 +215,9 @@ export default function HaJobProgress({
         </span>
         <Button size="sm" variant="secondary" onClick={cancel} disabled={!live || job.phase === 'rollback'}>{L.cancel}</Button>
         {canUndo && !blocked && !stalled && (
-          <Button size="sm" variant="secondary" onClick={() => startUndo()} disabled={undoing || (lostOwnerUndo && !takeOverAgreed)} data-testid="ha-job-undo">{L.rollback}</Button>
+          <Button size="sm" variant="secondary" onClick={() => startUndo()} disabled={undoing || (lostOwnerUndo && !takeOverAgreed)} data-testid="ha-job-undo">
+            {busyUndo || undoBusy ? L.undoAgainLater : L.rollback}
+          </Button>
         )}
       </div>
       {canUndo && lostOwnerUndo && (
@@ -267,7 +280,10 @@ export default function HaJobProgress({
         <span className="text-13">{L.databases}: {job.db_names.join(', ')}</span>
       )}
       {/* Refused because another job holds the HA group lock: that job, to open. */}
-      {W && !live && job.error === 'busy' && <BusyOwner busy={job} W={W} testId="ha-job-busy" />}
+      {W && !live && job.error === 'busy' && !undoBusy && <BusyOwner busy={job} W={W} testId="ha-job-busy" />}
+      {undoBusy && (W ? <BusyOwner busy={undoBusy} W={W} testId="ha-job-undo-busy" /> : (
+        <span className="text-13 text-rose-600 dark:text-rose-300 break-all" data-testid="ha-job-undo-busy">{undoBusy.message}</span>
+      ))}
       {/* A known cause (or CMS's own action line): the node, the cause and what to do; otherwise CMS's text. */}
       {/* (The top-level `action` is plan/run; what to do is `error_action`.) */}
       {ENDED_UNWELL.has(job.job_status) && sshLabels ? (

@@ -389,7 +389,6 @@ export class HaService extends BaseService {
         startedAt: new Date().toISOString(),
         newNodes: request.newNodes.map((n) => ({ role: n.role, ...reach(n) })),
         existingNodes: request.existingNodes.map(reach),
-        ...(request.takeOverLostOwner ? { takeOverLostOwner: true } : {}),
       });
       this.groupGuard.started(userId, hostUid, 'add-nodes', uuid, nodeNames);
     }
@@ -466,7 +465,6 @@ export class HaService extends BaseService {
   /** POC: undoes what an interrupted job changed, from its undo record (CMS ha_add_nodes, action rollback, same uuid). */
   @HandleCmsErrors()
   async rollbackAddNodes(userId: string, hostUid: string, request: HaAddNodesRollbackDto) {
-    const takeOver = request.takeOverLostOwner || await this.ranTakingOver(userId, hostUid, request.uuid);
     // A node left out that still answers on the network is refused (abandon_node_alive), as data.
     return this.withJobGone(userId, hostUid, request.uuid, 'add-nodes', () => this.withRefusal(['abandon_node_alive'], () => (
       this.withLoginFailure(() => this.pocCall(userId, hostUid, this.pocRequest(HA_NODES_TASKS.addNodes, {
@@ -475,21 +473,10 @@ export class HaService extends BaseService {
         new_nodes: request.newNodes.map((n) => this.newNodeFields(n)),
         existing_nodes: request.existingNodes.map((n) => this.nodeFields(n)),
         abandon_nodes: request.abandonNodes?.length ? request.abandonNodes : undefined,
-        take_over_lost_owner: takeOver ? 'yes' : undefined,
+        // Agreed again for each undo: CMS does not keep the run's agreement for it.
+        take_over_lost_owner: request.takeOverLostOwner ? 'yes' : undefined,
       })))
     )));
-  }
-
-  /**
-   * Whether the run of `uuid` was agreed to take over a lost host's HA group lock: CMS does not keep that
-   * agreement for the rollback, so it goes again. A record that cannot be read counts as not agreed.
-   */
-  private async ranTakingOver(userId: string, hostUid: string, uuid: string): Promise<boolean> {
-    try {
-      return (await this.jobRegistry.list(userId, hostUid)).some((r) => r.uuid === uuid && r.takeOverLostOwner === true);
-    } catch {
-      return false;
-    }
   }
 
   /** POC: deletes the old database folders a successful job moved aside on the new nodes (CMS ha_add_nodes, action cleanup). */

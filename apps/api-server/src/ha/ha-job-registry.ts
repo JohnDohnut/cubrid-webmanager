@@ -23,8 +23,6 @@ export interface HaJobRecord {
   existingNodes: HaJobNode[];
   /** When CMS answered it has no such job (its folder deleted, or another CMS now): not asked again. */
   gone?: string;
-  /** The run was agreed to take over the HA group lock of a lost host's job: its rollback sends that again. */
-  takeOverLostOwner?: boolean;
 }
 
 const KEEP = 20;

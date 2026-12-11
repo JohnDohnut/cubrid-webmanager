@@ -93,10 +93,44 @@ it('undoes again with the lost host\'s takeover agreed after CMS refused the und
   await act(async () => undo.click());
   expect(mocks.rollback).toHaveBeenCalledWith('h1', 'u1', nodes, [], { takeOverLostOwner: true });
   expect(job).toMatchObject({ job_status: 'running', phase: 'rollback' });
+  // Refused the same way again: agreed again before the next undo.
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...job, job_status: 'fail', phase: 'done' }} setJob={setJob} L={CM.haSlavePoc} rollbackNodes={nodes} />));
+  expect(container.querySelector('[data-testid="ha-job-undo"]').disabled).toBe(true);
   // A run refused at the lock changed nothing: no undo, no box.
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...job, action: 'run', job_status: 'fail', phase: 'done' }} setJob={setJob} L={CM.haSlavePoc} rollbackNodes={nodes} />));
   expect(container.querySelector('[data-testid="ha-job-undo"]')).toBeNull();
   expect(container.querySelector('[data-testid="ha-job-lost-owner-confirm"]')).toBeNull();
+});
+
+it('offers the undo again a moment later when another job holds the lock, refused at once or by the undo job', async () => {
+  mocks.rollback.mockReset();
+  const owner = { host: 'nodeB', uuid: 'o1', task: 'ha_apply_config', status: 'running' };
+  mocks.rollback.mockResolvedValueOnce({ busy: true, error: 'busy', message: 'held by o1 (port 8001 accepts connections)', lock_owner: owner });
+  mocks.rollback.mockResolvedValueOnce({ uuid: 'u1', job_status: 'running' });
+  let job = { uuid: 'u1', action: 'run', job_status: 'interrupted', phase: 'done', steps: [], log: '' };
+  const setJob = (fn) => { job = typeof fn === 'function' ? fn(job) : fn; };
+  const nodes = { newNodes: [], existingNodes: [] };
+  const { Provider } = await import('react-redux');
+  const { configureStore } = await import('@reduxjs/toolkit');
+  const store = configureStore({ reducer: { host: () => ({ hosts: [] }), user: () => ({ preferences: { uiLocale: 'en' } }) } });
+  const show = (j) => act(async () => root.render(<Provider store={store}><HaJobProgress hostUid="h1" job={j} setJob={setJob} L={CM.haSlavePoc} W={CM.haAddSlave} rollbackNodes={nodes} /></Provider>));
+  await show(job);
+  const undo = () => container.querySelector('[data-testid="ha-job-undo"]');
+  expect(undo().textContent).toBe('Undo');
+  await act(async () => undo().click());
+  // Refused at once: the job's state stays, the job holding the lock shown, the undo offered again.
+  expect(job).toMatchObject({ job_status: 'interrupted' });
+  await show(job);
+  expect(container.querySelector('[data-testid="ha-job-undo-busy"]').textContent).toContain('held by o1 (port 8001 accepts connections)');
+  expect(undo().textContent).toBe('Roll back again in a moment');
+  await act(async () => undo().click());
+  expect(mocks.rollback).toHaveBeenCalledTimes(2);
+  expect(job).toMatchObject({ job_status: 'running', phase: 'rollback' });
+  // Refused by the undo job itself (its status): the same.
+  await show({ uuid: 'u1', action: 'rollback', job_status: 'fail', phase: 'done', error: 'busy', message: 'held by o2', lock_held: false, steps: [], log: '' });
+  expect(container.querySelector('[data-testid="ha-job-undo-busy"]')).toBeNull();
+  expect(container.querySelector('[data-testid="ha-job-busy"]').textContent).toContain('held by o2');
+  expect(undo().textContent).toBe('Roll back again in a moment');
 });
 
 it('takes an undone job as ended, and offers Undo again after a blocked one', async () => {
