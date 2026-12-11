@@ -590,6 +590,22 @@ it('lists this NCA\'s recently ended runs CMS no longer holds (lock forced off, 
   expect(container.querySelector('[data-testid="ha-job-undo"]')).toBeNull();
 });
 
+it('lists a run whose lock was just forced off when CMS holds no job, while the HA nodes are still being read', async () => {
+  // The heartbeat list never answers: the target step keeps "Reading the HA nodes...".
+  mocks.heartbeat.mockReturnValue(new Promise(() => {}));
+  const now = Date.now();
+  mocks.jobs.mockResolvedValue([{ uuid: 'f2', action: 'run', startedAt: new Date(now - 600000).toISOString(), newNodes: [{ role: 'slave', host: 'haxn', sshPort: 22, osUser: 'cubrid', hostKeyFingerprint: 'SHA256:s' }], existingNodes: [] }]);
+  mocks.held.mockResolvedValue({ jobs: [], lock: '' });
+  mocks.status.mockResolvedValue({ uuid: 'f2', job_status: 'force_unlocked', force_unlocked_from: 'interrupted', force_unlocked_at: Math.floor(now / 1000) - 60, steps: [], output: '' });
+  await render(haDb);
+  expect(container.textContent).toContain('Reading the HA nodes...');
+  expect(container.querySelector('[data-testid="ha-unfinished"]')).toBeNull();
+  const row = container.querySelector('[data-testid="ha-recent-ended-f2"]');
+  expect(row.textContent).toContain('force_unlocked');
+  await click([...row.querySelectorAll('button')].find((b) => b.textContent === 'See the result'));
+  expect(container.querySelector('[data-testid="ha-job-force-unlocked"]').textContent).toContain('was: interrupted');
+});
+
 it('shows the job that holds the HA group lock when the plan ends busy', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {
