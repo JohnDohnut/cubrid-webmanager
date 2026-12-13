@@ -229,6 +229,8 @@ describe('CMS text in Korean', () => {
   });
 
   it('says the HA node add refusals without a code that have their own fix', () => {
+    expect(serverErrorText(cmsFailure("The user don't have authority to execute the task: ha_add_nodes"), KO))
+      .toBe('CMS 작업이 실패했습니다. (이 CMS 계정에는 이 작업(ha_add_nodes) 권한이 없습니다. admin 권한 계정으로 로그인하세요)');
     expect(serverErrorText(cmsFailure('CUBRID is not set for the manager, or its path has characters this feature does not support'), KO))
       .toBe('CMS 작업이 실패했습니다. (CMS의 CUBRID 경로가 없거나 지원하지 않는 글자가 있습니다. CUBRID 설치 경로를 확인하세요)');
     expect(serverErrorText(cmsFailure('the job is still running: 0f3a'), KO)).toBe('CMS 작업이 실패했습니다. (작업이 아직 실행 중입니다. 끝난 뒤 다시 시도하세요)');
