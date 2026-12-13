@@ -189,6 +189,15 @@ it('runs with restart_later and no agreement when the user applies later', async
     await click(button('Start'));
     expect(mocks.start.mock.calls[2][1]).toMatchObject({ action: 'run', restartLater: true, autoRollback: false });
     expect(mocks.start.mock.calls[2][1]).not.toHaveProperty('confirmFullRestart');
+    // The restarts left are named as the apply's (not the node add's host name settings).
+    mocks.status.mockResolvedValue({ uuid: 'r1', job_status: 'success', phase: 'done', steps: [], output: '',
+      restart_pending: [{ host: 'nodeB', reasons: ['apply_node_restart'], detail: 'changed: ha_apply_max_mem_size' }] });
+    await poll();
+    const pending = container.querySelector('[data-testid="ha-job-restart-pending"]');
+    expect(pending.textContent).toContain('Nodes still to restart');
+    expect(pending.textContent).not.toContain('host name');
+    expect(container.querySelector('[data-testid="ha-job-restart-pending-nodeB"]').textContent)
+      .toContain('Node restart needed for the saved settings (HA, databases, broker, cub_master)');
   } finally {
     vi.useRealTimers();
   }

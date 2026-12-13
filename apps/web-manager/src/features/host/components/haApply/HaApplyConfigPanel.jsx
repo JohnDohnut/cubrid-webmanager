@@ -290,6 +290,8 @@ export default function HaApplyConfigPanel({ hostUid, saves = [], warnings = [],
           passwordsKnown={!resumed}
           api={APPLY_API}
           stalledNote={A.stalledNote}
+          pendingTitle={A.restartPendingTitle}
+          pendingNote={A.restartPendingNote}
         />
       </div>
     );

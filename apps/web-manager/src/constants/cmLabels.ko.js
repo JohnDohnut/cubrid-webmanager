@@ -1688,6 +1688,8 @@ export const CM_KO = {
     nodeRestartConfirm: '확인함, 위 노드를 한 대씩 재시작하며 그동안 그 노드의 데이터베이스가 중지되고 브로커 연결이 끊김',
     applyNow: '지금 적용',
     applyLater: '재시작은 나중에 직접',
+    restartPendingTitle: '재시작이 남은 노드',
+    restartPendingNote: '저장한 설정은 이 노드(또는 그룹)를 재시작해야 반영됨. 재시작하기 전까지는 다음 계획에 다시 나옴',
     applyLaterNote: '지금은 아무 노드도 재시작하지 않아 재시작이 필요한 값은 아직 반영되지 않음. 필요한 재시작은 기록만 하고(진행 화면에 표시됨) 직접 해야 함. 재시작하기 전까지는 다음 계획에 다시 나옴',
     refusedTitle: '운영 중에는 적용할 수 없음',
     refusedNote: '노드 목록이나 ha_copy_log_base 변경은 운영 중인 그룹에 적용할 수 없음. 노드 추가·제거나 다시 구성으로 진행함',

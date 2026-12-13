@@ -1617,6 +1617,8 @@ export const CM = {
     nodeRestartConfirm: 'I understand; the nodes above restart one at a time, and meanwhile their databases stop and their broker connections are cut',
     applyNow: 'Apply now',
     applyLater: 'Restart later by hand',
+    restartPendingTitle: 'Nodes still to restart',
+    restartPendingNote: 'The saved settings take effect only when these nodes (or the group) restart; until then the next plan finds them again.',
     applyLaterNote: 'No node restarts now, so the values that need a restart take no effect yet. The restarts needed are recorded for you to do by hand (the progress lists them); the next plan finds them again until they are done.',
     refusedTitle: 'Cannot be applied while running',
     refusedNote: 'A change of the node list or of ha_copy_log_base cannot be applied to a running group: use the node add or removal, or set the group up again.',
