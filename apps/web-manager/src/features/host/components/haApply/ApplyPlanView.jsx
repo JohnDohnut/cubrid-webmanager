@@ -12,8 +12,9 @@ const cell = 'py-1 pr-6 align-top';
 
 /**
  * POC (HA settings apply): what ha_apply_config's plan says: what each value that differs needs
- * (reload, node restart, full restart, or refused), per node, in which order; the choice between
- * applying now (with the restarts agreed) and later by hand. `later`: the user chose later.
+ * (node restart, full restart, or refused), per node, in which order (node restarts one at a time,
+ * each followed by its replication check); the choice between applying now (with the restarts agreed)
+ * and later by hand (nothing restarts, the restarts are only recorded). `later`: the user chose later.
  * `agreed`: the confirmation keys given; `onAgree(key, on)`; `onChoose(later)`. `autoRollback`: the run undoes
  * what it changed on a failure or cancel (applying now only); `onAutoRollback(on)`.
  */
@@ -23,6 +24,7 @@ export default function ApplyPlanView({ plan, A, W, L, later, onChoose, agreed, 
   const order = Array.isArray(plan.order) ? plan.order : [];
   const required = Array.isArray(plan.confirm_required) ? plan.confirm_required : [];
   const refused = plan.overall === 'refused';
+  const nodeRestarts = order.some((o) => o.action === 'node_restart');
   const nothing = plan.overall === 'none';
   const roleName = { master: W.roleMaster, slave: W.roleSlave, replica: W.roleReplica };
   const warnings = warningsBesideTables(plan);
@@ -106,9 +108,12 @@ export default function ApplyPlanView({ plan, A, W, L, later, onChoose, agreed, 
             {order.map((o, i) => (
               <li key={`${o.host}|${o.action}|${i}`}>
                 {o.host ? <><span className="font-mono">{o.host}</span>: </> : null}{A.action[o.action] ?? o.action}
+                {/* CMS checks each restarted node's replication before the next one (its verify step) */}
+                {o.action === 'node_restart' && <span className="ml-1 text-slate-500">{A.orderCheck}</span>}
               </li>
             ))}
           </ol>
+          {nodeRestarts && <span className="text-slate-500" data-testid="ha-apply-one-by-one">{A.orderOneByOne}</span>}
         </div>
       )}
 
@@ -147,6 +152,9 @@ export default function ApplyPlanView({ plan, A, W, L, later, onChoose, agreed, 
               />
               {(plan.full_restart?.needed || required.includes('confirm_node_restart')) && (
                 <span className="text-slate-500" data-testid="ha-apply-undo-note">{A.undoNote}</span>
+              )}
+              {required.includes('confirm_node_restart') && (
+                <span data-testid="ha-apply-node-restart-note">{A.nodeRestartNote}</span>
               )}
               {required.includes('confirm_node_restart') && (
                 <Checkbox

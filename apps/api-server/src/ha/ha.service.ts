@@ -518,7 +518,7 @@ export class HaService extends BaseService {
       repl_verify_sec: num(request.replVerifySec),
       confirm_node_restart: yes(request.confirmNodeRestart),
       confirm_full_restart: yes(request.confirmFullRestart),
-      // Later goes with the plan too, so that its order is the run's (reloads only, the restarts recorded).
+      // Later goes with the plan too, so that its order is the run's (nothing restarts, the restarts are recorded).
       restart_later: request.restartLater ? 'yes' : undefined,
       clear_stale_locks: yes(request.clearStaleLocks),
       take_over_lost_owner: yes(request.takeOverLostOwner),

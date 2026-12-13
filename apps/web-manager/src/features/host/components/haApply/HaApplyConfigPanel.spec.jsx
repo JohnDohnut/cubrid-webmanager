@@ -95,8 +95,8 @@ it('plans with the keys the save changed, asks to agree to the node restart, the
       plan: {
         overall: 'node_restart',
         changes: [{ host: 'nodeA', file: 'cubrid_ha.conf', key: 'ha_apply_max_mem_size', running_value: '300', file_value: '500', detected_by: 'editor', needed: 'node_restart', reason: 'read when applylogdb starts' }],
-        nodes: [{ host: 'nodeA', role: 'master', needed: 'node_restart', why: ['ha_apply_max_mem_size'] }, { host: 'nodeB', role: 'slave', needed: 'none', why: [] }],
-        order: [{ host: 'nodeA', action: 'hb_restart' }],
+        nodes: [{ host: 'nodeA', role: 'slave', needed: 'node_restart', why: ['ha_apply_max_mem_size'] }, { host: 'nodeB', role: 'master', needed: 'none', why: [] }],
+        order: [{ host: 'nodeA', action: 'node_restart' }],
         full_restart: { needed: false },
         confirm_required: ['confirm_node_restart'],
         auto_rollback: { supported: true, requested: false, rollback_restarts_group: false, rollback_effect: 'starts HA again only where it does not run', not_undone: [{ code: 'master_start_stalled', why: 'stalled why' }, { code: 'rollback_blocked', why: 'blocked why' }] },
@@ -112,7 +112,11 @@ it('plans with the keys the save changed, asks to agree to the node restart, the
     expect(container.querySelector('[data-testid="ha-apply-overall"]').textContent).toBe('Needed: Restart of some nodes');
     expect(container.querySelector('[data-testid="ha-apply-change-nodeA-ha_apply_max_mem_size"]').textContent)
       .toBe('nodeAcubrid_ha.confha_apply_max_mem_size300500This saveNode restartread when applylogdb starts');
-    expect(container.querySelector('[data-testid="ha-apply-order"]').textContent).toContain('nodeA: Restart heartbeat');
+    // Each node restart is followed by its replication check, one node at a time; the agreement says what stops.
+    expect(container.querySelector('[data-testid="ha-apply-order"] li').textContent).toBe('nodeA: Restart the node→ then check its replication from the master');
+    expect(container.querySelector('[data-testid="ha-apply-one-by-one"]').textContent).toContain('only after the replication check of the one before passes');
+    expect(container.querySelector('[data-testid="ha-apply-node-restart-note"]').textContent)
+      .toContain('its broker and gateway, and cub_master; CMS keeps running. Connections through the node\'s broker are cut');
     expect(button('Start').disabled).toBe(true);
     await click(container.querySelector('[data-testid="ha-apply-node-restart-confirm"]'));
     expect(button('Start').disabled).toBe(false);
@@ -167,15 +171,16 @@ it('runs with restart_later and no agreement when the user applies later', async
     expect(container.querySelector('[data-testid="ha-auto-rollback-group"]')).not.toBeNull();
     expect(container.querySelector('[data-testid="ha-auto-rollback-not-undone-master_start_stalled"]').textContent)
       .toBe('The old master does not become active in the full restart: the run stops therestalled why');
-    // Later: the plan is asked again with it, and shows the run's order (the reloads only, the restarts recorded).
+    // Later: the plan is asked again with it; nothing restarts (no order), the restarts are only recorded.
     mocks.start.mockResolvedValueOnce({ uuid: 'p2', job_status: 'running' });
     mocks.status.mockResolvedValue({ uuid: 'p2', job_status: 'success', phase: 'done', steps: [], output: '',
-      plan: { overall: 'full_restart', restart_later: true, changes: [], nodes: [], order: [{ host: 'nodeB', action: 'reload' }], confirm_required: [],
+      plan: { overall: 'full_restart', restart_later: true, changes: [], nodes: [], order: [], confirm_required: [],
         full_restart: { needed: true, chosen: false, reasons: [], stop_order: [], start_order: [], nodes: [] } } });
     await click(container.querySelector('[data-testid="ha-apply-later"]'));
     expect(mocks.start.mock.calls[1][1]).toMatchObject({ action: 'plan', restartLater: true });
     await poll();
-    expect(container.querySelector('[data-testid="ha-apply-order"]').textContent).toContain('nodeB: Reload');
+    expect(container.querySelector('[data-testid="ha-apply-order"]')).toBeNull();
+    expect(container.querySelector('[data-testid="ha-apply-later-note"]').textContent).toContain('No node restarts now');
     expect(container.querySelector('[data-testid="ha-apply-later-note"]').textContent).toContain('the next plan finds them again');
     // No restart in this run: no undo offered, none sent.
     expect(container.querySelector('[data-testid="ha-auto-rollback"]')).toBeNull();
@@ -311,7 +316,7 @@ it('keeps the logins typed when the file is saved again, asks for the plan again
     expect(mocks.heartbeat).toHaveBeenCalledWith('h1', { nodesOnly: true });
     await confirmPeer();
     mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
-    mocks.status.mockResolvedValue({ uuid: 'p1', job_status: 'success', phase: 'done', steps: [], output: '', plan: { overall: 'reload', changes: [], nodes: [], order: [], confirm_required: [] } });
+    mocks.status.mockResolvedValue({ uuid: 'p1', job_status: 'success', phase: 'done', steps: [], output: '', plan: { overall: 'node_restart', changes: [], nodes: [], order: [], confirm_required: [] } });
     await click(button('Get the plan'));
     await poll();
     expect(container.querySelector('[data-testid="ha-apply-plan"]')).not.toBeNull();
@@ -439,8 +444,8 @@ it('takes the old group locks over only when agreed, now or later, and shows the
     expect(container.querySelector('[data-testid="ha-apply-plan-busy-owner"]').textContent).toBe('HA node add · nodeA · running');
 
     mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
-    const plan = (later) => ({ overall: 'reload', restart_later: later, changes: [], nodes: [], order: [{ host: 'nodeB', action: 'reload' }],
-      confirm_required: ['clear_stale_locks'], stale_locks: [{ node: 'nodeB', holder_host: 'nodeZ', uuid: 'x1', task: 'ha_apply_config', status: 'success' }] });
+    const plan = (later) => ({ overall: 'node_restart', restart_later: later, changes: [], nodes: [], order: later ? [] : [{ host: 'nodeB', action: 'node_restart' }],
+      confirm_required: later ? ['clear_stale_locks'] : ['confirm_node_restart', 'clear_stale_locks'], stale_locks: [{ node: 'nodeB', holder_host: 'nodeZ', uuid: 'x1', task: 'ha_apply_config', status: 'success' }] });
     mocks.status.mockResolvedValue({ uuid: 'p1', job_status: 'success', phase: 'done', steps: [], output: '', plan: plan(false) });
     await click(button('Get the plan again'));
     await poll();
@@ -472,7 +477,7 @@ it('takes a lost host\'s group lock over only with its own agreement, later too'
     await confirmPeer();
     mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
     mocks.status.mockResolvedValue({ uuid: 'p1', job_status: 'success', phase: 'done', steps: [], output: '', plan: {
-      overall: 'reload', restart_later: true, changes: [], nodes: [], order: [{ host: 'nodeB', action: 'reload' }],
+      overall: 'node_restart', restart_later: true, changes: [], nodes: [], order: [],
       confirm_required: ['take_over_lost_owner'], stale_locks: [{ node: 'nodeB', holder_host: 'nodeZ', uuid: 'x1', task: 'ha_add_nodes', status: 'owner_unreachable' }],
     } });
     await click(button('Get the plan'));

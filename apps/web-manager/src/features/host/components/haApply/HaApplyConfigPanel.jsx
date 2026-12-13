@@ -223,7 +223,7 @@ export default function HaApplyConfigPanel({ hostUid, saves = [], warnings = [],
     && (later ? required.filter((key) => LOCK_KEYS.includes(key)) : required).every((key) => agreed.includes(key))
     && later === plannedLater && !runJob;
 
-  // later: the run only reloads and records the restarts; the plan is asked with it, so its order is the run's.
+  // later: the run restarts nothing and only records the restarts; the plan is asked with it, so its order is the run's.
   const start = async (action, laterNow = later) => {
     setStarting(true);
     setStartError(null);
