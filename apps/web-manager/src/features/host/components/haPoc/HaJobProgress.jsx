@@ -3,7 +3,7 @@ import { hostApi } from '../../hostApi';
 import { Checkbox } from '../../../../components/ds/forms/Checkbox';
 import { Button } from '../../../../components/ds/foundation/Button';
 import { Typography } from '../../../../components/ds/foundation/Typography';
-import { ENDED_UNWELL, NOT_WATCHED, isJobGone, POC_RECOVERY, POLL_FAILURE_NOTICE, STATE_STYLE, UNDO_ON_REQUEST, errorText, fullRestartPhases, isJobLive, isPromoteStep, notStartedMessage, refusalText, rollbackNotStarted, rollbackWarnings, stepTitle } from './haPocShared';
+import { ENDED_UNWELL, NOT_WATCHED, isJobGone, POC_RECOVERY, POLL_FAILURE_NOTICE, STATE_STYLE, UNDO_ON_REQUEST, endLeftovers, errorText, fullRestartPhases, isJobLive, isPromoteStep, notStartedMessage, refusalText, rollbackNotStarted, rollbackWarnings, stepTitle } from './haPocShared';
 import FailureSummary from './FailureSummary';
 import { useHaJobPolling } from './useHaJobPolling';
 import StageSteps from './StageSteps';
@@ -212,6 +212,7 @@ export default function HaJobProgress({
   const where = [job.step_node, job.step_db].filter(Boolean).join(' · ');
   const phases = fullRestartPhases(steps);
   const warnings = rollbackWarnings(job);
+  const leftovers = live ? { lockNodes: [], backups: [] } : endLeftovers(job);
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center gap-3 text-13">
@@ -246,6 +247,20 @@ export default function HaJobProgress({
         <div className="flex flex-col gap-1 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10 text-13" data-testid="ha-job-rollback-warnings">
           <Typography variant="label">{L.rollbackWarningsTitle}</Typography>
           {warnings.map((w) => <span key={w} className="break-words">{w}</span>)}
+        </div>
+      )}
+      {(leftovers.lockNodes.length > 0 || leftovers.backups.length > 0) && (
+        <div className="flex flex-col gap-1 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10 text-13" data-testid="ha-job-end-left">
+          <Typography variant="label">{L.endLeftTitle}</Typography>
+          {leftovers.lockNodes.length > 0 && (
+            <span data-testid="ha-job-lock-release-failed">{L.lockReleaseFailed}: <span className="font-mono">{leftovers.lockNodes.join(', ')}</span></span>
+          )}
+          {leftovers.backups.length > 0 && (
+            <span data-testid="ha-job-backup-left">
+              {L.backupLeft}:
+              {leftovers.backups.map((b) => <span key={b} className="block font-mono break-all">{b}</span>)}
+            </span>
+          )}
         </div>
       )}
       {/* What an earlier node of the same name left: listed when the job stopped over it; what the run removed, and

@@ -591,6 +591,59 @@ it('keeps a job as it was when its undo or cancel is refused, and shows a job CM
   expect(container.querySelector('[data-testid="ha-job-gone"]')).not.toBeNull();
 });
 
+it('keeps a running job as it was when CMS could not send it the cancel (cancel_failed), with CMS\'s reason', async () => {
+  let job = { uuid: 'u4', action: 'run', job_status: 'running', phase: 'run', steps: [], log: '' };
+  const setJob = (fn) => { job = typeof fn === 'function' ? fn(job) : fn; };
+  mocks.cancel.mockReset().mockResolvedValue({ refused: true, error: 'cancel_failed', message: 'the cancel could not be sent to the job: Operation not permitted' });
+  const el = await withStore(<HaJobProgress hostUid="h1" job={job} setJob={setJob} L={CM.haSlavePoc} causes={CM.haAddSlave.sshCauses} />);
+  await act(async () => root.render(el));
+  await act(async () => [...container.querySelectorAll('button')].find((b) => b.textContent === 'Cancel').click());
+  expect(job.job_status).toBe('running');
+  expect(job.requestError).toBe('The cancel could not be sent to the job: Check the job\'s state again. (the cancel could not be sent to the job: Operation not permitted)');
+});
+
+it('warns of what an ended job could not tidy up: the nodes keeping its group lock line, and the backups left', async () => {
+  const done = { uuid: 'u1', action: 'run', job_status: 'success', phase: 'done', steps: [], log: '', lock_release_failed: '', backup_left: 'hamaster:/home/cubrid/bk/ha_add_nodes_u1;hanew:/home/cubrid/rbk/ha_add_nodes_u1;' };
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={done} setJob={() => {}} L={CM.haSlavePoc} />));
+  const q = (id) => container.querySelector(`[data-testid="${id}"]`);
+  expect(q('ha-job-end-left').textContent).toContain('Not tidied up at the job\'s end');
+  expect([...q('ha-job-backup-left').querySelectorAll('span')].map((x) => x.textContent))
+    .toEqual(['hamaster:/home/cubrid/bk/ha_add_nodes_u1', 'hanew:/home/cubrid/rbk/ha_add_nodes_u1']);
+  expect(q('ha-job-lock-release-failed')).toBeNull();
+  const failed = { uuid: 'u2', action: 'run', job_status: 'fail', phase: 'done', steps: [], log: '', error: 'ssh_failed', lock_release_failed: 'haslave harep', backup_left: '' };
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={failed} setJob={() => {}} L={CM.haSlavePoc} />));
+  expect(q('ha-job-lock-release-failed').textContent).toBe('HA group lock not released on: haslave, harep');
+  expect(q('ha-job-backup-left')).toBeNull();
+  // Nothing left (CMS gives the fields empty), or still running: no box.
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...failed, lock_release_failed: '' }} setJob={() => {}} L={CM.haSlavePoc} />));
+  expect(q('ha-job-end-left')).toBeNull();
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...failed, job_status: 'running' }} setJob={() => {}} L={CM.haSlavePoc} />));
+  expect(q('ha-job-end-left')).toBeNull();
+});
+
+it('keeps the lock shown held after an automatic undo whose HA check failed, with the undo and the force unlock', async () => {
+  const job = {
+    uuid: 'u1', action: 'run', job_status: 'rollback_failed', phase: 'done', steps: [], log: '', error: 'restart_failed',
+    message: 'harep: cannot start HA; undone, but HA does not run on harep', undone: 'partly', auto_rollback: 'yes', auto_rollback_result: 'rollback_failed',
+    rollback_failed_node: 'harep', lock_held: true,
+    error_action: 'This job keeps the HA lock: Every change was undone automatically, but HA does not run on harep: check there why',
+  };
+  const el = await withStore(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} causes={CM.haAddSlave.sshCauses} sshLabels={CM.haAddSlave.sshLabels} rollbackNodes={{ newNodes: [], existingNodes: [] }} />);
+  await act(async () => root.render(el));
+  const q = (id) => container.querySelector(`[data-testid="${id}"]`);
+  expect(q('ha-job-lock-held').textContent).toContain('keeps the HA lock until it is undone');
+  expect(q('ha-job-undo')).not.toBeNull();
+  expect(q('ha-job-force-unlock')).not.toBeNull();
+  expect(q('ha-failure-cause').textContent).toContain('Every change was undone automatically, but HA does not run on harep');
+});
+
+it('names a check that got no answer in time by the precheck_failed cause, with CMS\'s message', async () => {
+  const job = { uuid: 'u1', action: 'plan', job_status: 'fail', phase: 'done', steps: [], log: '', error: 'precheck_failed', message: 'cannot read the free room of /home/cubrid/bk: no answer in time' };
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} causes={CM.haAddSlave.sshCauses} sshLabels={CM.haAddSlave.sshLabels} />));
+  expect(container.querySelector('[data-testid="ha-failure-cause"]').textContent)
+    .toContain('Cause: The check of this server failed — cannot read the free room of /home/cubrid/bk: no answer in time');
+});
+
 it('lists the warnings of a rollback that undid everything, after an undo on request or an automatic one', async () => {
   const warn = 'hasl1: not checked, HA did not fully run there when the job started (stopped); hasl2: HA does not run now (no cub_master)';
   const asked = { uuid: 'u1', action: 'rollback', job_status: 'rolled_back', phase: 'done', steps: [], log: '', rollback_result: 'rolled_back_with_warnings', rollback_warnings: warn };

@@ -456,10 +456,13 @@ export class HaService extends BaseService {
     return out;
   }
 
-  /** POC: cancels the running job; with auto_rollback the script then undoes what it changed (CMS ha_add_nodes_cancel). */
+  /**
+   * POC: cancels the running job; with auto_rollback the script then undoes what it changed (CMS ha_add_nodes_cancel).
+   * Refused (as data) when it has ended (job_not_running) or the cancel could not be sent (cancel_failed).
+   */
   @HandleCmsErrors()
   async cancelAddNodes(userId: string, hostUid: string, request: HaAddNodesJobDto) {
-    return this.withJobGone(userId, hostUid, request.uuid, 'add-nodes', () => this.withRefusal(['job_not_running'], () => (
+    return this.withJobGone(userId, hostUid, request.uuid, 'add-nodes', () => this.withRefusal(['job_not_running', 'cancel_failed'], () => (
       this.pocCall(userId, hostUid, this.pocRequest(HA_NODES_TASKS.cancel, { uuid: request.uuid }))
     )));
   }

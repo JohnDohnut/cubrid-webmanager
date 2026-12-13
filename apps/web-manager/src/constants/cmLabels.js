@@ -1577,6 +1577,7 @@ export const CM = {
     pendingUnknown: 'Its state could not be read from CMS.',
     goneToast: (host) => `The HA job on ${host} is no longer in CMS (deleted, or another CMS now). Its run mark was cleared and changes are no longer blocked.`,
     goneDropped: (n) => `${n} job(s) no longer in CMS (deleted, or another CMS now) were cleared from the list.`,
+    heldJobsFailed: (msg) => `Cannot read CMS's list of HA jobs: ${msg}`,
     rollbackNotStarted: (reason) => `The rollback did not start (${reason})`,
     recentEndedTitle: 'Recently ended node add jobs',
     recentEndedNote: 'Jobs of the last 24 hours whose lock was forced off or that were undone with warnings. Their result can be seen again.',
@@ -1832,6 +1833,7 @@ export const CM = {
       cancelled: { cause: 'Cancelled', todo: 'Nothing was undone; see the changes below' },
       abandon_node_alive: { cause: 'The node answers on the network (it is not gone)', todo: 'Give its account and roll back without leaving it out, so that its settings are put back too.' },
       job_not_running: { cause: 'The job has already ended: nothing to cancel', todo: 'Check the job\'s state again.' },
+      cancel_failed: { cause: 'The cancel could not be sent to the job', todo: 'Check the job\'s state again.' },
       job_running: { cause: 'The job is still running', todo: 'Cancel it, wait for its end, then try again.' },
       confirm_required: { cause: 'Forcing the lock off needs a confirmation', todo: 'Check HA on every node by hand, then try again.' },
       no_such_job: { cause: 'CMS has no such job (deleted, or another CMS now)', todo: 'Nothing to do: its mark and record were cleared.' },
@@ -1937,6 +1939,9 @@ export const CM = {
     oldRecordsRemovedKinds: { folder: 'Log copy folders', row: 'Applied positions (rows)' },
     oldRecordsCount: (n) => String(n),
     oldRecordsNotRestored: 'The earlier node\'s records this job removed were not put back (they only stop replication of a node of that name).',
+    endLeftTitle: 'Not tidied up at the job\'s end',
+    lockReleaseFailed: 'HA group lock not released on',
+    backupLeft: 'Backup files not removed',
     // CMS's step titles by id (ours when there is one; CMS's English otherwise).
     stepTitles: {},
     undone: {
