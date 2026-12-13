@@ -7,6 +7,7 @@ import DiffTable from './DiffTable';
 import FullRestartBox from './FullRestartBox';
 import { isPromoteStep, rowsOf, warningsBesideTables } from './haPocShared';
 import StaleLocks from './StaleLocks';
+import OldRecords from './OldRecords';
 
 // POC (HA node add): what CMS's plan (ha_add_nodes, action plan) says it
 // will do, shown before run: the nodes and their roles, the promotion to HA
@@ -33,16 +34,18 @@ const duration = (secs, W) => {
   return min < 60 ? W.minutes(min) : W.hoursMinutes(Math.floor(min / 60), min % 60);
 };
 
-const OWN_BOX = new Set(['confirm_full_restart', 'clear_stale_locks', 'take_over_lost_owner']);
+const OWN_BOX = new Set(['confirm_full_restart', 'clear_stale_locks', 'take_over_lost_owner', 'confirm_old_records_removal']);
 
 /**
  * `plan`: the status response's plan. `agreed`: the confirmation keys the
  * user gave (here or in the first step); `onAgree(key, on)`. `hostsEdits`,
  * `onEditHost`, `hostsStale`: the host name table's IPs the user typed (HostsTable).
  * `fullRestartLater`, `onChooseFullRestart(later)`, `planning`: the full restart's choice (FullRestartBox).
+ * `dbaPasswords`, `onDbaPassword(db, value)`: the dba passwords typed for removing an earlier node's records (OldRecords).
  */
 export default function PlanView({
   plan, W, L, agreed, onAgree, hostsEdits, onEditHost, hostsStale = false, fullRestartLater = false, onChooseFullRestart, planning = false,
+  dbaPasswords = {}, onDbaPassword,
 }) {
   const list = (names) => (Array.isArray(names) && names.length ? names.join(', ') : W.none);
   const roleName = { master: W.roleMaster, slave: W.roleSlave, replica: W.roleReplica };
@@ -167,6 +170,16 @@ export default function PlanView({
         planning={planning}
       />
       <StaleLocks locks={plan.stale_locks} required={asked} W={W} agreed={agreed} onAgree={onAgree} />
+      <OldRecords
+        rows={plan.old_records}
+        L={L}
+        needed={plan.dba_password_needed}
+        passwords={dbaPasswords}
+        onPassword={onDbaPassword}
+        agreed={agreed.includes('confirm_old_records_removal')}
+        onAgree={(on) => onAgree('confirm_old_records_removal', on)}
+        testId="ha-plan-old-records"
+      />
       {required.length > 0 && (
         <div className="flex flex-col gap-1" data-testid="ha-plan-confirm">
           {required.map((key) => (

@@ -378,6 +378,11 @@ export class HaService extends BaseService {
       auto_rollback: request.autoRollback ? 'yes' : 'no',
       clear_stale_locks: yes(request.clearStaleLocks),
       take_over_lost_owner: yes(request.takeOverLostOwner),
+      // An earlier node's records removed (agreed), with the dba passwords for it: run only, never kept.
+      confirm_old_records_removal: yes(request.confirmOldRecordsRemoval),
+      dba_passwords: run && request.confirmOldRecordsRemoval && request.dbaPasswords?.length
+        ? request.dbaPasswords.map((p) => ({ db: p.db, password: p.password }))
+        : undefined,
       service_heartbeat: request.serviceHeartbeat === undefined ? undefined : (request.serviceHeartbeat ? 'yes' : 'no'),
       rollback_convert: promoting ? (request.rollbackConvert ? 'yes' : 'no') : undefined,
       start_ha: request.startHa === false ? 'no' : 'yes',

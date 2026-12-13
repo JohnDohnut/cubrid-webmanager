@@ -37,7 +37,7 @@ export function convertPlan({ picked, running, all }) {
  * restart confirmations go only with run: the ones the plan asked for
  * (confirm_required) that the user agreed to (`confirmKeys`).
  */
-export function buildAddNodesRequest({ newNodes, peers, options, single, dbNames, checkDbNames, hostsEntries }, action = 'plan', confirmKeys = []) {
+export function buildAddNodesRequest({ newNodes, peers, options, single, dbNames, checkDbNames, hostsEntries, dbaPasswords }, action = 'plan', confirmKeys = []) {
   const body = {
     action,
     newNodes: newNodes.map(sshNodeBody),
@@ -65,6 +65,12 @@ export function buildAddNodesRequest({ newNodes, peers, options, single, dbNames
     if (confirmKeys.includes('clear_stale_locks')) body.clearStaleLocks = true;
     // The HA group lock of a job whose host no longer answers, taken over (stale_locks owner_unreachable, agreed).
     if (confirmKeys.includes('take_over_lost_owner')) body.takeOverLostOwner = true;
+    // What an earlier node of a name being added left (the plan's old_records), removed once agreed, with the dba
+    // password of each database the plan names ([{ db, password }]; empty when dba has none).
+    if (confirmKeys.includes('confirm_old_records_removal')) {
+      body.confirmOldRecordsRemoval = true;
+      if (Array.isArray(dbaPasswords) && dbaPasswords.length > 0) body.dbaPasswords = dbaPasswords;
+    }
   } else if (checkDbNames?.length) {
     // The databases to look for tables without a primary key in (the server adds the live logins).
     body.checkDbNames = checkDbNames;
@@ -81,7 +87,9 @@ export function buildAddNodesRequest({ newNodes, peers, options, single, dbNames
 export function summarizeRequest(state) {
   const hide = (node) => ({ ...node, osPassword: node.osPassword ? '••••' : '' });
   const add = buildAddNodesRequest(state);
-  return { ...add, newNodes: add.newNodes.map(hide), existingNodes: add.existingNodes.map(hide) };
+  const shown = { ...add, newNodes: add.newNodes.map(hide), existingNodes: add.existingNodes.map(hide) };
+  if (add.dbaPasswords) shown.dbaPasswords = add.dbaPasswords.map((p) => ({ ...p, password: p.password ? '••••' : '' }));
+  return shown;
 }
 
 /**

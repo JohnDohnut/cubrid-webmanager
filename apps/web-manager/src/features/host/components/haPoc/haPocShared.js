@@ -224,6 +224,11 @@ export const unfinishedFromHeld = (held, records) => {
 
 export const isJobLive = (job) => Boolean(job?.uuid) && job?.job_status === 'running';
 
+/** The rows of what an earlier node of a name being added left (CMS old_records), with a node. */
+export const oldRecordRows = (rows) => rowsOf(rows).filter((r) => r && r.node);
+/** Whether the replication of such a node still runs on one of them (CMS then refuses the job: old_records_in_use). */
+export const oldRecordsInUse = (rows) => oldRecordRows(rows).some((r) => r.replication_running === true);
+
 export function errorText(err) {
   return err?.response?.data?.message || err?.message || String(err);
 }

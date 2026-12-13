@@ -11,9 +11,12 @@ import SshProblem, { NodeLoginFailure } from './SshProblem';
 import RelogModal from './RelogModal';
 import AbandonNodeModal from './AbandonNodeModal';
 import ForceUnlockModal from './ForceUnlockModal';
-import StaleRecords from './StaleRecords';
+import OldRecords, { OldRecordsRemoved } from './OldRecords';
 import BusyOwner from './BusyOwner';
 import ReplicationChecks from './ReplicationChecks';
+
+// The job stopped over what an earlier node of the same name left (its list is shown with the failure).
+const OLD_RECORD_ERRORS = new Set(['confirm_old_records_removal', 'dba_password_needed', 'dba_login_failed', 'old_records_in_use', 'old_records_failed', 'no_pty_tool']);
 
 /**
  * A run's state, its steps under their stage groups, the log and cancel; for
@@ -245,7 +248,10 @@ export default function HaJobProgress({
           {warnings.map((w) => <span key={w} className="break-words">{w}</span>)}
         </div>
       )}
-      <StaleRecords rows={job.stale_records} L={L} testId="ha-job-stale-records" />
+      {/* What an earlier node of the same name left: listed when the job stopped over it; what the run removed, and
+          after an undo that it was not put back. */}
+      {OLD_RECORD_ERRORS.has(job.error) && <OldRecords rows={job.old_records} L={L} testId="ha-job-old-records" />}
+      <OldRecordsRemoved job={job} L={L} testId="ha-job-old-records-removed" />
       {interrupted && rollbackNodes && <span className="text-13 text-amber-700 dark:text-amber-300">{L.interruptedNote}</span>}
       {blocked && (
         <div className="flex flex-col gap-2 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10 text-13" data-testid="ha-job-blocked">

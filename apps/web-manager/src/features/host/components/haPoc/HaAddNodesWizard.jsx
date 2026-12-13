@@ -11,7 +11,7 @@ import { Typography } from '../../../../components/ds/foundation/Typography';
 import { Steps } from '../../../../components/ds/layout/Steps';
 import { useCM } from '../../../../constants/useCM';
 import SshTargetCard from './SshTargetCard';
-import { NOT_WATCHED, POC_RECOVERY, STATE_STYLE, errorText, findRecentEnded, isJobGone, isJobLive, isUnfinishedJob, unfinishedFromHeld, isSshConfirmed, newSshNode, nodeIpOk, pathProblems, stepTitle } from './haPocShared';
+import { NOT_WATCHED, POC_RECOVERY, STATE_STYLE, errorText, oldRecordsInUse, findRecentEnded, isJobGone, isJobLive, isUnfinishedJob, unfinishedFromHeld, isSshConfirmed, newSshNode, nodeIpOk, pathProblems, stepTitle } from './haPocShared';
 import BulkSshTools from './BulkSshTools';
 import SshProblem, { NodeLoginFailure } from './SshProblem';
 import PlanView from './PlanView';
@@ -21,7 +21,7 @@ import UnfinishedJobs from './UnfinishedJobs';
 import BusyOwner from './BusyOwner';
 import { useHaJobOpener } from './haJobOpener';
 import DiffTable from './DiffTable';
-import StaleRecords from './StaleRecords';
+import OldRecords from './OldRecords';
 import HaJobProgress from './HaJobProgress';
 import { useHaJobPolling } from './useHaJobPolling';
 import { buildAddNodesRequest, convertPlan, hostsEntriesFrom, newNodesProblem, summarizeRequest } from './addNodesRequest';
@@ -111,6 +111,9 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
   const [busy, setBusy] = useState(null);
   // A start CMS refused for a cause on this server (its job scripts, its job folder): { error, message, error_action }.
   const [startRefused, setStartRefused] = useState(null);
+  // The dba passwords typed in the plan ({ db: password }) for removing an earlier node's records: in this window's
+  // memory only (never stored or logged), sent with the run, then dropped.
+  const [dbaPasswords, setDbaPasswords] = useState({});
   useHaJobPolling(hostUid, planJob, setPlanJob);
   // Runs started on this host earlier (another tab, a closed browser) that are still going or
   // can be undone: { record, status }. A run opened from here holds no password (`resumed`).
@@ -310,8 +313,11 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
   const agreed = [...firstAgreed, ...planAgreed];
   const planReady = planJob?.job_status === 'success' && planJob?.phase !== 'rollback' && planJob?.plan;
   const required = planReady && Array.isArray(planJob.plan.confirm_required) ? planJob.plan.confirm_required : [];
-  // The run goes with the IPs the plan was made with: typed after it, they need a new plan.
-  const canRun = Boolean(planReady) && required.every((key) => agreed.includes(key)) && !runJob && !planStale && hosts.invalid.length === 0;
+  // The run goes with the IPs the plan was made with: typed after it, they need a new plan. Not while an earlier
+  // node's replication still runs on its records (CMS refuses it: old_records_in_use).
+  const canRun = Boolean(planReady) && required.every((key) => agreed.includes(key)) && !runJob && !planStale && hosts.invalid.length === 0
+    && !oldRecordsInUse(planJob.plan.old_records);
+  const dbaNeeded = planReady && Array.isArray(planJob.plan.dba_password_needed) ? planJob.plan.dba_password_needed : [];
   const planFailures = planJob && !isJobLive(planJob) && !planReady
     ? (planJob.steps ?? []).filter((s) => s.state === 'failed')
     : [];
@@ -332,7 +338,8 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
       setLoginFailure(null);
       setBusy(null);
       setStartRefused(null);
-      const res = await hostApi.haAddNodesStart(hostUid, buildAddNodesRequest({ ...request, options: optionsNow }, action, agreed));
+      const dbaList = action === 'run' ? dbaNeeded.map((db) => ({ db, password: dbaPasswords[db] ?? '' })) : [];
+      const res = await hostApi.haAddNodesStart(hostUid, buildAddNodesRequest({ ...request, options: optionsNow, dbaPasswords: dbaList }, action, agreed));
       if (res?.busy) {
         setBusy(res);
         if (action === 'plan') setPlanJob(null);
@@ -354,6 +361,7 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
         setPlanJob(newJob(res));
       } else {
         setRunJob(newJob(res));
+        setDbaPasswords({});
         setStep(STEP_PROGRESS);
       }
     } catch (err) {
@@ -382,6 +390,7 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
       setStartError(null);
       setLoginFailure(null);
       setStartRefused(null);
+      setDbaPasswords({});
     }
     setStep((s) => s - 1);
   };
@@ -643,7 +652,7 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
                 tone="rose"
                 testId="ha-plan-env-mismatch"
               />
-              <StaleRecords rows={planJob.stale_records} L={L} testId="ha-plan-stale-records" />
+              <OldRecords rows={planJob.plan?.old_records ?? planJob.old_records} L={L} testId="ha-plan-old-records" />
               {preflight.length > 0 && (
                 <table className="w-fit border-collapse" data-testid="ha-plan-preflight">
                   <tbody>
@@ -732,6 +741,8 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
               fullRestartLater={Boolean(planJob.plan.full_restart?.needed && !planJob.plan.full_restart.chosen)}
               onChooseFullRestart={chooseFullRestart}
               planning={starting}
+              dbaPasswords={dbaPasswords}
+              onDbaPassword={(db, value) => setDbaPasswords((prev) => ({ ...prev, [db]: value }))}
             />
           )}
           {planReady && (

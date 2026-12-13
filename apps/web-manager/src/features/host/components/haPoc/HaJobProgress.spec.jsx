@@ -607,19 +607,26 @@ it('lists the warnings of a rollback that undid everything, after an undo on req
   expect(container.querySelector('[data-testid="ha-job-rollback-warnings"]')).toBeNull();
 });
 
-it('lists the records an earlier node of the same name left, and which cannot be deleted off the Master', async () => {
+it('lists the earlier node\'s records when the run stopped over them, what it removed, and that an undo did not put them back', async () => {
   const job = {
-    uuid: 'u1', action: 'run', job_status: 'fail', phase: 'done', steps: [], log: '', error: 'stale_apply_info',
-    stale_records: [
-      { node: 'hamaster', role: 'master', kind: 'row', db: 'hadb', path: '/c/hadb_hax', deletable: true },
-      { node: 'hasl1', role: 'slave', kind: 'row', db: 'hadb', path: '/c/hadb_hax', deletable: false },
-      { node: 'hasl1', role: 'slave', kind: 'folder', db: '', path: '/c/hadb_hax', deletable: true },
-    ],
+    uuid: 'u1', action: 'run', job_status: 'fail', phase: 'done', steps: [], log: '', error: 'dba_login_failed', message: 'hamaster: the dba login to hadb failed',
+    old_records: [{ node: 'hamaster', role: 'master', db: 'hadb', host: 'hax', folder: '/c/hadb_hax', folder_exists: true, copied_log_path: '/c/hadb_hax', row: true, replication_running: false }],
   };
-  await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} />));
-  expect(container.querySelector('[data-testid="ha-job-stale-records-hamaster-row"]').textContent).toBe('hamasterMasterApplied position (db_ha_apply_info) · hadb/c/hadb_haxYes');
-  expect(container.querySelector('[data-testid="ha-job-stale-records-hasl1-row"]').textContent).toContain('Not unless it is the Master (needs a role change)');
-  expect(container.querySelector('[data-testid="ha-job-stale-records-hasl1-folder"]').textContent).toBe('hasl1SlaveReplication log folder/c/hadb_haxYes');
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} causes={CM.haAddSlave.sshCauses} />));
+  expect(container.querySelector('[data-testid="ha-job-old-records-hamaster-hadb"]').textContent).toBe('hamasterMasterhadbYesYesNo');
+  expect(container.querySelector('[data-testid="ha-job-old-records"] input')).toBeNull();
+  expect(container.querySelector('[data-testid="ha-job-old-records-removed"]')).toBeNull();
+
+  const undone = {
+    uuid: 'u2', action: 'rollback', job_status: 'rolled_back', phase: 'done', steps: [], log: '', old_records: job.old_records,
+    old_records_removed: [{ node: 'hamaster', kind: 'folder', db: '', count: 1 }, { node: 'hamaster', kind: 'row', db: 'hadb', count: 1 }],
+    old_records_restored: 'no',
+  };
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={undone} setJob={() => {}} L={CM.haSlavePoc} />));
+  expect(container.querySelector('[data-testid="ha-job-old-records"]')).toBeNull();
+  expect(container.querySelector('[data-testid="ha-job-old-records-removed-hamaster-folder"]').textContent).toBe('hamaster · Log copy folders: 1');
+  expect(container.querySelector('[data-testid="ha-job-old-records-removed-hamaster-row-hadb"]').textContent).toBe('hamaster · Applied positions (rows) · hadb: 1');
+  expect(container.querySelector('[data-testid="ha-job-old-records-removed-not-restored"]')).not.toBeNull();
 });
 
 it('says when a job\'s lock was let go by force and from which state, as CMS\'s status gives it on opening it again', async () => {
