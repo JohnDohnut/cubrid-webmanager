@@ -38,11 +38,10 @@ const inRunningHaGroup = async (hostUid) => {
   }
 };
 
-// When a saved file takes effect, said before the save. cubrid_ha.conf: `cubrid
-// heartbeat reload` makes cub_master read the parameters again and rebuild its
-// node, replica and ping host lists (master_heartbeat.c hb_reload_config);
-// processes already running keep their values. databases.txt is read by each
-// client and utility when it looks a database up.
+// When a saved file takes effect, said before the save. cubrid_ha.conf: the apply
+// (CMS ha_apply_config, opened after the save) restarts the changed nodes one at a
+// time, or the whole group when the master or a key every node shares changed.
+// databases.txt is read by each client and utility when it looks a database up.
 const SAVE_CONFIRM_DESC = {
   cmconf: (CM) => CM.cmConfSaveConfirmDesc,
   haconf: (CM) => CM.haConfSaveConfirmDesc,
