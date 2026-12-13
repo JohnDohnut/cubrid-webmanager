@@ -2474,6 +2474,8 @@ export const CM_KO = {
     [/^(?:Error: )?Cannot open shared memory \(Version mismatched\)$/, () => '공유 메모리를 열 수 없습니다(버전이 맞지 않음)'],
     [/^(?:Error: )?Cannot open shared memory \(os error = (.*)\)$/, (m) => `공유 메모리를 열 수 없습니다(OS 오류: ${m[1]})`],
     [/^(?:Error: )?Cannot open shared memory$/, () => '공유 메모리를 열 수 없습니다'],
+    // cm_server_interface.cpp: a task above the CMS account's authority (ha_add_nodes needs admin).
+    [/^The user don't have authority to execute the task: (\S+)$/, (m) => `이 CMS 계정에는 이 작업(${m[1]}) 권한이 없습니다. admin 권한 계정으로 로그인하세요`],
     // HA node add and settings apply (cm_ha_add_nodes.cpp), refusals without a code.
     [/^CUBRID is not set for the manager, or its path has characters this feature does not support$/, () => 'CMS의 CUBRID 경로가 없거나 지원하지 않는 글자가 있습니다. CUBRID 설치 경로를 확인하세요'],
     [/^the job is still running: [0-9a-f]+$/, () => '작업이 아직 실행 중입니다. 끝난 뒤 다시 시도하세요'],
