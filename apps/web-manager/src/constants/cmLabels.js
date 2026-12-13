@@ -1916,6 +1916,7 @@ export const CM = {
       hosts_unresolved: { cause: 'A name has no address', todo: 'Give the address of each unresolved name, then run again.' },
       interrupted: { cause: 'The job stopped mid-way', todo: 'Undo it: what it did is undone once the command it had running has ended on its node.' },
       job_dir_unwritable: { cause: 'CMS cannot write the job folder on this server', todo: 'Check the free space and the rights of the job folder on this server.' },
+      not_started: { cause: 'The job script did not start', todo: 'Start it again; if it happens again, see the CMS log on this server.' },
       master_changed: { cause: 'The master changed during the job (failover or restart)', todo: 'Check the HA group.' },
       master_not_active: { cause: 'A database is not active on the master', todo: 'Check the HA state: every database has to be active on the master.' },
       name_pretest_failed: { cause: 'CUBRID on the node could not use the new cubrid_hosts.conf (both files were put back)', todo: 'Check the message and the node\'s host name settings.' },

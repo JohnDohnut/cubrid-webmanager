@@ -228,6 +228,14 @@ describe('CMS text in Korean', () => {
     expect(serverErrorText(cmsFailure('Parameter(targetid) missing in the request'), KO)).toBe('CMS 작업이 실패했습니다. (요청에 파라미터(targetid)가 없습니다)');
   });
 
+  it('says the HA node add refusals without a code that have their own fix', () => {
+    expect(serverErrorText(cmsFailure('CUBRID is not set for the manager, or its path has characters this feature does not support'), KO))
+      .toBe('CMS 작업이 실패했습니다. (CMS의 CUBRID 경로가 없거나 지원하지 않는 글자가 있습니다. CUBRID 설치 경로를 확인하세요)');
+    expect(serverErrorText(cmsFailure('the job is still running: 0f3a'), KO)).toBe('CMS 작업이 실패했습니다. (작업이 아직 실행 중입니다. 끝난 뒤 다시 시도하세요)');
+    expect(serverErrorText(cmsFailure('cannot write the job file: No space left on device'), KO))
+      .toBe('CMS 작업이 실패했습니다. (작업 파일을 쓰지 못했습니다(No space left on device). 이 서버의 작업 폴더 공간과 권한을 확인하세요)');
+  });
+
   it('keeps CMS text it does not know as CMS sent it', () => {
     expect(serverErrorText(cmsFailure('Something new happened'), KO)).toBe('CMS 작업이 실패했습니다. (Something new happened)');
   });

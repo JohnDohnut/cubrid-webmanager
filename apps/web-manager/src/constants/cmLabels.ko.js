@@ -1987,6 +1987,7 @@ export const CM_KO = {
       hosts_unresolved: { cause: '주소를 찾지 못한 이름이 있음', todo: '찾지 못한 이름마다 주소를 넣은 뒤 다시 실행함' },
       interrupted: { cause: '작업이 중간에 멈춤', todo: '되돌리기를 누름. 노드에서 실행 중이던 명령이 끝난 것을 확인한 뒤 되돌림' },
       job_dir_unwritable: { cause: '이 서버의 작업 폴더에 CMS가 쓰지 못함', todo: '이 서버의 작업 폴더 공간과 권한을 확인함' },
+      not_started: { cause: '작업 스크립트가 시작하지 못함', todo: '다시 시작함. 되풀이되면 이 서버의 CMS 로그를 확인함' },
       master_changed: { cause: '작업 중 Master가 바뀜(failover 또는 재시작)', todo: 'HA 그룹 상태를 확인함' },
       master_not_active: { cause: 'Master에서 active가 아닌 데이터베이스가 있음', todo: 'HA 상태를 확인함. Master에서 모든 데이터베이스가 active여야 함' },
       name_pretest_failed: { cause: '노드의 CUBRID가 새 cubrid_hosts.conf를 쓰지 못함(두 파일 모두 원래대로 돌림)', todo: '메시지와 그 노드의 호스트명 설정을 확인함' },
@@ -2473,6 +2474,10 @@ export const CM_KO = {
     [/^(?:Error: )?Cannot open shared memory \(Version mismatched\)$/, () => '공유 메모리를 열 수 없습니다(버전이 맞지 않음)'],
     [/^(?:Error: )?Cannot open shared memory \(os error = (.*)\)$/, (m) => `공유 메모리를 열 수 없습니다(OS 오류: ${m[1]})`],
     [/^(?:Error: )?Cannot open shared memory$/, () => '공유 메모리를 열 수 없습니다'],
+    // HA node add and settings apply (cm_ha_add_nodes.cpp), refusals without a code.
+    [/^CUBRID is not set for the manager, or its path has characters this feature does not support$/, () => 'CMS의 CUBRID 경로가 없거나 지원하지 않는 글자가 있습니다. CUBRID 설치 경로를 확인하세요'],
+    [/^the job is still running: [0-9a-f]+$/, () => '작업이 아직 실행 중입니다. 끝난 뒤 다시 시도하세요'],
+    [/^cannot write the job file: ([\s\S]*)$/, (m) => `작업 파일을 쓰지 못했습니다(${m[1]}). 이 서버의 작업 폴더 공간과 권한을 확인하세요`],
   ],
   // Server errors by their Problem Details type, "{kind}/{code}" (see
   // serverErrorText). English has no table: the server's message is English.

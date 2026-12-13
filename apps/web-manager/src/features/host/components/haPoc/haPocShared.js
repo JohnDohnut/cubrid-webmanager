@@ -34,10 +34,15 @@ export const NOT_WATCHED = 'not_watched';
 // answer for CMS's "no such job"; nothing to watch or undo, its run mark and record are cleared.
 export const JOB_GONE = 'gone';
 export const isJobGone = (job) => job?.job_status === JOB_GONE;
-/** A request CMS refused by a code ({ refused, error, message }): ours for the code (cause: what to do), else CMS's text. */
+/**
+ * A request CMS refused by a code ({ refused, error, message }): ours for the code (cause: what to do) with CMS's
+ * text after it, else CMS's text.
+ */
 export const refusalText = (res, causes = {}) => {
   const known = causes[res?.error];
-  return known ? [known.cause, known.todo].filter(Boolean).join(': ') : (res?.message || res?.error || '');
+  if (!known) return res?.message || res?.error || '';
+  const ours = [known.cause, known.todo].filter(Boolean).join(': ');
+  return res?.message ? `${ours} (${res.message})` : ours;
 };
 /** A rollback that undid everything but left warnings (rollback_result rolled_back_with_warnings): one per line. */
 export const rollbackWarnings = (job) => (job?.rollback_result === 'rolled_back_with_warnings' && typeof job.rollback_warnings === 'string'

@@ -559,7 +559,7 @@ it('lets go of a held lock by force after the user agrees, also without the job\
   await act(async () => document.querySelector('[data-testid="ha-force-unlock-modal"] input[type="checkbox"]').click());
   await act(async () => document.querySelector('[data-testid="ha-force-unlock-go"]').click());
   expect(job.job_status).toBe('interrupted');
-  expect(job.requestError).toBe('The job is still running: Cancel it, wait for its end, then try again.');
+  expect(job.requestError).toBe('The job is still running: Cancel it, wait for its end, then try again. (the job is still running: u2)');
 });
 
 it('keeps a job as it was when its undo or cancel is refused, and shows a job CMS no longer has as such', async () => {
@@ -571,6 +571,12 @@ it('keeps a job as it was when its undo or cancel is refused, and shows a job CM
   await act(async () => container.querySelector('[data-testid="ha-job-blocked-undo"]').click());
   expect(job.job_status).toBe('rollback_blocked');
   expect(job.requestError).toContain('The node answers on the network (it is not gone)');
+  // Refused before it started for a cause on this server: ours, then CMS's text (its fix).
+  mocks.rollback.mockReset().mockResolvedValue({ refused: true, error: 'script_unsafe', message: 'ha_node.sh: group-writable (chmod g-w)' });
+  await show();
+  await act(async () => container.querySelector('[data-testid="ha-job-blocked-undo"]').click());
+  expect(job.job_status).toBe('rollback_blocked');
+  expect(job.requestError).toBe('This server\'s job script folder permissions are not safe: Set the script folder\'s owner and permissions back (ha_node.sh: group-writable (chmod g-w))');
 
   job = { uuid: 'u3', action: 'run', job_status: 'running', phase: 'run', steps: [], log: '' };
   mocks.cancel.mockReset().mockResolvedValue({ refused: true, error: 'job_not_running', message: 'no such running job: u3' });
