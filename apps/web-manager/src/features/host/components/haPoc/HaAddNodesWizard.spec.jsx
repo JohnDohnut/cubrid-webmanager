@@ -372,24 +372,63 @@ it('shows on which node and path the plan failed', async () => {
   }
 });
 
-it('lists the records an earlier node of the same name left when the plan refuses them', async () => {
+it('lists the records an earlier node of the same name left when the plan refuses them while its replication runs', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {
     await toSummary(haDb);
     mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
     mocks.status.mockResolvedValue({
-      uuid: 'p1', job_status: 'fail', phase: 'done', error: 'stale_apply_info', message: 'an earlier attempt left its applied position', output: '', steps: [],
-      stale_records: [
-        { node: 'hamaster', role: 'master', kind: 'row', db: 'hadb', path: '/c/hadb_ns1', deletable: true },
-        { node: 'hasl1', role: 'slave', kind: 'row', db: 'hadb', path: '/c/hadb_ns1', deletable: false },
+      uuid: 'p1', job_status: 'fail', phase: 'done', error: 'old_records_in_use', message: 'replication of an earlier node with the same name still runs', output: '', steps: [],
+      old_records: [
+        { node: 'hamaster', role: 'master', db: 'hadb', host: 'ns1', folder: '/c/hadb_ns1', folder_exists: true, copied_log_path: '/c/hadb_ns1', row: true, replication_running: true },
+        { node: 'hasl1', role: 'slave', db: 'hadb', host: 'ns1', folder: '/c/hadb_ns1', folder_exists: false, copied_log_path: '/c/hadb_ns1', row: true, replication_running: false },
       ],
     });
     await click(button('Get the plan'));
     await poll();
-    const table = container.querySelector('[data-testid="ha-plan-stale-records"]');
-    expect(table.querySelector('[data-testid="ha-plan-stale-records-hamaster-row"]').textContent).toContain('Yes');
-    expect(table.querySelector('[data-testid="ha-plan-stale-records-hasl1-row"]').textContent).toContain('Not unless it is the Master (needs a role change)');
+    const table = container.querySelector('[data-testid="ha-plan-old-records"]');
+    expect(table.querySelector('[data-testid="ha-plan-old-records-hamaster-hadb"]').textContent).toBe('hamasterMasterhadbYesYesYes');
+    expect(table.querySelector('[data-testid="ha-plan-old-records-hasl1-hadb"]').textContent).toBe('hasl1SlavehadbNoYesNo');
+    expect(table.querySelector('[data-testid="ha-plan-old-records-in-use"]')).not.toBeNull();
+    // Only listed here: nothing to agree to or type.
+    expect(table.querySelector('input')).toBeNull();
     expect(button('Start').disabled).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('asks to agree to remove an earlier node\'s records and for each dba password, sends them with the run only, then drops them', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    await toSummary(haDb);
+    const plan = {
+      local: { host: 'hamaster', state: 'master' }, master_host: 'hamaster', db_names: ['hadb'], nodes: [], convert: null, changes: [],
+      steps: [{ no: 4, stage: 'R3', id: 'old_records_check', title: 'Earlier node: check', node: '', db: '' }, { no: 5, stage: 'R3', id: 'old_records_remove', title: 'Earlier node: remove', node: 'hamaster', db: '' }],
+      confirm_required: ['confirm_old_records_removal'],
+      old_records: [{ node: 'hamaster', role: 'master', db: 'hadb', host: 'ns1', folder: '/c/hadb_ns1', folder_exists: true, copied_log_path: '/c/hadb_ns1', row: true, replication_running: false }],
+      dba_password_needed: ['hadb'],
+    };
+    mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
+    mocks.status.mockResolvedValue({ uuid: 'p1', job_status: 'success', phase: 'done', steps: [], output: '', plan });
+    await click(button('Get the plan'));
+    await poll();
+    const box = container.querySelector('[data-testid="ha-plan-old-records"]');
+    expect(box.querySelector('[data-testid="ha-plan-old-records-in-use"]')).toBeNull();
+    expect(container.querySelector('[data-testid="ha-plan-confirm"]')).toBeNull();
+    expect(container.querySelector('[data-testid="ha-plan-steps"]')?.textContent ?? container.textContent).toContain('Earlier node of the same name: clean up');
+    expect(button('Start').disabled).toBe(true);
+    await type(box.querySelector('input[data-testid="ha-plan-old-records-dba-hadb"]'), 'dbapw');
+    await click(box.querySelector('[data-testid="ha-plan-old-records-confirm"]').closest('label') ?? box.querySelector('[data-testid="ha-plan-old-records-confirm"]'));
+    expect(button('Start').disabled).toBe(false);
+    expect(mocks.start.mock.calls[0][1]).not.toHaveProperty('dbaPasswords');
+    mocks.start.mockResolvedValueOnce({ uuid: 'r1', job_status: 'running' });
+    mocks.status.mockResolvedValue({ uuid: 'r1', job_status: 'running', phase: 'run', steps: [], output: '' });
+    await click(button('Start'));
+    expect(mocks.start.mock.calls[1][1]).toMatchObject({ action: 'run', confirmOldRecordsRemoval: true, dbaPasswords: [{ db: 'hadb', password: 'dbapw' }] });
+    // Not in any browser storage.
+    expect(JSON.stringify({ ...localStorage })).not.toContain('dbapw');
+    expect(JSON.stringify({ ...sessionStorage })).not.toContain('dbapw');
   } finally {
     vi.useRealTimers();
   }

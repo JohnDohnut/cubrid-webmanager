@@ -105,3 +105,14 @@ it('sends the takeover of old group locks (ended jobs, a lost host\'s job) only 
   expect(buildAddNodesRequest(state, 'run', keys)).toMatchObject({ clearStaleLocks: true, takeOverLostOwner: true });
   expect(buildAddNodesRequest(state, 'run', ['clear_stale_locks'])).not.toHaveProperty('takeOverLostOwner');
 });
+
+it('sends the removal of an earlier node\'s records with the dba passwords only with run and only agreed, and hides them in the summary', () => {
+  const dbaPasswords = [{ db: 'hadb', password: 'dbapw' }, { db: 'db2', password: '' }];
+  const state = { newNodes: [node('ns1', 'slave')], peers: [], options, dbaPasswords };
+  const plan = buildAddNodesRequest(state, 'plan', ['confirm_old_records_removal']);
+  expect(plan).not.toHaveProperty('confirmOldRecordsRemoval');
+  expect(plan).not.toHaveProperty('dbaPasswords');
+  expect(buildAddNodesRequest(state, 'run', ['confirm_old_records_removal'])).toMatchObject({ confirmOldRecordsRemoval: true, dbaPasswords });
+  expect(buildAddNodesRequest(state, 'run', [])).not.toHaveProperty('dbaPasswords');
+  expect(summarizeRequest({ ...state })).not.toHaveProperty('dbaPasswords');
+});

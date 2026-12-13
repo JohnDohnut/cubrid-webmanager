@@ -5,6 +5,7 @@ import { CmsHttpsClientService } from '@cms-https-client/cms-https-client.servic
 import { DatabaseUserService } from '@database/user/database-user.service';
 import { HaJobRegistry } from './ha-job-registry';
 import { HaGroupGuard } from './ha-group-guard';
+import { sanitizeForLog } from '@util';
 
 // POC (HA node add): what the ha_add_nodes tasks get from the wizard's requests.
 describe('HaService HA node add POC', () => {
@@ -185,6 +186,23 @@ describe('HaService HA node add POC', () => {
 
     cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'another job is running: u0', task: 'ha_add_nodes' });
     await expect(service.addNodes('user', 'h1', { action: 'plan', newNodes: [{ ...node('ns1'), role: 'slave' }], existingNodes: [] })).rejects.toBeTruthy();
+  });
+
+  it('sends the removal of an earlier node\'s records with the dba passwords only with a run that agreed to it, and the log hides them', async () => {
+    cmsClient.postAuthenticated.mockResolvedValue({ status: 'success', note: 'none', task: 'ha_add_nodes', uuid: 'u1', job_status: 'running' });
+    const req = { newNodes: [{ ...node('ns1'), role: 'slave' as const }], existingNodes: [node('hasl1')], dbaPasswords: [{ db: 'hadb', password: 'dbapw' }, { db: 'db2', password: '' }] };
+    await service.addNodes('user', 'h1', { ...req, action: 'run', confirmOldRecordsRemoval: true });
+    expect(sent()).toMatchObject({ confirm_old_records_removal: 'yes', dba_passwords: [{ db: 'hadb', password: 'dbapw' }, { db: 'db2', password: '' }] });
+    expect(JSON.stringify(sanitizeForLog(sent()))).not.toContain('dbapw');
+    expect(registry.add.mock.calls[0][2]).not.toHaveProperty('dbaPasswords');
+    expect(JSON.stringify(registry.add.mock.calls[0][2])).not.toContain('dbapw');
+    cmsClient.postAuthenticated.mockClear();
+    await service.addNodes('user', 'h1', { ...req, action: 'plan', confirmOldRecordsRemoval: true });
+    expect(sent()).not.toHaveProperty('dba_passwords');
+    expect(sent()).not.toHaveProperty('confirm_old_records_removal');
+    cmsClient.postAuthenticated.mockClear();
+    await service.addNodes('user', 'h1', { ...req, action: 'run' });
+    expect(sent()).not.toHaveProperty('dba_passwords');
   });
 
   it('gives a start CMS refused before the node logins (its scripts, its job folder) back as data, with no record', async () => {

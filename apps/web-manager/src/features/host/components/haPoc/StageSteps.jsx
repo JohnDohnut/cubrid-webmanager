@@ -2,9 +2,11 @@ import React from 'react';
 import { STATE_STYLE, isFullRestartStep, isPromoteStep, stepTitle } from './haPocShared';
 
 // The script's stages (S1..S21) in their groups, as the design's step table
-// has them; the promotion (S4..S8) is there only for a single server.
+// has them; the promotion (S4..S8) is there only for a single server. R3 (after
+// the checks, before the backup) removes what an earlier node of the same name left.
 const GROUP_OF_STAGE = {
   S1: 'precheck', S2: 'precheck', S3: 'precheck',
+  R3: 'oldRecords',
   S4: 'promote', S5: 'promote', S6: 'promote', S7: 'promote', S8: 'promote',
   S9: 'backup', S10: 'backup',
   S11: 'newConfig',

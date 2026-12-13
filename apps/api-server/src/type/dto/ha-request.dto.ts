@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsBoolean, IsIn, IsInt, IsIP, IsNotEmpty, IsOptional, IsString, Max, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayNotEmpty, IsArray, IsBoolean, IsIn, IsInt, IsIP, IsNotEmpty, IsOptional, IsString, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 
 /**
  * Validated request body for HaController's heartbeat-list endpoint.
@@ -193,6 +193,22 @@ export class HaAddNodesDto {
   @IsBoolean()
   takeOverLostOwner?: boolean;
 
+  /**
+   * run only: remove what an earlier node of a name being added left on the nodes (the plan's old_records, agreed),
+   * with the dba password of each database in the plan's dba_password_needed (`dbaPasswords`). The passwords go only
+   * into that request: never saved, and the log hides them (their key contains "pass").
+   */
+  @IsOptional()
+  @IsBoolean()
+  confirmOldRecordsRemoval?: boolean;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(64)
+  @ValidateNested({ each: true })
+  @Type(() => HaDbaPasswordDto)
+  dbaPasswords?: HaDbaPasswordDto[];
+
   /** Whether the nodes the job sets up get heartbeat in cubrid.conf [service] service= (CMS's default: yes). */
   @IsOptional()
   @IsBoolean()
@@ -216,6 +232,18 @@ export class HaAddNodesDto {
   @IsString({ each: true })
   @IsNotEmpty({ each: true })
   checkDbNames?: string[];
+}
+
+/** A database's dba password (empty when dba has none), for removing an earlier node's records. */
+export class HaDbaPasswordDto {
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(128)
+  db: string;
+
+  @IsString()
+  @MaxLength(256)
+  password: string;
 }
 
 /** POC: one job; offset is how much of the log the screen already has. */
