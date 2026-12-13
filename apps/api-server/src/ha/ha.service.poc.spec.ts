@@ -217,6 +217,8 @@ describe('HaService HA node add POC', () => {
     expect(rb).toMatchObject({ refused: true, error: 'job_dir_unwritable' });
     const cl = await service.cleanupAddNodes('user', 'h1', { uuid: 'u1', newNodes: [{ ...node('ns1'), role: 'slave' }] });
     expect(cl).toMatchObject({ refused: true, error: 'job_dir_unwritable' });
+    const ar = await service.rollbackApplyConfig('user', 'h1', { uuid: 'a1', existingNodes: [node('hasl1')] });
+    expect(ar).toMatchObject({ refused: true, error: 'job_dir_unwritable' });
     // With the node logins' results it is a failed login, as before.
     cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'x', task: 'ha_add_nodes', error: 'script_unsafe', message: 'x', node_checks: [] });
     expect(await service.addNodes('user', 'h1', req)).toMatchObject({ login_failed: true, error: 'script_unsafe' });
