@@ -47,6 +47,9 @@ const isNoSuchJob = (response: { error?: unknown; note?: unknown } | undefined) 
   if (typeof response.error === 'string' && response.error) return response.error === 'no_such_job';
   return typeof response.note === 'string' && response.note.startsWith(NO_SUCH_JOB);
 };
+// CMS refused a plan, run, undo or cleanup before it started, for a cause on this server with its own
+// fix (its job scripts changed or unsafe, its job folder not writable): as data, for the screen to say why.
+const START_REFUSALS = ['script_tampered', 'script_unsafe', 'job_dir_unwritable'];
 
 type CmsPocRequest = { task: string } & Record<string, unknown>;
 
@@ -280,7 +283,8 @@ export class HaService extends BaseService {
    * ha_add_nodes answers failure itself, with no job, when CMS could not log
    * in to every node (C3): that answer (error, message, error_action and each
    * node's result) goes to the screen as data with `login_failed`, for it to
-   * show per node. Any other failure stays an error.
+   * show per node. Another job's lock (busy) and a START_REFUSALS code come
+   * as data too. Any other failure stays an error.
    */
   private async withLoginFailure(call: () => Promise<unknown>) {
     try {
@@ -297,6 +301,10 @@ export class HaService extends BaseService {
           error_action: response.error_action,
           lock_owner: response.lock_owner,
         };
+      }
+      // Before the node logins (a failed login keeps its own shape below).
+      if (response && !Array.isArray(response.node_checks) && START_REFUSALS.includes(response.error)) {
+        return { refused: true, error: response.error, message: response.message ?? note, error_action: response.error_action };
       }
       if (!response || !Array.isArray(response.node_checks)) throw err;
       return {

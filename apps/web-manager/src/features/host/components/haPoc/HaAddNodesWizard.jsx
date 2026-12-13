@@ -109,6 +109,8 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
   const [loginFailure, setLoginFailure] = useState(null);
   // A start refused because another job holds the group: that job, to open.
   const [busy, setBusy] = useState(null);
+  // A start CMS refused for a cause on this server (its job scripts, its job folder): { error, message, error_action }.
+  const [startRefused, setStartRefused] = useState(null);
   useHaJobPolling(hostUid, planJob, setPlanJob);
   // Runs started on this host earlier (another tab, a closed browser) that are still going or
   // can be undone: { record, status }. A run opened from here holds no password (`resumed`).
@@ -329,6 +331,7 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
     try {
       setLoginFailure(null);
       setBusy(null);
+      setStartRefused(null);
       const res = await hostApi.haAddNodesStart(hostUid, buildAddNodesRequest({ ...request, options: optionsNow }, action, agreed));
       if (res?.busy) {
         setBusy(res);
@@ -337,6 +340,11 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
       }
       if (res?.login_failed) {
         setLoginFailure(res);
+        if (action === 'plan') setPlanJob(null);
+        return;
+      }
+      if (res?.refused) {
+        setStartRefused(res);
         if (action === 'plan') setPlanJob(null);
         return;
       }
@@ -373,6 +381,7 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
       setOptions((prev) => ({ ...prev, restartLater: false }));
       setStartError(null);
       setLoginFailure(null);
+      setStartRefused(null);
     }
     setStep((s) => s - 1);
   };
@@ -704,6 +713,11 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
           <BusyOwner busy={busy} W={W} />
           {loginFailure && (
             <NodeLoginFailure failure={loginFailure} causes={W.sshCauses} labels={W.sshLabels} title={W.loginFailedTitle} testId="ha-login-failed" />
+          )}
+          {startRefused && (
+            <div className="p-3 rounded border border-rose-300 bg-rose-50 dark:bg-rose-500/10" data-testid="ha-start-refused">
+              <SshProblem code={startRefused.error} message={startRefused.message} hint={startRefused.error_action} causes={W.sshCauses} labels={W.sshLabels} />
+            </div>
           )}
           {planReady && (
             <PlanView

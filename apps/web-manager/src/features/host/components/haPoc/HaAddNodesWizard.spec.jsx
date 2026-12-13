@@ -703,6 +703,20 @@ it('shows per node why CMS could not log in, when the plan does not start', asyn
   expect(button('Start').disabled).toBe(true);
 });
 
+it('shows why CMS refused the plan before the node logins, with CMS\'s fix', async () => {
+  await toSummary(haDb);
+  mocks.start.mockResolvedValueOnce({ refused: true, error: 'job_dir_unwritable', message: 'cannot open /cubrid/tmp/ha_add_nodes/lock: No space left on device', error_action: 'Check the free space' });
+  await click(button('Get the plan'));
+  expect(container.querySelector('[data-testid="ha-start-refused"]').textContent)
+    .toBe('Cause: CMS cannot write the job folder on this serverTo do: Check the free spaceDetail: cannot open /cubrid/tmp/ha_add_nodes/lock: No space left on device');
+  expect(mocks.status).not.toHaveBeenCalled();
+  expect(button('Start').disabled).toBe(true);
+  // The next try starts clean.
+  mocks.start.mockResolvedValueOnce({ uuid: 'p2', job_status: 'running', phase: 'plan', steps: [] });
+  await click(button('Get the plan'));
+  expect(container.querySelector('[data-testid="ha-start-refused"]')).toBeNull();
+});
+
 const haOne = { haDbNamesByHost: { h1: ['hadb'] }, databasesByHost: { h1: [{ dbname: 'hadb' }] }, activeDatabasesByHost: { h1: ['hadb'] } };
 const liveStatus = { uuid: 'r9', job_status: 'running', phase: 'run', steps: [{ no: 1, stage: 'S1', id: 'precheck', title: 'Check this server', node: '', db: '', state: 'running' }], output: '' };
 const remount = async () => {
