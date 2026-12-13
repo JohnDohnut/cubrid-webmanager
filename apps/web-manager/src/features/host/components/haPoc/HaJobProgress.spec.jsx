@@ -602,7 +602,7 @@ it('keeps a running job as it was when CMS could not send it the cancel (cancel_
   expect(job.requestError).toBe('The cancel could not be sent to the job: Check the job\'s state again. (the cancel could not be sent to the job: Operation not permitted)');
 });
 
-it('warns of what an ended job could not tidy up: the nodes keeping its group lock line, and the backups left', async () => {
+it('warns of what an ended job could not tidy up: the nodes keeping its group lock line or without their config copy, and the backups left', async () => {
   const done = { uuid: 'u1', action: 'run', job_status: 'success', phase: 'done', steps: [], log: '', lock_release_failed: '', backup_left: 'hamaster:/home/cubrid/bk/ha_add_nodes_u1;hanew:/home/cubrid/rbk/ha_add_nodes_u1;' };
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={done} setJob={() => {}} L={CM.haSlavePoc} />));
   const q = (id) => container.querySelector(`[data-testid="${id}"]`);
@@ -610,6 +610,11 @@ it('warns of what an ended job could not tidy up: the nodes keeping its group lo
   expect([...q('ha-job-backup-left').querySelectorAll('span')].map((x) => x.textContent))
     .toEqual(['hamaster:/home/cubrid/bk/ha_add_nodes_u1', 'hanew:/home/cubrid/rbk/ha_add_nodes_u1']);
   expect(q('ha-job-lock-release-failed')).toBeNull();
+  expect(q('ha-job-apply-mark-failed')).toBeNull();
+  // A success whose config copies were not kept on some nodes: that line only.
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...done, backup_left: '', apply_mark_failed: 'hanew haslave' }} setJob={() => {}} L={CM.haSlavePoc} />));
+  expect(q('ha-job-apply-mark-failed').textContent).toBe('Config file copy not kept on: hanew, haslave');
+  expect(q('ha-job-backup-left')).toBeNull();
   const failed = { uuid: 'u2', action: 'run', job_status: 'fail', phase: 'done', steps: [], log: '', error: 'ssh_failed', lock_release_failed: 'haslave harep', backup_left: '' };
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={failed} setJob={() => {}} L={CM.haSlavePoc} />));
   expect(q('ha-job-lock-release-failed').textContent).toBe('HA group lock not released on: haslave, harep');

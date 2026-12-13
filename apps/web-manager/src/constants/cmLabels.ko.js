@@ -2012,6 +2012,7 @@ export const CM_KO = {
     oldRecordsNotRestored: '이 작업이 지운 이전 노드의 기록은 다시 넣지 않았음(같은 이름 노드의 복제만 막는 기록임)',
     endLeftTitle: '작업 끝에 정리하지 못한 것',
     lockReleaseFailed: 'HA 그룹 잠금을 풀지 못한 노드',
+    applyMarkFailed: '설정 파일 사본을 남기지 못한 노드',
     backupLeft: '지우지 못한 백업 파일',
     // CMS's step titles by id (ours when there is one; CMS's English otherwise).
     stepTitles: {

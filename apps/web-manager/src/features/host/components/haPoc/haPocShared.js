@@ -51,10 +51,13 @@ export const rollbackWarnings = (job) => (job?.rollback_result === 'rolled_back_
 
 /**
  * What a job could not tidy up at its end (CMS status): the nodes whose HA group lock line stayed
- * (lock_release_failed, space separated) and the backup files left ("host:path;": backup_left).
+ * (lock_release_failed), those without the copy of their config files a later settings apply compares with
+ * (apply_mark_failed), both space separated, and the backup files left ("host:path;": backup_left).
  */
+const nodeList = (v) => (typeof v === 'string' ? v.split(' ').filter(Boolean) : []);
 export const endLeftovers = (job) => ({
-  lockNodes: typeof job?.lock_release_failed === 'string' ? job.lock_release_failed.split(' ').filter(Boolean) : [],
+  lockNodes: nodeList(job?.lock_release_failed),
+  markNodes: nodeList(job?.apply_mark_failed),
   backups: typeof job?.backup_left === 'string' ? job.backup_left.split(';').map((b) => b.trim()).filter(Boolean) : [],
 });
 
