@@ -125,6 +125,8 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
   const [groupLock, setGroupLock] = useState(null);
   // Runs of this host's records CMS no longer has, found by the list (told once: their records are marked so).
   const [goneDropped, setGoneDropped] = useState(0);
+  // CMS could not give its list of held jobs (its jobs folder unreadable): its words, not an empty list.
+  const [heldError, setHeldError] = useState(null);
   const [resumed, setResumed] = useState(null);
 
   // The window around it learns when a run (or its undo) goes on and when it ends: changes are refused meanwhile.
@@ -156,7 +158,11 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
           return found.filter((f) => f && isUnfinishedJob(f.status));
         });
     };
-    Promise.all([hostApi.haHeldJobs(hostUid).catch(() => null), hostApi.haAddNodesJobs(hostUid).catch(() => [])])
+    const heldCall = hostApi.haHeldJobs(hostUid).catch((err) => {
+      if (!cancelled) setHeldError(errorText(err));
+      return null;
+    });
+    Promise.all([heldCall, hostApi.haAddNodesJobs(hostUid).catch(() => [])])
       .then(async ([held, records]) => {
         const fromCms = held && Array.isArray(held.jobs);
         const items = fromCms ? unfinishedFromHeld(held, records) : await fromRecords(records);
@@ -416,6 +422,7 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
             items={recentEnded} onOpen={openUnfinished} W={W} L={L} nodesOf={(r) => r.newNodes} testId="ha-recent-ended"
             title={W.recentEndedTitle} note={W.recentEndedNote} openLabel={W.recentEndedOpen}
           />
+          {heldError && <span className="text-13 text-rose-600 dark:text-rose-300 break-all" data-testid="ha-held-error">{W.heldJobsFailed(heldError)}</span>}
           {goneDropped > 0 && <span className="text-13 text-slate-500" data-testid="ha-unfinished-gone">{W.goneDropped(goneDropped)}</span>}
           {groupLock && <BusyOwner busy={{ lock_owner: { ...groupLock, status: '' }, message: '' }} W={W} testId="ha-group-lock" />}
         </>

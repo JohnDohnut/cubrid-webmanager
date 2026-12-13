@@ -329,9 +329,12 @@ describe('HaService HA node add POC', () => {
     await expect(service.addNodesStatus('user', 'h1', { uuid: 'c3' })).rejects.toBeTruthy();
   });
 
-  it('gives a cancel of an ended job and a rollback leaving out a node that answers back as refusals, as data', async () => {
+  it('gives a cancel of an ended job (or one that could not be sent) and a rollback leaving out a node that answers back as refusals, as data', async () => {
     cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'no such running job: c1', task: 'ha_add_nodes_cancel', error: 'job_not_running' });
     expect(await service.cancelAddNodes('user', 'h1', { uuid: 'c1' })).toEqual({ refused: true, error: 'job_not_running', message: 'no such running job: c1', error_action: undefined });
+    cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'the cancel could not be sent to the job: Operation not permitted', task: 'ha_add_nodes_cancel', error: 'cancel_failed' });
+    expect(await service.cancelAddNodes('user', 'h1', { uuid: 'c1' }))
+      .toEqual({ refused: true, error: 'cancel_failed', message: 'the cancel could not be sent to the job: Operation not permitted', error_action: undefined });
     cmsClient.postAuthenticated.mockResolvedValue({
       status: 'failure', note: 'ns1 answers', task: 'ha_add_nodes', error: 'abandon_node_alive', message: 'ns1 answers on the network', error_action: 'Give its account',
     });

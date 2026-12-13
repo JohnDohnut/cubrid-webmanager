@@ -1710,6 +1710,7 @@ export const CM_KO = {
     pendingUnknown: 'CMS에서 상태를 읽지 못했습니다.',
     goneToast: (host) => `${host}의 HA 작업이 CMS에 없습니다(지워졌거나 CMS가 바뀜). 실행 표시를 정리하고 변경 잠금을 풀었습니다.`,
     goneDropped: (n) => `CMS에 없는 작업 ${n}건을 목록에서 정리했습니다(지워졌거나 CMS가 바뀜).`,
+    heldJobsFailed: (msg) => `CMS의 HA 작업 목록을 읽지 못함: ${msg}`,
     rollbackNotStarted: (reason) => `되돌리기를 시작하지 못했음(${reason})`,
     recentEndedTitle: '최근 끝난 노드 추가 작업',
     recentEndedNote: '최근 24시간 안에 잠금을 강제로 풀었거나 경고를 남기고 되돌린 작업. 결과를 다시 볼 수 있음.',
@@ -1969,6 +1970,7 @@ export const CM_KO = {
       cancelled: { cause: '사용자가 취소함', todo: '되돌리지 않음. 아래 바꾼 것 목록을 확인함' },
       abandon_node_alive: { cause: '그 노드가 네트워크에서 응답함(빠진 노드가 아님)', todo: '그 노드의 계정을 넣고 빼지 않은 채 되돌림. 그래야 그 노드의 설정도 되돌아감' },
       job_not_running: { cause: '작업이 이미 끝나 취소할 것이 없음', todo: '작업 상태를 다시 확인함' },
+      cancel_failed: { cause: '작업에 취소를 보내지 못함', todo: '작업 상태를 다시 확인함' },
       job_running: { cause: '작업이 아직 실행 중', todo: '작업을 취소하고 끝난 뒤 다시 시도함' },
       confirm_required: { cause: '잠금 강제 해제에 확인이 필요함', todo: '모든 노드에서 HA를 직접 확인한 뒤 다시 시도함' },
       no_such_job: { cause: 'CMS에 이 작업이 없음(지워졌거나 CMS가 바뀜)', todo: '할 것 없음. 이 작업의 표시와 기록은 정리됨' },
@@ -2079,6 +2081,9 @@ export const CM_KO = {
     oldRecordsRemovedKinds: { folder: '복제 로그 폴더', row: '반영 기록(행)' },
     oldRecordsCount: (n) => `${n}개`,
     oldRecordsNotRestored: '이 작업이 지운 이전 노드의 기록은 다시 넣지 않았음(같은 이름 노드의 복제만 막는 기록임)',
+    endLeftTitle: '작업 끝에 정리하지 못한 것',
+    lockReleaseFailed: 'HA 그룹 잠금을 풀지 못한 노드',
+    backupLeft: '지우지 못한 백업 파일',
     // CMS's step titles by id (ours when there is one; CMS's English otherwise).
     stepTitles: {
       apply_mark: '적용한 설정 기억',

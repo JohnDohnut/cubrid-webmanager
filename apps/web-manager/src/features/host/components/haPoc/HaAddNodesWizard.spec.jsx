@@ -645,6 +645,21 @@ it('lists a run whose lock was just forced off when CMS holds no job, while the 
   expect(container.querySelector('[data-testid="ha-job-force-unlocked"]').textContent).toContain('was: interrupted');
 });
 
+it('shows CMS\'s failure to list its held jobs (jobs folder unreadable) instead of an empty list', async () => {
+  mocks.heartbeat.mockReturnValue(new Promise(() => {}));
+  mocks.held.mockRejectedValue(Object.assign(new Error('Request failed'), { response: { data: { message: 'cannot read /home/cubrid/CUBRID/tmp/ha_add_nodes: Permission denied' } } }));
+  await render(haDb);
+  expect(container.querySelector('[data-testid="ha-held-error"]').textContent)
+    .toBe('Cannot read CMS\'s list of HA jobs: cannot read /home/cubrid/CUBRID/tmp/ha_add_nodes: Permission denied');
+});
+
+it('shows no list failure when CMS lists its held jobs', async () => {
+  mocks.heartbeat.mockReturnValue(new Promise(() => {}));
+  mocks.held.mockResolvedValue({ jobs: [], lock: '' });
+  await render(haDb);
+  expect(container.querySelector('[data-testid="ha-held-error"]')).toBeNull();
+});
+
 it('shows the job that holds the HA group lock when the plan ends busy', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {

@@ -49,6 +49,15 @@ export const rollbackWarnings = (job) => (job?.rollback_result === 'rolled_back_
   ? job.rollback_warnings.split('; ').map((w) => w.trim()).filter(Boolean)
   : []);
 
+/**
+ * What a job could not tidy up at its end (CMS status): the nodes whose HA group lock line stayed
+ * (lock_release_failed, space separated) and the backup files left ("host:path;": backup_left).
+ */
+export const endLeftovers = (job) => ({
+  lockNodes: typeof job?.lock_release_failed === 'string' ? job.lock_release_failed.split(' ').filter(Boolean) : [],
+  backups: typeof job?.backup_left === 'string' ? job.backup_left.split(';').map((b) => b.trim()).filter(Boolean) : [],
+});
+
 const NOT_STARTED_TEXT = /the rollback did not start \(([a-z_]+)[:)]/;
 /**
  * A rollback that did not start (refused or failed before it undid anything): CMS leaves the job as it was and
