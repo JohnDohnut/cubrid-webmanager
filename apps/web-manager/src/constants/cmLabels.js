@@ -2012,6 +2012,7 @@ export const CM = {
     oldRecordsNotRestored: 'The earlier node\'s records this job removed were not put back (they only stop replication of a node of that name).',
     endLeftTitle: 'Not tidied up at the job\'s end',
     lockReleaseFailed: 'HA group lock not released on',
+    applyMarkFailed: 'Config file copy not kept on',
     backupLeft: 'Backup files not removed',
     // CMS's step titles by id (ours when there is one; CMS's English otherwise).
     stepTitles: {},

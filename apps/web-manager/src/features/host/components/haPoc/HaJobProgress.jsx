@@ -216,7 +216,7 @@ export default function HaJobProgress({
   const where = [job.step_node, job.step_db].filter(Boolean).join(' · ');
   const phases = fullRestartPhases(steps);
   const warnings = rollbackWarnings(job);
-  const leftovers = live ? { lockNodes: [], backups: [] } : endLeftovers(job);
+  const leftovers = live ? { lockNodes: [], markNodes: [], backups: [] } : endLeftovers(job);
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center gap-3 text-13">
@@ -253,11 +253,14 @@ export default function HaJobProgress({
           {warnings.map((w) => <span key={w} className="break-words">{w}</span>)}
         </div>
       )}
-      {(leftovers.lockNodes.length > 0 || leftovers.backups.length > 0) && (
+      {(leftovers.lockNodes.length > 0 || leftovers.markNodes.length > 0 || leftovers.backups.length > 0) && (
         <div className="flex flex-col gap-1 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10 text-13" data-testid="ha-job-end-left">
           <Typography variant="label">{L.endLeftTitle}</Typography>
           {leftovers.lockNodes.length > 0 && (
             <span data-testid="ha-job-lock-release-failed">{L.lockReleaseFailed}: <span className="font-mono">{leftovers.lockNodes.join(', ')}</span></span>
+          )}
+          {leftovers.markNodes.length > 0 && (
+            <span data-testid="ha-job-apply-mark-failed">{L.applyMarkFailed}: <span className="font-mono">{leftovers.markNodes.join(', ')}</span></span>
           )}
           {leftovers.backups.length > 0 && (
             <span data-testid="ha-job-backup-left">
