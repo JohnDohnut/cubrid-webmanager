@@ -575,7 +575,7 @@ export class HaService extends BaseService {
   /** POC: cancels the running apply job (ha_apply_config, action cancel). */
   @HandleCmsErrors()
   async cancelApplyConfig(userId: string, hostUid: string, request: HaAddNodesJobDto) {
-    return this.withJobGone(userId, hostUid, request.uuid, 'apply-config', () => this.withRefusal(['job_not_running'], () => (
+    return this.withJobGone(userId, hostUid, request.uuid, 'apply-config', () => this.withRefusal(['job_not_running', 'cancel_failed'], () => (
       this.pocCall(userId, hostUid, this.pocRequest(HA_NODES_TASKS.applyConfig, { action: 'cancel', uuid: request.uuid }))
     )));
   }

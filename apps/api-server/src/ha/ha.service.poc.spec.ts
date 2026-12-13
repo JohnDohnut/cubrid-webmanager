@@ -344,6 +344,8 @@ describe('HaService HA node add POC', () => {
     // The same for a settings apply job.
     cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'no such running job: a1', task: 'ha_apply_config', error: 'job_not_running' });
     expect(await service.cancelApplyConfig('user', 'h1', { uuid: 'a1' })).toMatchObject({ refused: true, error: 'job_not_running' });
+    cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'the cancel could not be sent to the job: Operation not permitted', task: 'ha_apply_config', error: 'cancel_failed' });
+    expect(await service.cancelApplyConfig('user', 'h1', { uuid: 'a1' })).toMatchObject({ refused: true, error: 'cancel_failed' });
     cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'no such job: a2', task: 'ha_apply_config', error: 'no_such_job' });
     expect(await service.rollbackApplyConfig('user', 'h1', { uuid: 'a2', existingNodes: [] })).toMatchObject({ job_status: 'gone' });
     expect(registry.markGone).toHaveBeenCalledWith('user', 'h1', 'a2', 'apply-config');

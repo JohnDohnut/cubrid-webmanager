@@ -73,6 +73,8 @@ export default function HaApplyConfigPanel({ hostUid, saves = [], warnings = [],
   const [groupLock, setGroupLock] = useState(null);
   // Runs of this host's apply records CMS no longer has, found by the list (told once: their records are marked so).
   const [goneDropped, setGoneDropped] = useState(0);
+  // CMS could not give its list of held jobs (its jobs folder unreadable): its words, not an empty list.
+  const [heldError, setHeldError] = useState(null);
   const opener = useHaJobOpener();
   const saved = Array.isArray(saves) && saves.length > 0;
   // A run opened again after the browser closed: its nodes' logins from this host's list, no password.
@@ -181,7 +183,10 @@ export default function HaApplyConfigPanel({ hostUid, saves = [], warnings = [],
         });
     };
     Promise.all([
-      hostApi.haHeldJobs(hostUid).catch(() => null),
+      hostApi.haHeldJobs(hostUid).catch((err) => {
+        if (!cancelled) setHeldError(errorText(err));
+        return null;
+      }),
       hostApi.haApplyConfigJobs(hostUid).catch(() => []),
       hostApi.haAddNodesJobs(hostUid).catch(() => []),
     ])
@@ -322,6 +327,7 @@ export default function HaApplyConfigPanel({ hostUid, saves = [], warnings = [],
             items={recentEnded} onOpen={openUnfinished} W={W} L={L} nodesOf={(r) => r.existingNodes} testId="ha-apply-recent-ended"
             title={A.recentEndedTitle} note={W.recentEndedNote} openLabel={W.recentEndedOpen}
           />
+          {heldError && <span className="text-13 text-rose-600 dark:text-rose-300 break-all" data-testid="ha-apply-held-error">{W.heldJobsFailed(heldError)}</span>}
           {goneDropped > 0 && <span className="text-13 text-slate-500" data-testid="ha-apply-unfinished-gone">{W.goneDropped(goneDropped)}</span>}
           {groupLock && <BusyOwner busy={{ lock_owner: { ...groupLock, status: '' }, message: '' }} W={W} testId="ha-apply-group-lock" />}
         </>

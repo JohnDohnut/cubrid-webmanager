@@ -428,6 +428,19 @@ it('lists the jobs CMS says hold the HA lock, an apply here and a node add in it
   expect(container.querySelector('[data-testid="ha-job-undo"]')).not.toBeNull();
 });
 
+it('shows CMS\'s failure to list its held jobs (jobs folder unreadable) instead of an empty list', async () => {
+  mocks.heartbeat.mockResolvedValue(beat);
+  mocks.held.mockRejectedValue(Object.assign(new Error('Request failed'), { response: { data: { message: 'cannot read /home/cubrid/CUBRID/tmp/ha_add_nodes: Permission denied' } } }));
+  await render({});
+  expect(container.querySelector('[data-testid="ha-apply-held-error"]').textContent)
+    .toBe('Cannot read CMS\'s list of HA jobs: cannot read /home/cubrid/CUBRID/tmp/ha_add_nodes: Permission denied');
+  mocks.held.mockResolvedValue({ jobs: [], lock: '' });
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  await render({});
+  expect(container.querySelector('[data-testid="ha-apply-held-error"]')).toBeNull();
+});
+
 it('lists this host\'s apply runs whose lock was forced off in the last day, and opens their result', async () => {
   mocks.heartbeat.mockResolvedValue(beat);
   const now = Date.now();
