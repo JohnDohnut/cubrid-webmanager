@@ -394,6 +394,18 @@ it('shows the job that holds the group when the plan is refused as busy', async 
   expect(container.querySelector('[data-testid="ha-apply-busy-open"]')).not.toBeNull();
 });
 
+it('shows why CMS refused the plan before the node logins, with CMS\'s fix', async () => {
+  mocks.heartbeat.mockResolvedValue(beat);
+  mocks.check.mockImplementation(okCheck);
+  await render({ saved: true, before, after });
+  await confirmPeer();
+  mocks.start.mockResolvedValueOnce({ refused: true, error: 'script_unsafe', message: 'ha_watch.sh: group-writable (chmod g-w)', error_action: 'Fix the owner' });
+  await click(button('Get the plan'));
+  expect(container.querySelector('[data-testid="ha-apply-start-refused"]').textContent)
+    .toBe('Cause: This server\'s job script folder permissions are not safeTo do: Fix the ownerDetail: ha_watch.sh: group-writable (chmod g-w)');
+  expect(container.querySelector('[data-testid="ha-apply-start"]').disabled).toBe(true);
+});
+
 it('lists the jobs CMS says hold the HA lock, an apply here and a node add in its own window', async () => {
   mocks.heartbeat.mockResolvedValue(beat);
   const record = { uuid: 'a5', action: 'run', startedAt: '2026-12-11T01:00:00Z', newNodes: [], existingNodes: [{ host: 'nodeB', sshPort: 22, osUser: 'cubrid', hostKeyFingerprint: 'SHA256:nodeB' }] };

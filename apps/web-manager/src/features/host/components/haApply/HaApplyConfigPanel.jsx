@@ -8,7 +8,7 @@ import { Typography } from '../../../../components/ds/foundation/Typography';
 import { useCM } from '../../../../constants/useCM';
 import SshTargetCard from '../haPoc/SshTargetCard';
 import BulkSshTools from '../haPoc/BulkSshTools';
-import { NodeLoginFailure } from '../haPoc/SshProblem';
+import SshProblem, { NodeLoginFailure } from '../haPoc/SshProblem';
 import HaJobProgress from '../haPoc/HaJobProgress';
 import { useHaJobPolling } from '../haPoc/useHaJobPolling';
 import { NOT_WATCHED, errorText, findRecentEnded, isJobGone, isJobLive, isSshConfirmed, isUnfinishedJob, unfinishedFromHeld, newSshNode, nodeIpOk } from '../haPoc/haPocShared';
@@ -60,6 +60,8 @@ export default function HaApplyConfigPanel({ hostUid, saves = [], warnings = [],
   const [loginFailure, setLoginFailure] = useState(null);
   // A start refused because another job holds the group: that job, to open.
   const [busy, setBusy] = useState(null);
+  // A start CMS refused for a cause on this server (its job scripts, its job folder): { error, message, error_action }.
+  const [startRefused, setStartRefused] = useState(null);
   // Whether the plan shown was asked with later (restart_later): the run must go as it was planned.
   const [plannedLater, setPlannedLater] = useState(false);
   // This host's apply runs still going on or waiting for an undo: { record, status }.
@@ -229,6 +231,7 @@ export default function HaApplyConfigPanel({ hostUid, saves = [], warnings = [],
     setStartError(null);
     setLoginFailure(null);
     setBusy(null);
+    setStartRefused(null);
     try {
       const { existingNodes } = buildAddNodesRequest({ newNodes: [], peers, options: {} });
       // The automatic undo goes with the plan too (it says what an undo does); not with later, which restarts nothing.
@@ -250,6 +253,11 @@ export default function HaApplyConfigPanel({ hostUid, saves = [], warnings = [],
       }
       if (res?.login_failed) {
         setLoginFailure(res);
+        return;
+      }
+      if (res?.refused) {
+        setStartRefused(res);
+        if (action === 'plan') setPlanJob(null);
         return;
       }
       if (action === 'plan') {
@@ -368,6 +376,11 @@ export default function HaApplyConfigPanel({ hostUid, saves = [], warnings = [],
           )}
           <BusyOwner busy={busy} W={W} testId="ha-apply-busy" />
           {loginFailure && <NodeLoginFailure failure={loginFailure} causes={W.sshCauses} labels={W.sshLabels} title={W.loginFailedTitle} testId="ha-apply-login-failed" />}
+          {startRefused && (
+            <div className="p-3 rounded border border-rose-300 bg-rose-50 dark:bg-rose-500/10" data-testid="ha-apply-start-refused">
+              <SshProblem code={startRefused.error} message={startRefused.message} hint={startRefused.error_action} causes={W.sshCauses} labels={W.sshLabels} />
+            </div>
+          )}
           {planReady && (
             <ApplyPlanView
               plan={plan}
