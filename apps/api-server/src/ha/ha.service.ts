@@ -80,6 +80,10 @@ const haJobLocked = (holder: HaJobHolder, originalError?: Error) => LockError.Lo
 
 @Injectable()
 export class HaService extends BaseService {
+  // The hosts whose CMS has no jobs task (Undefined request), with the CMS login (token) that said so: not asked
+  // again until the host is logged in to again.
+  private readonly noJobsTask = new Map<string, string>();
+
   constructor(
     protected readonly hostService: HostService,
     protected readonly cmsClient: CmsHttpsClientService,
@@ -231,10 +235,14 @@ export class HaService extends BaseService {
    * answer it, is not checked here: CMS's own refusal (ha_job_locked) still guards the node.
    */
   async haJobGate(userId: string, hostUid: string): Promise<HaJobGate> {
+    const token = (await this.hostService.findHostInternal(userId, hostUid))?.token ?? '';
+    if (this.noJobsTask.get(hostUid) === token) return {};
     let res: Record<string, unknown>;
     try {
       res = (await this.pocCall(userId, hostUid, this.pocRequest(HA_NODES_TASKS.addNodes, { action: 'jobs' }))) as Record<string, unknown>;
-    } catch {
+    } catch (err) {
+      const note = err instanceof CmsError ? err.additionalData?.response?.note : undefined;
+      if (typeof note === 'string' && note.startsWith('Undefined request')) this.noJobsTask.set(hostUid, token);
       return {};
     }
     const rows = Array.isArray(res?.jobs) ? res.jobs as Record<string, unknown>[] : [];

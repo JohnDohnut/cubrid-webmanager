@@ -1642,6 +1642,7 @@ export const CM = {
     heldJobsFailed: (msg) => `Cannot read CMS's list of HA jobs: ${msg}`,
     startLate: 'No answer in time: looking for the job in CMS\'s list of HA jobs',
     startLateNotFound: 'No started job found in CMS\'s list of HA jobs',
+    planLate: 'No answer in time: get the plan again',
     rollbackNotStarted: (reason) => `The rollback did not start (${reason})`,
     recentEndedTitle: 'Recently ended node add jobs',
     recentEndedNote: 'Jobs of the last 24 hours whose lock was forced off or that were undone with warnings. Their result can be seen again.',
