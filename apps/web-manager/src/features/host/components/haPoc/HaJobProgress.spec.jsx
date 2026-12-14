@@ -10,6 +10,7 @@ vi.mock('../../../../api/apiClient', () => ({ default: { defaults: { headers: { 
 vi.mock('../../hostApi', () => ({ hostApi: { haAddNodesRollback: mocks.rollback, haAddNodesCancel: mocks.cancel, haAddNodesForceUnlock: mocks.forceUnlock, haAddNodesStatus: mocks.status } }));
 import HaJobProgress from './HaJobProgress';
 import { CM } from '../../../../constants/cmLabels';
+import { CM_KO } from '../../../../constants/cmLabels.ko';
 
 let container;
 let root;
@@ -583,6 +584,19 @@ it('lets go of a held lock by force after the user agrees, also without the job\
   await show();
   expect(container.querySelector('[data-testid="ha-job-force-unlocked"]').textContent).toContain('(was: rollback_failed, ');
   expect(job.force_unlocked_at).toBeGreaterThan(0);
+  expect(container.querySelector('[data-testid="ha-job-force-unlock-failed"]')).toBeNull();
+
+  // CMS could not remove this host's lock line: not shown as let go, with CMS's answer.
+  job = { uuid: 'u3', action: 'run', job_status: 'rollback_failed', phase: 'done', steps: [], log: '', lock_held: true };
+  mocks.forceUnlock.mockResolvedValueOnce({ uuid: 'u3', job_status: 'force_unlocked', previous_status: 'rollback_failed', lock_removed: false, group_lock_removed: true });
+  await show();
+  await act(async () => container.querySelector('[data-testid="ha-job-force-unlock"]').click());
+  await act(async () => document.querySelector('[data-testid="ha-force-unlock-modal"] input[type="checkbox"]').click());
+  await act(async () => document.querySelector('[data-testid="ha-force-unlock-go"]').click());
+  await show();
+  expect(container.querySelector('[data-testid="ha-job-force-unlock-failed"]').textContent).toBe('The lock was not removed (lock_removed=false, group_lock_removed=true)');
+  expect(container.querySelector('[data-testid="ha-job-force-unlocked"]')).toBeNull();
+  expect(CM_KO.haSlavePoc.forceUnlockFailed('lock_removed=false, group_lock_removed=true')).toBe('잠금을 풀지 못함 (lock_removed=false, group_lock_removed=true)');
   expect(container.querySelector('[data-testid="ha-job-force-unlock"]')).toBeNull();
   // Still a run that ended unwell: what it changed stays shown.
   expect(container.querySelector('[data-testid="ha-failure"]')).not.toBeNull();
