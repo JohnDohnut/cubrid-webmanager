@@ -241,6 +241,22 @@ export const oldRecordRows = (rows) => rowsOf(rows).filter((r) => r && r.node);
 /** Whether the replication of such a node still runs on one of them (CMS then refuses the job: old_records_in_use). */
 export const oldRecordsInUse = (rows) => oldRecordRows(rows).some((r) => r.replication_running === true);
 
+/**
+ * A request whose answer did not come in time (the browser's limit, or CMS's own timeout note): the job it asked
+ * for may still have started, so its outcome is looked up instead of shown as a failure (nothing is sent again).
+ */
+export const isAnswerLate = (err) => {
+  if (!err) return false;
+  if (!err.response && (err.code === 'ECONNABORTED' || err.code === 'ETIMEDOUT')) return true;
+  return /^timeout$/i.test(String(err.response?.data?.data?.cmsNote ?? '').trim());
+};
+// How long, and how often, CMS's list of HA jobs is looked at for a job whose start answer came late.
+export const LATE_LOOKUP_MS = 3 * 60 * 1000;
+export const LATE_LOOKUP_STEP_MS = 3000;
+/** The job a start whose answer came late began: CMS's running job of that task and action (CMS runs one at a time). */
+export const lateStartedJob = (held, task, action) => rowsOf(held?.jobs).find((j) => typeof j.uuid === 'string' && j.uuid
+  && (j.task || 'ha_add_nodes') === task && j.action === action && j.job_status === 'running');
+
 export function errorText(err) {
   return err?.response?.data?.message || err?.message || String(err);
 }

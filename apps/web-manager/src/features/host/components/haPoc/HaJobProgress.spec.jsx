@@ -2,12 +2,12 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ rollback: vi.fn(), cancel: vi.fn(), forceUnlock: vi.fn() }));
+const mocks = vi.hoisted(() => ({ rollback: vi.fn(), cancel: vi.fn(), forceUnlock: vi.fn(), status: vi.fn() }));
 vi.hoisted(() => {
   window.matchMedia ??= () => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined });
 });
 vi.mock('../../../../api/apiClient', () => ({ default: { defaults: { headers: { common: {} } } } }));
-vi.mock('../../hostApi', () => ({ hostApi: { haAddNodesRollback: mocks.rollback, haAddNodesCancel: mocks.cancel, haAddNodesForceUnlock: mocks.forceUnlock } }));
+vi.mock('../../hostApi', () => ({ hostApi: { haAddNodesRollback: mocks.rollback, haAddNodesCancel: mocks.cancel, haAddNodesForceUnlock: mocks.forceUnlock, haAddNodesStatus: mocks.status } }));
 import HaJobProgress from './HaJobProgress';
 import { CM } from '../../../../constants/cmLabels';
 
@@ -77,6 +77,41 @@ it('undoes an interrupted job with every node\'s login, then polls it again', as
   await act(async () => [...container.querySelectorAll('button')].find((b) => b.textContent === 'Undo').click());
   expect(mocks.rollback).toHaveBeenCalledWith('h1', 'u1', nodes, []);
   expect(job).toMatchObject({ job_status: 'running', phase: 'rollback' });
+});
+
+it('reads the job again when the undo\'s answer came late, instead of failing it, and says when it did not start', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    const late = Object.assign(new Error('timeout of 60000ms exceeded'), { code: 'ECONNABORTED' });
+    mocks.rollback.mockReset();
+    mocks.rollback.mockRejectedValue(late);
+    mocks.status.mockReset();
+    mocks.status.mockResolvedValueOnce({ uuid: 'u1', job_status: 'interrupted', phase: 'done', steps: [] })
+      .mockResolvedValue({ uuid: 'u1', action: 'rollback', job_status: 'running', phase: 'rollback', steps: [] });
+    let job = { uuid: 'u1', job_status: 'interrupted', phase: 'done', steps: [], log: '' };
+    const setJob = (fn) => { job = typeof fn === 'function' ? fn(job) : fn; };
+    const nodes = { newNodes: [], existingNodes: [] };
+    await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={setJob} L={CM.haSlavePoc} rollbackNodes={nodes} recovery />));
+    await act(async () => container.querySelector('[data-testid="ha-job-undo"]').click());
+    expect(container.querySelector('[data-testid="ha-job-undo-late"]').textContent).toBe('No answer in time: reading the job\'s state again');
+    expect(container.querySelector('[data-testid="ha-job-undo"]').disabled).toBe(true);
+    expect(job.requestError).toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(3100); });
+    expect(job).toMatchObject({ job_status: 'running', phase: 'rollback', requestError: null });
+    expect(container.querySelector('[data-testid="ha-job-undo-late"]')).toBeNull();
+    expect(mocks.rollback).toHaveBeenCalledTimes(1);
+
+    // Still as it was when the time is up: the undo did not start.
+    job = { uuid: 'u1', job_status: 'interrupted', phase: 'done', steps: [], log: '' };
+    mocks.status.mockResolvedValue({ uuid: 'u1', job_status: 'interrupted', phase: 'done', steps: [] });
+    await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={setJob} L={CM.haSlavePoc} rollbackNodes={nodes} recovery />));
+    await act(async () => container.querySelector('[data-testid="ha-job-undo"]').click());
+    await act(async () => { await vi.advanceTimersByTimeAsync(3 * 60 * 1000 + 3100); });
+    expect(job).toMatchObject({ job_status: 'interrupted', requestError: 'The undo did not start' });
+    expect(mocks.rollback).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('undoes again with the lost host\'s takeover agreed after CMS refused the undo at the HA group lock', async () => {
