@@ -52,13 +52,30 @@ export const rollbackWarnings = (job) => (job?.rollback_result === 'rolled_back_
 /**
  * What a job could not tidy up at its end (CMS status): the nodes whose HA group lock line stayed
  * (lock_release_failed), those without the copy of their config files a later settings apply compares with
- * (apply_mark_failed), both space separated, and the backup files left ("host:path;": backup_left).
+ * (apply_mark_failed), both space separated, the backup files left ("host:path;": backup_left) and the port test
+ * listeners that could not be stopped ("; ": listener_left).
  */
 const nodeList = (v) => (typeof v === 'string' ? v.split(' ').filter(Boolean) : []);
+const itemList = (v, sep) => (typeof v === 'string' ? v.split(sep).map((x) => x.trim()).filter(Boolean) : []);
 export const endLeftovers = (job) => ({
   lockNodes: nodeList(job?.lock_release_failed),
   markNodes: nodeList(job?.apply_mark_failed),
-  backups: typeof job?.backup_left === 'string' ? job.backup_left.split(';').map((b) => b.trim()).filter(Boolean) : [],
+  backups: itemList(job?.backup_left, ';'),
+  listeners: itemList(job?.listener_left, ';'),
+});
+export const NO_LEFTOVERS = { lockNodes: [], markNodes: [], backups: [], listeners: [] };
+/**
+ * What the job found on the nodes (CMS status): the nodes that started HA by themselves while a full restart had
+ * the group stopped ("host:state ...": self_started, also on a job that ended well), who does not see whom in the
+ * heartbeat status ("; ": nodes_not_seen) and the HA ports that did not get through ("; ": port_blocked).
+ */
+export const nodeFindings = (job) => ({
+  selfStarted: nodeList(job?.self_started).map((x) => {
+    const at = x.indexOf(':');
+    return at > 0 ? `${x.slice(0, at)} (${x.slice(at + 1)})` : x;
+  }),
+  notSeen: itemList(job?.nodes_not_seen, ';'),
+  blocked: itemList(job?.port_blocked, ';'),
 });
 
 const NOT_STARTED_TEXT = /the rollback did not start \(([a-z_]+)[:)]/;

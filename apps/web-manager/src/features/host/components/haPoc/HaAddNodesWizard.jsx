@@ -720,7 +720,11 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
                         <td className="py-0.5 pr-6 font-mono font-bold">{p.node || host?.alias || '-'}</td>
                         <td className="py-0.5 pr-6 font-mono break-all">{p.path || '-'}</td>
                         <td className={`py-0.5 pr-6 ${STATE_STYLE.failed}`}>{W.preflightReason[p.reason] ?? p.reason}</td>
-                        <td className="py-0.5 pr-6 text-slate-500 break-all">{p.detail}</td>
+                        <td className="py-0.5 pr-6 text-slate-500 break-all">
+                          {p.reason === 'port_blocked' && typeof p.detail === 'string'
+                            ? p.detail.split(';').map((x) => x.trim()).filter(Boolean).map((x) => <span key={x} className="block">{x}</span>)
+                            : p.detail}
+                        </td>
                       </tr>
                     ))}
                   </tbody>

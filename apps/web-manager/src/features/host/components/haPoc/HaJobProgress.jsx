@@ -5,7 +5,7 @@ import { hostApi } from '../../hostApi';
 import { Checkbox } from '../../../../components/ds/forms/Checkbox';
 import { Button } from '../../../../components/ds/foundation/Button';
 import { Typography } from '../../../../components/ds/foundation/Typography';
-import { ENDED_UNWELL, LATE_LOOKUP_MS, LATE_LOOKUP_STEP_MS, NOT_WATCHED, isAnswerLate, isJobGone, POC_RECOVERY, POLL_FAILURE_NOTICE, STATE_STYLE, UNDO_ON_REQUEST, endLeftovers, errorText, fullRestartPhases, otherJobNodes, spaceItems, isJobLive, isPromoteStep, notStartedMessage, refusalText, rollbackNotStarted, rollbackWarnings, stepTitle } from './haPocShared';
+import { ENDED_UNWELL, LATE_LOOKUP_MS, LATE_LOOKUP_STEP_MS, NOT_WATCHED, isAnswerLate, isJobGone, POC_RECOVERY, POLL_FAILURE_NOTICE, STATE_STYLE, UNDO_ON_REQUEST, NO_LEFTOVERS, endLeftovers, errorText, nodeFindings, fullRestartPhases, otherJobNodes, spaceItems, isJobLive, isPromoteStep, notStartedMessage, refusalText, rollbackNotStarted, rollbackWarnings, stepTitle } from './haPocShared';
 import FailureSummary from './FailureSummary';
 import { useHaJobPolling } from './useHaJobPolling';
 import StageSteps from './StageSteps';
@@ -299,7 +299,8 @@ export default function HaJobProgress({
   const where = [job.step_node, job.step_db].filter(Boolean).join(' · ');
   const phases = fullRestartPhases(steps);
   const warnings = rollbackWarnings(job);
-  const leftovers = live ? { lockNodes: [], markNodes: [], backups: [] } : endLeftovers(job);
+  const leftovers = live ? NO_LEFTOVERS : endLeftovers(job);
+  const findings = nodeFindings(job);
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center gap-3 text-13">
@@ -364,7 +365,15 @@ export default function HaJobProgress({
           {warnings.map((w) => <span key={w} className="break-words">{w}</span>)}
         </div>
       )}
-      {(leftovers.lockNodes.length > 0 || leftovers.markNodes.length > 0 || leftovers.backups.length > 0) && (
+      {[['ha-job-nodes-not-seen', L.nodesNotSeenTitle, findings.notSeen], ['ha-job-port-blocked', L.portBlockedTitle, findings.blocked], ['ha-job-self-started', L.selfStartedTitle, findings.selfStarted]]
+        .filter(([, , items]) => items.length > 0)
+        .map(([testId, title, items]) => (
+          <div key={testId} className="flex flex-col gap-1 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10 text-13" data-testid={testId}>
+            <Typography variant="label">{title}</Typography>
+            {items.map((x) => <span key={x} className="font-mono break-all">{x}</span>)}
+          </div>
+        ))}
+      {(leftovers.lockNodes.length > 0 || leftovers.markNodes.length > 0 || leftovers.backups.length > 0 || leftovers.listeners.length > 0) && (
         <div className="flex flex-col gap-1 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10 text-13" data-testid="ha-job-end-left">
           <Typography variant="label">{L.endLeftTitle}</Typography>
           {leftovers.lockNodes.length > 0 && (
@@ -377,6 +386,12 @@ export default function HaJobProgress({
             <span data-testid="ha-job-backup-left">
               {L.backupLeft}:
               {leftovers.backups.map((b) => <span key={b} className="block font-mono break-all">{b}</span>)}
+            </span>
+          )}
+          {leftovers.listeners.length > 0 && (
+            <span data-testid="ha-job-listener-left">
+              {L.listenerLeft}:
+              {leftovers.listeners.map((x) => <span key={x} className="block font-mono break-all">{x}</span>)}
             </span>
           )}
         </div>
