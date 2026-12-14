@@ -1045,36 +1045,42 @@ it('lists the nodes whose account or paths differ from this server in one table 
   }
 });
 
-it('looks for a plan or run whose start answer came late in CMS\'s list of HA jobs, instead of failing it', async () => {
+it('asks to get the plan again when its answer came late, and looks for a run whose answer came late in CMS\'s list of HA jobs', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {
     await toSummary(haDb);
     const late = Object.assign(new Error('timeout of 60000ms exceeded'), { code: 'ECONNABORTED' });
-    // The plan: not in the list at first, then running there.
     mocks.start.mockRejectedValueOnce(late);
     mocks.held.mockReset();
-    mocks.held.mockResolvedValueOnce({ jobs: [] })
-      .mockResolvedValue({ jobs: [{ uuid: 'p9', task: 'ha_add_nodes', action: 'plan', job_status: 'running' }] });
-    mocks.status.mockResolvedValue({ uuid: 'p9', job_status: 'running', step_no: 1, step_count: 3, steps: [], output: '' });
+    mocks.held.mockResolvedValue({ jobs: [] });
     await click(button('Get the plan'));
+    expect(text()).toContain('No answer in time: get the plan again');
+    expect(container.querySelector('[data-testid="ha-start-late"]')).toBeNull();
+    expect(mocks.held).not.toHaveBeenCalled();
+    expect(button('Get the plan').disabled).toBe(false);
+
+    mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
+    mocks.status.mockResolvedValue({
+      uuid: 'p1', job_status: 'success', phase: 'done', steps: [], output: '',
+      plan: { local: { host: 'hamaster', state: 'master' }, master_host: 'hamaster', db_names: ['hadb'], nodes: [], convert: null, confirm_required: [], node_paths: [], changes: [], warnings: [], steps: [] },
+    });
+    await click(button('Get the plan'));
+    await poll();
+    expect(button('Start').disabled).toBe(false);
+
+    // The run: not in the list at first, then running there.
+    mocks.start.mockRejectedValueOnce(late);
+    mocks.held.mockResolvedValueOnce({ jobs: [{ uuid: 'p1', task: 'ha_add_nodes', action: 'plan', job_status: 'running' }] })
+      .mockResolvedValue({ jobs: [{ uuid: 'r9', task: 'ha_add_nodes', action: 'run', job_status: 'running' }] });
+    mocks.status.mockResolvedValue({ uuid: 'r9', job_status: 'running', phase: 'run', step_no: 1, step_count: 1, steps: [{ no: 1, stage: 'S1', id: 'precheck', title: 'Check this server', node: '', db: '', state: 'running' }], output: '' });
+    await click(button('Start'));
     expect(container.querySelector('[data-testid="ha-start-late"]').textContent).toBe('No answer in time: looking for the job in CMS\'s list of HA jobs');
-    expect(button('Get the plan').disabled).toBe(true);
+    expect(button('Start').disabled).toBe(true);
     await act(async () => { await vi.advanceTimersByTimeAsync(3100); });
     await poll();
-    expect(container.querySelector('[data-testid="ha-start-late"]')).toBeNull();
-    expect(container.querySelector('[data-testid="ha-plan-running"]').textContent).toContain('Step 1 / 3');
-    expect(mocks.start).toHaveBeenCalledTimes(1);
-
-    // Not found within the time: said so, and nothing sent again.
-    mocks.status.mockResolvedValue({ uuid: 'p9', job_status: 'fail', phase: 'done', steps: [], output: '' });
-    await poll();
-    mocks.start.mockRejectedValueOnce(late);
-    mocks.held.mockResolvedValue({ jobs: [] });
-    await click(button('Get the plan again'));
-    await act(async () => { await vi.advanceTimersByTimeAsync(3 * 60 * 1000 + 3100); });
-    expect(container.querySelector('[data-testid="ha-start-late"]')).toBeNull();
-    expect(text()).toContain('No started job found in CMS\'s list of HA jobs');
-    expect(mocks.start).toHaveBeenCalledTimes(2);
+    expect(container.querySelector('[data-testid="ha-job-steps"]').textContent).toContain('Check this serverrunning');
+    expect(onRunChange.mock.calls.map((c) => c[0])).toContain('r9');
+    expect(mocks.start).toHaveBeenCalledTimes(3);
   } finally {
     vi.useRealTimers();
   }

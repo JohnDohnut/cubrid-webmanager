@@ -1651,6 +1651,7 @@ export const CM_KO = {
     heldJobsFailed: (msg) => `CMS의 HA 작업 목록을 읽지 못함: ${msg}`,
     startLate: '응답이 제때 오지 않음: CMS의 HA 작업 목록에서 작업을 찾는 중',
     startLateNotFound: 'CMS의 HA 작업 목록에서 시작된 작업을 찾지 못함',
+    planLate: '응답이 제때 오지 않음: 계획을 다시 받아야 함',
     rollbackNotStarted: (reason) => `되돌리기를 시작하지 못했음(${reason})`,
     recentEndedTitle: '최근 끝난 노드 추가 작업',
     recentEndedNote: '최근 24시간 안에 잠금을 강제로 풀었거나 경고를 남기고 되돌린 작업. 결과를 다시 볼 수 있음.',

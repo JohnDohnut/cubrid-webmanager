@@ -449,9 +449,12 @@ describe('HaService HA node add POC', () => {
       cmsClient.postAuthenticated.mockReset();
       cmsClient.postAuthenticated
         .mockResolvedValueOnce({ status: 'failure', note: 'Undefined request - ha_add_nodes', task: 'ha_add_nodes' })
-        .mockResolvedValueOnce(ok);
+        .mockResolvedValue(ok);
       await service.haStart('user', 'h1', 'hadb');
       expect(tasks()).toEqual(['ha_add_nodes', 'ha_start']);
+      // Not asked again on that login of the host.
+      await service.haStart('user', 'h1', 'hadb');
+      expect(tasks()).toEqual(['ha_add_nodes', 'ha_start', 'ha_start']);
     });
 
     it('takes CMS\'s ha_job_locked as the same refusal, and sends once more only for a line its host says ended', async () => {

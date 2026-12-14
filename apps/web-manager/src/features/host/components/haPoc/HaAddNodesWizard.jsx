@@ -106,7 +106,7 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
   const [runJob, setRunJob] = useState(null);
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState(null);
-  // A plan or run whose start answer came late: looked for in CMS's list of HA jobs ({ action, optionsNow }).
+  // A run whose start answer came late: looked for in CMS's list of HA jobs ({ action, optionsNow }).
   const [startLate, setStartLate] = useState(null);
   // CMS could not log in to every node for the plan or the run (nothing started).
   const [loginFailure, setLoginFailure] = useState(null);
@@ -379,8 +379,13 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
       }
       started(action, res, optionsNow);
     } catch (err) {
-      if (isAnswerLate(err)) setStartLate({ action, optionsNow });
-      else setStartError(errorText(err));
+      // A plan changes nothing: asked again by the user. A run is looked for.
+      if (isAnswerLate(err)) {
+        if (action === 'plan') setStartError(W.planLate);
+        else setStartLate({ action, optionsNow });
+      } else {
+        setStartError(errorText(err));
+      }
     } finally {
       setStarting(false);
     }
