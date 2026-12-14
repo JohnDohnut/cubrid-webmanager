@@ -58,7 +58,7 @@ export default function HaApplyConfigPanel({ hostUid, saves = [], warnings = [],
   const [autoRollback, setAutoRollback] = useState(false);
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState(null);
-  // A plan or run whose start answer came late: looked for in CMS's list of HA jobs ({ action, laterNow }).
+  // A run whose start answer came late: looked for in CMS's list of HA jobs ({ action, laterNow }).
   const [startLate, setStartLate] = useState(null);
   const [loginFailure, setLoginFailure] = useState(null);
   // A start refused because another job holds the group: that job, to open.
@@ -282,8 +282,13 @@ export default function HaApplyConfigPanel({ hostUid, saves = [], warnings = [],
       }
       started(action, res, laterNow);
     } catch (err) {
-      if (isAnswerLate(err)) setStartLate({ action, laterNow });
-      else setStartError(errorText(err));
+      // A plan changes nothing: asked again by the user. A run is looked for.
+      if (isAnswerLate(err)) {
+        if (action === 'plan') setStartError(W.planLate);
+        else setStartLate({ action, laterNow });
+      } else {
+        setStartError(errorText(err));
+      }
     } finally {
       setStarting(false);
     }
