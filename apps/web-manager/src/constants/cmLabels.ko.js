@@ -1915,7 +1915,7 @@ export const CM_KO = {
       no_such_job: { cause: 'CMS에 이 작업이 없음(지워졌거나 CMS가 바뀜)', todo: '할 것 없음. 이 작업의 표시와 기록은 정리됨' },
       stale_group_lock: { cause: '끝난 작업의 HA 그룹 잠금이 노드에 남아 있음', todo: '계획을 다시 받아 옛 잠금을 넘겨받는 데 동의한 뒤 실행함' },
       busy: { cause: '이 그룹에서 다른 HA 작업이 실행 중임', todo: '그 작업이 끝나거나 멈춘 작업을 되돌린 뒤 다시 시도함' },
-      lock_owner_unreachable: { cause: 'HA 그룹 잠금을 쥔 작업의 호스트가 응답하지 않음', todo: '그 호스트를 잃었거나 그 작업이 더 진행되지 않으면, 계획을 다시 받아 "잠금을 건 호스트를 잃었음을 확인함"에 체크한 뒤 실행함. 되돌리기도 같은 확인에 체크한 뒤 다시 되돌림. 그 서버가 응답하는 동안은 넘겨받지 않음' },
+      lock_owner_unreachable: { cause: 'HA 그룹 잠금을 쥔 작업의 호스트가 응답하지 않음', todo: '그 호스트를 잃었거나 그 작업이 더 진행되지 않으면, 계획을 다시 받아 "잠금을 건 호스트를 잃었음을 확인함"에 체크한 뒤 실행함. 되돌리기도 같은 확인에 체크한 뒤 다시 되돌림. 그 호스트가 응답하는 동안은 넘겨받지 않음' },
       account_no_shell: { cause: '노드 계정에 로그인 셸이 없음', todo: '노드에서 그 계정의 로그인 셸을 확인함' },
       archive_gone: { cause: '새 노드에 필요한 보관 로그를 Master가 지움', todo: 'Master의 log_max_archives를 늘리거나 force_remove_log_archives=no로 둔 뒤 다시 실행함(백업을 새로 받음)' },
       config_edit_failed: { cause: '노드의 설정 파일을 바꾸지 못함', todo: '노드의 설정 파일과 남은 공간을 확인함' },
