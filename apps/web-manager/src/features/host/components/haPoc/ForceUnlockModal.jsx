@@ -5,7 +5,7 @@ import { Checkbox } from '../../../../components/ds/forms/Checkbox';
 
 /**
  * POC (HA node add, HA settings apply): the HA lock of a stopped job let go by force (CMS force_unlock), agreed
- * first: only after HA was brought back by hand; nothing of the job is undone; only this server's lock lines go.
+ * first: HA is started by hand after it; nothing of the job is undone; only this host's lock lines go.
  */
 export default function ForceUnlockModal({ L, onCancel, onConfirm }) {
   const [agreed, setAgreed] = useState(false);
@@ -28,6 +28,7 @@ export default function ForceUnlockModal({ L, onCancel, onConfirm }) {
     >
       <div className="flex flex-col gap-3 text-13">
         <span className="text-rose-600 dark:text-rose-300" data-testid="ha-force-unlock-note">{L.forceUnlockNote}</span>
+        <span data-testid="ha-force-unlock-others">{L.forceUnlockOthers}</span>
         <span>{L.forceUnlockScope}</span>
         <Checkbox label={L.forceUnlockConfirm} checked={agreed} onChange={(e) => setAgreed(e.target.checked)} data-testid="ha-force-unlock-confirm" />
       </div>

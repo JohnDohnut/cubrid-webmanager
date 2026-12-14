@@ -60,10 +60,10 @@ it('shows no problem for the first round or a good check', async () => {
 
 it('says a different CUBRID version per node', async () => {
   await render({ result: 'version_mismatch', message: '11.4.5 vs 11.4.4' });
-  expect(problem().textContent).toContain('The CUBRID version differs from this server\'s');
+  expect(problem().textContent).toContain('The CUBRID version differs from this host\'s');
 });
 
-it('says the new node\'s replication log folder differs from this server\'s (cases 5, 6)', async () => {
+it('says the new node\'s replication log folder differs from this host\'s (cases 5, 6)', async () => {
   await render({ result: 'copy_log_path_mismatch', message: 'haxs1: /a/b, this server /c/d' });
-  expect(problem().textContent).toBe('haxs1 · Cause: The new node\'s replication log folder differs from this server\'sTo do: Give the new node the same replication log folder as this server, or run this on the masterDetail: haxs1: /a/b, this server /c/d');
+  expect(problem().textContent).toBe('haxs1 · Cause: The new node\'s replication log folder differs from this host\'sTo do: Give the new node the same replication log folder as this host, or run this on the masterDetail: haxs1: /a/b, this server /c/d');
 });

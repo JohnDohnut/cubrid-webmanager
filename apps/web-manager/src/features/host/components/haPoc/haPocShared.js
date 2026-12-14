@@ -261,6 +261,15 @@ export function errorText(err) {
   return err?.response?.data?.message || err?.message || String(err);
 }
 
+/**
+ * A failed request's text for a line that already says what failed (the jobs list, the job's state): CMS's own text
+ * alone, without the general "CMS failed" sentence before it; otherwise errorText.
+ */
+export function causeOnlyText(err) {
+  const note = err?.response?.data?.data?.cmsNote;
+  return typeof note === 'string' && note.trim() ? note.replace(/\s*<end>\s*$/i, '').trim() : errorText(err);
+}
+
 let nextNodeId = 1;
 /** One node reached over ssh: its inputs, ha_check_ssh's answer, and whether its key was confirmed. */
 export const newSshNode = (host = '') => ({

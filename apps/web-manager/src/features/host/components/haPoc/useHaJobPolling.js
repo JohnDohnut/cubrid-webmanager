@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { hostApi } from '../../hostApi';
-import { errorText, isJobLive } from './haPocShared';
+import { causeOnlyText, isJobLive } from './haPocShared';
 
 const POLL_MS = 1000;
 
@@ -39,7 +39,7 @@ export function useHaJobPolling(hostUid, job, setJob, fetchStatus = hostApi.haAd
       } catch (err) {
         if (!stopped) {
           setJob((prev) => (prev?.uuid === uuid
-            ? { ...prev, pollFailures: (prev.pollFailures || 0) + 1, pollError: errorText(err) }
+            ? { ...prev, pollFailures: (prev.pollFailures || 0) + 1, pollError: causeOnlyText(err) }
             : prev));
         }
       }
