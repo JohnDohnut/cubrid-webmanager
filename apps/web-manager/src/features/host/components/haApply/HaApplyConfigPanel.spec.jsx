@@ -534,3 +534,29 @@ it('takes a lost host\'s group lock over only with its own agreement, later too'
     vi.useRealTimers();
   }
 });
+
+it('looks for a plan whose start answer came late in CMS\'s list of HA jobs (its apply job), instead of failing it', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    mocks.heartbeat.mockResolvedValue(beat);
+    mocks.check.mockImplementation(okCheck);
+    await render({ saved: true, before, after });
+    await confirmPeer();
+    mocks.start.mockRejectedValueOnce(Object.assign(new Error('timeout of 60000ms exceeded'), { code: 'ECONNABORTED' }));
+    mocks.held.mockReset();
+    // A node add job of the same action is not it.
+    mocks.held.mockResolvedValueOnce({ jobs: [{ uuid: 'n1', task: 'ha_add_nodes', action: 'plan', job_status: 'running' }] })
+      .mockResolvedValue({ jobs: [{ uuid: 'p9', task: 'ha_apply_config', action: 'plan', job_status: 'running' }] });
+    mocks.status.mockResolvedValue({ uuid: 'p9', job_status: 'running', steps: [], output: '' });
+    await click(button('Get the plan'));
+    expect(container.querySelector('[data-testid="ha-apply-start-late"]').textContent).toBe('No answer in time: looking for the job in CMS\'s list of HA jobs');
+    expect(button('Get the plan').disabled).toBe(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(3100); });
+    expect(container.querySelector('[data-testid="ha-apply-start-late"]')).toBeNull();
+    await poll();
+    expect(mocks.status).toHaveBeenCalledWith('h1', 'p9', expect.anything());
+    expect(mocks.start).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});

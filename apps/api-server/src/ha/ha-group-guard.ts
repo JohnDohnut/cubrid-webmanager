@@ -29,6 +29,15 @@ const HOLDING = new Set(['running', 'interrupted', 'rollback_blocked']);
 const RECENT_MS = 12 * 60 * 60 * 1000;
 const TASK: Record<HaJobKind, string> = { 'add-nodes': 'ha_add_nodes', 'apply-config': 'ha_apply_config' };
 
+/** The kind of job of a CMS task name (ha_apply_config, else node add). */
+export const kindOfTask = (task: unknown): HaJobKind => (task === 'ha_apply_config' ? 'apply-config' : 'add-nodes');
+
+/** Whether a job's state keeps its HA lock: going on, stopped until undone, or CMS says it holds it (lock_held). */
+export const holdsLock = (state: HaJobState) => {
+  const status = typeof state?.job_status === 'string' ? state.job_status : '';
+  return HOLDING.has(status) || state?.lock_held === true;
+};
+
 type Run = { userId: string; hostUid: string; kind: HaJobKind; nodes: string[] };
 const hostsOf = (record: HaJobRecord) => [...(record.newNodes ?? []), ...(record.existingNodes ?? [])].map((n) => n?.host).filter(Boolean);
 
@@ -81,7 +90,7 @@ export class HaGroupGuard {
       }
       const status = typeof state?.job_status === 'string' ? state.job_status : '';
       // CMS says itself whether a stopped job keeps the lock (lock_held: changes not undone, the group stopped).
-      if (!HOLDING.has(status) && state?.lock_held !== true) {
+      if (!holdsLock(state)) {
         if (status) this.runs.delete(uuid);
         continue;
       }

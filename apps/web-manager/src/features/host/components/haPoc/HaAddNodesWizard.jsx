@@ -10,8 +10,9 @@ import { Button } from '../../../../components/ds/foundation/Button';
 import { Typography } from '../../../../components/ds/foundation/Typography';
 import { Steps } from '../../../../components/ds/layout/Steps';
 import { useCM } from '../../../../constants/useCM';
+import { useLatestRef } from '../../../../infrastructure/hooks/useLatestRef';
 import SshTargetCard from './SshTargetCard';
-import { NOT_WATCHED, POC_RECOVERY, STATE_STYLE, errorText, oldRecordsInUse, findRecentEnded, isJobGone, isJobLive, isUnfinishedJob, unfinishedFromHeld, isSshConfirmed, newSshNode, nodeIpOk, pathProblems, stepTitle } from './haPocShared';
+import { LATE_LOOKUP_MS, LATE_LOOKUP_STEP_MS, NOT_WATCHED, POC_RECOVERY, STATE_STYLE, errorText, isAnswerLate, lateStartedJob, oldRecordsInUse, findRecentEnded, isJobGone, isJobLive, isUnfinishedJob, unfinishedFromHeld, isSshConfirmed, newSshNode, nodeIpOk, pathProblems, stepTitle } from './haPocShared';
 import BulkSshTools from './BulkSshTools';
 import SshProblem, { NodeLoginFailure } from './SshProblem';
 import PlanView from './PlanView';
@@ -105,6 +106,8 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
   const [runJob, setRunJob] = useState(null);
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState(null);
+  // A plan or run whose start answer came late: looked for in CMS's list of HA jobs ({ action, optionsNow }).
+  const [startLate, setStartLate] = useState(null);
   // CMS could not log in to every node for the plan or the run (nothing started).
   const [loginFailure, setLoginFailure] = useState(null);
   // A start refused because another job holds the group: that job, to open.
@@ -336,6 +339,19 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
     ? planJob.node_checks.filter((c) => c.code && c.code !== 'ok' && !(envMismatch.length > 0 && c.code === 'node_env_mismatch'))
     : [];
 
+  // A started plan or run (its uuid): watched from here.
+  const started = (action, res, optionsNow) => {
+    if (action === 'plan') {
+      setPlanAgreed([]);
+      setPlannedWith(JSON.parse(planSignature(optionsNow)));
+      setPlanJob(newJob(res));
+    } else {
+      setRunJob(newJob(res));
+      setDbaPasswords({});
+      setStep(STEP_PROGRESS);
+    }
+  };
+  const startedRef = useLatestRef(started);
   // `optionsNow`: options set in the same click (the state has not changed yet).
   const startJob = async (action, optionsNow = options) => {
     setStarting(true);
@@ -361,21 +377,41 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
         if (action === 'plan') setPlanJob(null);
         return;
       }
-      if (action === 'plan') {
-        setPlanAgreed([]);
-        setPlannedWith(JSON.parse(planSignature(optionsNow)));
-        setPlanJob(newJob(res));
-      } else {
-        setRunJob(newJob(res));
-        setDbaPasswords({});
-        setStep(STEP_PROGRESS);
-      }
+      started(action, res, optionsNow);
     } catch (err) {
-      setStartError(errorText(err));
+      if (isAnswerLate(err)) setStartLate({ action, optionsNow });
+      else setStartError(errorText(err));
     } finally {
       setStarting(false);
     }
   };
+  // The answer came late: the job is looked for in CMS's list (its running job of this action), not asked again.
+  useEffect(() => {
+    if (!startLate) return undefined;
+    let stopped = false;
+    let timer;
+    const end = Date.now() + LATE_LOOKUP_MS;
+    const look = async () => {
+      const held = await hostApi.haHeldJobs(hostUid).catch(() => null);
+      if (stopped) return;
+      const found = lateStartedJob(held, 'ha_add_nodes', startLate.action);
+      if (found) {
+        setStartLate(null);
+        startedRef.current(startLate.action, { uuid: found.uuid, job_status: 'running' }, startLate.optionsNow);
+      } else if (Date.now() >= end) {
+        setStartLate(null);
+        setStartError(W.startLateNotFound);
+      } else {
+        timer = setTimeout(look, LATE_LOOKUP_STEP_MS);
+      }
+    };
+    look();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [startLate, hostUid, W, startedRef]);
+  const waiting = starting || Boolean(startLate);
   // The full restart now (the job does it once agreed) or later by hand: the plan is asked again with it.
   const chooseFullRestart = (later) => {
     const next = { ...options, restartLater: later };
@@ -747,7 +783,7 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
               hostsStale={hostsStale}
               fullRestartLater={Boolean(planJob.plan.full_restart?.needed && !planJob.plan.full_restart.chosen)}
               onChooseFullRestart={chooseFullRestart}
-              planning={starting}
+              planning={waiting}
               dbaPasswords={dbaPasswords}
               onDbaPassword={(db, value) => setDbaPasswords((prev) => ({ ...prev, [db]: value }))}
             />
@@ -758,9 +794,10 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
               checked={options.autoRollback}
               onChange={(on) => setOptions((prev) => ({ ...prev, autoRollback: on }))}
               W={W}
-              disabled={starting}
+              disabled={waiting}
             />
           )}
+          {startLate && <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-start-late">{W.startLate}</span>}
           {startError && <span className="text-13 text-rose-500">{startError}</span>}
         </section>
       )}
@@ -788,14 +825,14 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
 
       {step !== STEP_PROGRESS && (
         <div className="flex gap-2">
-          <Button variant="secondary" onClick={back} disabled={step === STEP_TARGET || starting || isJobLive(planJob)}>{W.prev}</Button>
+          <Button variant="secondary" onClick={back} disabled={step === STEP_TARGET || waiting || isJobLive(planJob)}>{W.prev}</Button>
           {step < STEP_SUMMARY && <Button onClick={() => setStep((s) => s + 1)} disabled={!stepOk[step]}>{W.next}</Button>}
           {step === STEP_SUMMARY && (
             <>
-              <Button variant="secondary" onClick={() => startJob('plan')} disabled={starting || isJobLive(planJob) || hosts.invalid.length > 0}>
+              <Button variant="secondary" onClick={() => startJob('plan')} disabled={waiting || isJobLive(planJob) || hosts.invalid.length > 0}>
                 {planJob ? W.planAgain : W.getPlan}
               </Button>
-              <Button onClick={() => startJob('run')} disabled={starting || !canRun}>{L.run}</Button>
+              <Button onClick={() => startJob('run')} disabled={waiting || !canRun}>{L.run}</Button>
             </>
           )}
         </div>

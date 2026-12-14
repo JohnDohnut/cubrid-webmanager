@@ -1711,6 +1711,8 @@ export const CM_KO = {
     goneToast: (host) => `${host}의 HA 작업이 CMS에 없습니다(지워졌거나 CMS가 바뀜). 실행 표시를 정리하고 변경 잠금을 풀었습니다.`,
     goneDropped: (n) => `CMS에 없는 작업 ${n}건을 목록에서 정리했습니다(지워졌거나 CMS가 바뀜).`,
     heldJobsFailed: (msg) => `CMS의 HA 작업 목록을 읽지 못함: ${msg}`,
+    startLate: '응답이 제때 오지 않음: CMS의 HA 작업 목록에서 작업을 찾는 중',
+    startLateNotFound: 'CMS의 HA 작업 목록에서 시작된 작업을 찾지 못함',
     rollbackNotStarted: (reason) => `되돌리기를 시작하지 못했음(${reason})`,
     recentEndedTitle: '최근 끝난 노드 추가 작업',
     recentEndedNote: '최근 24시간 안에 잠금을 강제로 풀었거나 경고를 남기고 되돌린 작업. 결과를 다시 볼 수 있음.',
@@ -2081,6 +2083,8 @@ export const CM_KO = {
     oldRecordsRemovedKinds: { folder: '복제 로그 폴더', row: '반영 기록(행)' },
     oldRecordsCount: (n) => `${n}개`,
     oldRecordsNotRestored: '이 작업이 지운 이전 노드의 기록은 다시 넣지 않았음(같은 이름 노드의 복제만 막는 기록임)',
+    undoLate: '응답이 제때 오지 않음: 작업 상태를 다시 읽는 중',
+    undoLateNotFound: '되돌리기가 시작되지 않음',
     endLeftTitle: '작업 끝에 정리하지 못한 것',
     lockReleaseFailed: 'HA 그룹 잠금을 풀지 못한 노드',
     applyMarkFailed: '설정 파일 사본을 남기지 못한 노드',
@@ -2630,6 +2634,11 @@ export const CM_KO = {
     'lock/lock_not_found': '잠금을 찾을 수 없습니다.',
     'lock/permission_denied': '잠금 작업을 할 권한이 없습니다.',
     'lock/lock_already_held': '다른 작업이 이미 잠가 두었습니다.',
+    // An HA job (node add, settings apply) holds the node: HA start, stop, reload, startdb, stopdb, conf save not sent.
+    'lock/lock_already_held:HA_JOB': (d) => {
+      const j = d.haJob ?? {};
+      return `HA 작업이 이 노드의 잠금을 잡고 있어 실행하지 않았습니다: ${[j.task, j.uuid].filter(Boolean).join(' ')}${j.status ? ` (${j.status})` : ''}${j.host ? `, ${j.host}` : ''}`;
+    },
     'lock/stale_lock': '잠금이 만료되었습니다. 다시 시도하세요.',
     'lock/unknown': '파일 잠금 작업이 실패했습니다.',
     'storage/file_not_found': '파일을 찾을 수 없습니다.',

@@ -3,7 +3,7 @@ import { hostApi } from '../../hostApi';
 import { Checkbox } from '../../../../components/ds/forms/Checkbox';
 import { Button } from '../../../../components/ds/foundation/Button';
 import { Typography } from '../../../../components/ds/foundation/Typography';
-import { ENDED_UNWELL, NOT_WATCHED, isJobGone, POC_RECOVERY, POLL_FAILURE_NOTICE, STATE_STYLE, UNDO_ON_REQUEST, endLeftovers, errorText, fullRestartPhases, isJobLive, isPromoteStep, notStartedMessage, refusalText, rollbackNotStarted, rollbackWarnings, stepTitle } from './haPocShared';
+import { ENDED_UNWELL, LATE_LOOKUP_MS, LATE_LOOKUP_STEP_MS, NOT_WATCHED, isAnswerLate, isJobGone, POC_RECOVERY, POLL_FAILURE_NOTICE, STATE_STYLE, UNDO_ON_REQUEST, endLeftovers, errorText, fullRestartPhases, isJobLive, isPromoteStep, notStartedMessage, refusalText, rollbackNotStarted, rollbackWarnings, stepTitle } from './haPocShared';
 import FailureSummary from './FailureSummary';
 import { useHaJobPolling } from './useHaJobPolling';
 import StageSteps from './StageSteps';
@@ -55,6 +55,8 @@ export default function HaJobProgress({
   const [takeOverAgreed, setTakeOverAgreed] = useState(false);
   // An undo CMS refused at once because another job holds the lock (busy): that job, and the undo offered again.
   const [undoBusy, setUndoBusy] = useState(null);
+  // An undo whose answer came late: the job's state before it, looked at again until the undo shows.
+  const [undoLate, setUndoLate] = useState(null);
   const logRef = useRef(null);
   useHaJobPolling(hostUid, job, setJob, api.status);
 
@@ -191,11 +193,42 @@ export default function HaJobProgress({
       if (tookAnswer(res)) return;
       setJob((prev) => ({ ...prev, job_status: 'running', phase: 'rollback', requestError: null }));
     } catch (err) {
-      setJob((prev) => ({ ...prev, requestError: errorText(err) }));
+      if (isAnswerLate(err)) {
+        setJob((prev) => ({ ...prev, requestError: null }));
+        setUndoLate({ status: job.job_status });
+      } else {
+        setJob((prev) => ({ ...prev, requestError: errorText(err) }));
+      }
     } finally {
       setUndoing(false);
     }
   };
+  // The undo's answer came late: the job's state is read again (not the undo asked again) until it runs or changed.
+  const uuid = job?.uuid;
+  useEffect(() => {
+    if (!undoLate || !uuid) return undefined;
+    let stopped = false;
+    let timer;
+    const end = Date.now() + LATE_LOOKUP_MS;
+    const look = async () => {
+      const res = await api.status(hostUid, uuid, Number.MAX_SAFE_INTEGER).catch(() => null);
+      if (stopped) return;
+      if (res && (isJobLive({ ...res, uuid }) || (res.job_status && res.job_status !== undoLate.status))) {
+        setUndoLate(null);
+        setJob((prev) => ({ ...prev, ...res, uuid, steps: Array.isArray(res.steps) ? res.steps : prev.steps, requestError: null }));
+      } else if (Date.now() >= end) {
+        setUndoLate(null);
+        setJob((prev) => ({ ...prev, requestError: L.undoLateNotFound }));
+      } else {
+        timer = setTimeout(look, LATE_LOOKUP_STEP_MS);
+      }
+    };
+    look();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [undoLate, uuid, hostUid, setJob, L, api]);
 
   // Nodes with undo left that may be gone for good: offered to leave out of the undo (abandon_nodes), after an
   // undo that stopped or failed. The old master left out means the group is not started by the undo.
@@ -226,7 +259,7 @@ export default function HaJobProgress({
         </span>
         <Button size="sm" variant="secondary" onClick={cancel} disabled={!live || job.phase === 'rollback'}>{L.cancel}</Button>
         {canUndo && !blocked && !stalled && (
-          <Button size="sm" variant="secondary" onClick={() => startUndo()} disabled={undoing || (lostOwnerUndo && !takeOverAgreed)} data-testid="ha-job-undo">
+          <Button size="sm" variant="secondary" onClick={() => startUndo()} disabled={undoing || Boolean(undoLate) || (lostOwnerUndo && !takeOverAgreed)} data-testid="ha-job-undo">
             {busyUndo || undoBusy ? L.undoAgainLater : L.rollback}
           </Button>
         )}
@@ -354,6 +387,7 @@ export default function HaJobProgress({
       {Array.isArray(job.nodes) && job.nodes.length > 0 && (
         <span className="text-13">{L.nodes}: {job.nodes.map((n) => `${n.host} (${n.role}${n.new ? `, ${L.newNode}` : ''})`).join(', ')}</span>
       )}
+      {undoLate && <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-job-undo-late">{L.undoLate}</span>}
       {job.requestError && <span className="text-13 text-rose-500">{job.requestError}</span>}
       {/* Its state cannot be read (host disconnected, CMS restarted, the job gone): what failed, and the ways out. */}
       {live && (job.pollFailures || 0) >= POLL_FAILURE_NOTICE && (

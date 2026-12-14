@@ -3,8 +3,9 @@ import { BaseService, HandleCmsErrors } from '@common';
 import { HostService } from '@host';
 import { DatabaseUserService } from '@database/user/database-user.service';
 import { CmsError } from '@error/cms/cms-error';
+import { LockError } from '@error/lock/lock-error';
 import { HaJobNode, HaJobRegistry } from './ha-job-registry';
-import { HaGroupGuard, HaJobKind } from './ha-group-guard';
+import { HaGroupGuard, HaJobKind, holdsLock, kindOfTask } from './ha-group-guard';
 import { Injectable } from '@nestjs/common';
 import { HaAddNodesCleanupDto, HaAddNodesDto, HaApplyConfigDto, HaApplyConfigRollbackDto, HaAddNodesJobDto, HaAddNodesRollbackDto, HaNewNodeDto, HaSshCheckDto, HaSshNodeDto } from '@type/index';
 import {
@@ -53,6 +54,29 @@ const isNoSuchJob = (response: { error?: unknown; note?: unknown } | undefined) 
 const START_REFUSALS = ['script_tampered', 'script_unsafe', 'job_dir_unwritable'];
 
 type CmsPocRequest = { task: string } & Record<string, unknown>;
+
+/**
+ * U14: what lets a request CMS refuses while an HA job holds the node (HA start, stop and reload, startdb, stopdb,
+ * a conf save) go on: the HA group lock line of an ended job, which its host said holds nothing any more, that CMS
+ * is told to pass over (ignore_ha_job).
+ */
+export interface HaJobGate {
+  ignoreHaJob?: string;
+}
+/** The CMS field of a gate, to spread into such a request. */
+export type HaJobGateFields = { ignore_ha_job?: string };
+const gateFields = (gate: HaJobGate): HaJobGateFields => (gate.ignoreHaJob ? { ignore_ha_job: gate.ignoreHaJob } : {});
+// CMS refused such a request because an HA job holds the node (lock_owner, lock_host, lock_task, lock_since).
+const HA_JOB_LOCKED = 'ha_job_locked';
+/** The job that holds a node, as the refusal names it. */
+type HaJobHolder = { uuid: string; task: string; status: string; host: string };
+const str = (v: unknown) => (typeof v === 'string' ? v : '');
+/** The refusal of a request while an HA job holds the node: the job named, for the screen. */
+const haJobLocked = (holder: HaJobHolder, originalError?: Error) => LockError.LockAlreadyHeld({
+  reason: 'HA_JOB',
+  message: `An HA job holds this node: ${holder.task || 'HA job'} ${holder.uuid}${holder.status ? ` (${holder.status})` : ''}${holder.host ? ` on ${holder.host}` : ''}`,
+  haJob: holder,
+}, originalError);
 
 @Injectable()
 export class HaService extends BaseService {
@@ -122,80 +146,150 @@ export class HaService extends BaseService {
    * CMS `ha_start` — `{ task, dbname }` + token; success envelope `task: 'ha_start'`.
    * Always one database (`cubrid heartbeat start <db>`); callers starting
    * several send them one at a time, since parallel calls race cub_master's
-   * HA activation.
+   * HA activation. Refused while an HA job holds the node (withHaJobLock;
+   * `gate`: already checked by the caller).
    */
   @HandleCmsErrors()
   async haStart(
     userId: string,
     hostUid: string,
-    dbname: string
+    dbname: string,
+    gate?: HaJobGate
   ): Promise<HaStartDatabaseCmsResponse> {
-    const cmsRequest: HaStartDatabaseCmsRequest = { task: 'ha_start', dbname };
-    return this.executeAsyncCmsJobRequest<HaStartDatabaseCmsRequest, HaStartDatabaseCmsResponse>(
+    return this.withHaJobLock(userId, hostUid, (fields) => this.executeAsyncCmsJobRequest<HaStartDatabaseCmsRequest, HaStartDatabaseCmsResponse>(
       userId,
       hostUid,
-      cmsRequest
-    );
+      { task: 'ha_start', dbname, ...fields }
+    ), gate);
   }
 
   /**
    * CMS `ha_stop` — `{ task, dbname }` + token; success envelope `task: 'ha_stop'`.
    * Always one database (`cubrid heartbeat stop <db>`) — see
    * HaStopDatabaseCmsRequest for why only haStopNode, for a whole-service
-   * stop, sends it without one.
+   * stop, sends it without one. Refused while an HA job holds the node.
    */
   @HandleCmsErrors()
   async haStop(
     userId: string,
     hostUid: string,
-    dbname: string
+    dbname: string,
+    gate?: HaJobGate
   ): Promise<HaStopDatabaseCmsResponse> {
-    const cmsRequest: HaStopDatabaseCmsRequest = { task: 'ha_stop', dbname };
-    return this.executeAsyncCmsJobRequest<HaStopDatabaseCmsRequest, HaStopDatabaseCmsResponse>(
+    return this.withHaJobLock(userId, hostUid, (fields) => this.executeAsyncCmsJobRequest<HaStopDatabaseCmsRequest, HaStopDatabaseCmsResponse>(
       userId,
       hostUid,
-      cmsRequest
-    );
+      { task: 'ha_stop', dbname, ...fields }
+    ), gate);
   }
   /**
    * CMS `ha_start` without a dbname (`cubrid heartbeat start`): starts
    * cub_master if needed, activates HA and brings up every `ha_db_list`
    * database. If one of them fails, the engine takes the node's HA down
    * again. Only the whole-service start sends it (its own type, so no
-   * other path can leave the dbname out).
+   * other path can leave the dbname out). Refused while an HA job holds the node.
    */
   @HandleCmsErrors()
-  async haStartNode(userId: string, hostUid: string): Promise<HaStartDatabaseCmsResponse> {
-    const cmsRequest: HaStartNodeCmsRequest = { task: 'ha_start' };
-    return this.executeAsyncCmsJobRequest<HaStartNodeCmsRequest, HaStartDatabaseCmsResponse>(userId, hostUid, cmsRequest);
+  async haStartNode(userId: string, hostUid: string, gate?: HaJobGate): Promise<HaStartDatabaseCmsResponse> {
+    return this.withHaJobLock(userId, hostUid, (fields) => this.executeAsyncCmsJobRequest<HaStartNodeCmsRequest, HaStartDatabaseCmsResponse>(
+      userId, hostUid, { task: 'ha_start', ...fields }
+    ), gate);
   }
 
   /**
    * CMS `ha_stop` without a dbname (`cubrid heartbeat stop`): deactivates
    * heartbeat on the node, stopping its HA servers, copylogdb and applylogdb;
    * cub_master, CMS and non-HA databases keep running. Only the
-   * whole-service stop sends it.
+   * whole-service stop sends it. Refused while an HA job holds the node.
    */
   @HandleCmsErrors()
-  async haStopNode(userId: string, hostUid: string): Promise<HaStopDatabaseCmsResponse> {
-    const cmsRequest: HaStopNodeCmsRequest = { task: 'ha_stop' };
-    return this.executeAsyncCmsJobRequest<HaStopNodeCmsRequest, HaStopDatabaseCmsResponse>(userId, hostUid, cmsRequest);
+  async haStopNode(userId: string, hostUid: string, gate?: HaJobGate): Promise<HaStopDatabaseCmsResponse> {
+    return this.withHaJobLock(userId, hostUid, (fields) => this.executeAsyncCmsJobRequest<HaStopNodeCmsRequest, HaStopDatabaseCmsResponse>(
+      userId, hostUid, { task: 'ha_stop', ...fields }
+    ), gate);
   }
 
 
   /**
    * CMS `ha_reload` — `{ task: 'ha_reload' }` + token; success envelope `task: 'ha_reload'`.
+   * Refused while an HA job holds the node.
    */
   @HandleCmsErrors()
   async haReload(userId: string, hostUid: string): Promise<HaReloadCmsResponse> {
-    const cmsRequest: HaReloadCmsRequest = {
-      task: 'ha_reload',
-    };
-    return this.executeAsyncCmsJobRequest<HaReloadCmsRequest, HaReloadCmsResponse>(
+    return this.withHaJobLock(userId, hostUid, (fields) => this.executeAsyncCmsJobRequest<HaReloadCmsRequest, HaReloadCmsResponse>(
       userId,
       hostUid,
-      cmsRequest
-    );
+      { task: 'ha_reload', ...fields }
+    ));
+  }
+
+  /**
+   * U14: refuses (LockError, reason HA_JOB) a request that would change HA or the files an HA job edits while an HA
+   * job (node add or settings apply) holds this node: a job of this host's CMS that holds its lock (CMS action jobs),
+   * or the HA group lock line of a job of another node. That line is passed over (the gate's ignoreHaJob) only when
+   * the job's host, known here, says it holds nothing any more. A CMS without the jobs task, or one that does not
+   * answer it, is not checked here: CMS's own refusal (ha_job_locked) still guards the node.
+   */
+  async haJobGate(userId: string, hostUid: string): Promise<HaJobGate> {
+    let res: Record<string, unknown>;
+    try {
+      res = (await this.pocCall(userId, hostUid, this.pocRequest(HA_NODES_TASKS.addNodes, { action: 'jobs' }))) as Record<string, unknown>;
+    } catch {
+      return {};
+    }
+    const rows = Array.isArray(res?.jobs) ? res.jobs as Record<string, unknown>[] : [];
+    const held = rows.find((r) => r && str(r.uuid));
+    if (held) throw haJobLocked({ uuid: str(held.uuid), task: str(held.task), status: str(held.job_status), host: '' });
+    const lock = res?.group_lock as Record<string, unknown> | undefined;
+    const uuid = str(lock?.uuid);
+    if (!uuid) return {};
+    if (await this.lockLineEnded(userId, uuid, lock?.task)) return { ignoreHaJob: uuid };
+    throw haJobLocked({ uuid, task: str(lock?.task), status: '', host: str(lock?.host) });
+  }
+
+  /**
+   * Sends a request CMS refuses while an HA job holds the node (`send`, with the gate's CMS field), checked first
+   * (haJobGate; `gate`: the caller checked already). When CMS refuses it for a lock line whose job's host says it
+   * ended holding nothing, it is sent once more with that line passed over; any other ha_job_locked is the same
+   * refusal as the gate's. Nothing is sent again otherwise.
+   */
+  async withHaJobLock<T>(userId: string, hostUid: string, send: (fields: HaJobGateFields) => Promise<T>, gate?: HaJobGate): Promise<T> {
+    const g = gate ?? await this.haJobGate(userId, hostUid);
+    try {
+      return await send(gateFields(g));
+    } catch (err) {
+      const holder = this.lockedBy(err);
+      if (!holder) throw err;
+      if (holder.uuid && holder.uuid !== g.ignoreHaJob && await this.lockLineEnded(userId, holder.uuid, holder.task)) {
+        try {
+          return await send(gateFields({ ignoreHaJob: holder.uuid }));
+        } catch (again) {
+          const next = this.lockedBy(again);
+          throw next ? haJobLocked(next, again as Error) : again;
+        }
+      }
+      throw haJobLocked(holder, err as Error);
+    }
+  }
+
+  /** The job CMS named when it refused a request with ha_job_locked; undefined for any other failure. */
+  private lockedBy(err: unknown): HaJobHolder | undefined {
+    const response = err instanceof CmsError ? err.additionalData?.response : undefined;
+    if (!response || response.error !== HA_JOB_LOCKED) return undefined;
+    const owner = response.lock_owner;
+    const uuid = typeof owner === 'string' ? owner : str((owner as { uuid?: unknown } | undefined)?.uuid);
+    return { uuid, task: str(response.lock_task), status: '', host: str(response.lock_host) };
+  }
+
+  /** Whether an HA group lock line's job ended holding nothing, as its host (known here) says; false when not known. */
+  private async lockLineEnded(userId: string, uuid: string, task: unknown): Promise<boolean> {
+    const owner = await this.groupGuard.hostOf(userId, uuid).catch(() => undefined);
+    if (!owner) return false;
+    try {
+      return !holdsLock(await this.jobState(userId, owner, uuid, kindOfTask(task)));
+    } catch {
+      return false;
+    }
   }
 
   /** CMS fields of a POC call, without empty optional values. */

@@ -6,12 +6,13 @@ import { extractHaHeartbeatNodes } from '../../haPeerUtils';
 import { Button } from '../../../../components/ds/foundation/Button';
 import { Typography } from '../../../../components/ds/foundation/Typography';
 import { useCM } from '../../../../constants/useCM';
+import { useLatestRef } from '../../../../infrastructure/hooks/useLatestRef';
 import SshTargetCard from '../haPoc/SshTargetCard';
 import BulkSshTools from '../haPoc/BulkSshTools';
 import SshProblem, { NodeLoginFailure } from '../haPoc/SshProblem';
 import HaJobProgress from '../haPoc/HaJobProgress';
 import { useHaJobPolling } from '../haPoc/useHaJobPolling';
-import { NOT_WATCHED, errorText, findRecentEnded, isJobGone, isJobLive, isSshConfirmed, isUnfinishedJob, unfinishedFromHeld, newSshNode, nodeIpOk } from '../haPoc/haPocShared';
+import { LATE_LOOKUP_MS, LATE_LOOKUP_STEP_MS, NOT_WATCHED, errorText, findRecentEnded, isAnswerLate, lateStartedJob, isJobGone, isJobLive, isSshConfirmed, isUnfinishedJob, unfinishedFromHeld, newSshNode, nodeIpOk } from '../haPoc/haPocShared';
 import UnfinishedJobs from '../haPoc/UnfinishedJobs';
 import BusyOwner from '../haPoc/BusyOwner';
 import { useHaJobOpener } from '../haPoc/haJobOpener';
@@ -57,6 +58,8 @@ export default function HaApplyConfigPanel({ hostUid, saves = [], warnings = [],
   const [autoRollback, setAutoRollback] = useState(false);
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState(null);
+  // A plan or run whose start answer came late: looked for in CMS's list of HA jobs ({ action, laterNow }).
+  const [startLate, setStartLate] = useState(null);
   const [loginFailure, setLoginFailure] = useState(null);
   // A start refused because another job holds the group: that job, to open.
   const [busy, setBusy] = useState(null);
@@ -230,6 +233,18 @@ export default function HaApplyConfigPanel({ hostUid, saves = [], warnings = [],
     && (later ? required.filter((key) => LOCK_KEYS.includes(key)) : required).every((key) => agreed.includes(key))
     && later === plannedLater && !runJob;
 
+  // A started plan or run (its uuid): watched from here.
+  const started = (action, res, laterNow) => {
+    if (action === 'plan') {
+      setAgreed([]);
+      setLater(laterNow);
+      setPlannedLater(laterNow);
+      setPlanJob(newJob(res));
+    } else {
+      setRunJob(newJob(res));
+    }
+  };
+  const startedRef = useLatestRef(started);
   // later: the run restarts nothing and only records the restarts; the plan is asked with it, so its order is the run's.
   const start = async (action, laterNow = later) => {
     setStarting(true);
@@ -265,20 +280,41 @@ export default function HaApplyConfigPanel({ hostUid, saves = [], warnings = [],
         if (action === 'plan') setPlanJob(null);
         return;
       }
-      if (action === 'plan') {
-        setAgreed([]);
-        setLater(laterNow);
-        setPlannedLater(laterNow);
-        setPlanJob(newJob(res));
-      } else {
-        setRunJob(newJob(res));
-      }
+      started(action, res, laterNow);
     } catch (err) {
-      setStartError(errorText(err));
+      if (isAnswerLate(err)) setStartLate({ action, laterNow });
+      else setStartError(errorText(err));
     } finally {
       setStarting(false);
     }
   };
+  // The answer came late: the job is looked for in CMS's list (its running job of this action), not asked again.
+  useEffect(() => {
+    if (!startLate) return undefined;
+    let stopped = false;
+    let timer;
+    const end = Date.now() + LATE_LOOKUP_MS;
+    const look = async () => {
+      const held = await hostApi.haHeldJobs(hostUid).catch(() => null);
+      if (stopped) return;
+      const found = lateStartedJob(held, 'ha_apply_config', startLate.action);
+      if (found) {
+        setStartLate(null);
+        startedRef.current(startLate.action, { uuid: found.uuid, job_status: 'running' }, startLate.laterNow);
+      } else if (Date.now() >= end) {
+        setStartLate(null);
+        setStartError(W.startLateNotFound);
+      } else {
+        timer = setTimeout(look, LATE_LOOKUP_STEP_MS);
+      }
+    };
+    look();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [startLate, hostUid, W, startedRef]);
+  const waiting = starting || Boolean(startLate);
   const patch = (id) => (p) => setPeers((prev) => prev.map((node) => (node.id === id ? { ...node, ...p } : node)));
   const roleName = { master: W.roleMaster, slave: W.roleSlave, replica: W.roleReplica };
   const sshLabels = {
@@ -401,10 +437,11 @@ export default function HaApplyConfigPanel({ hostUid, saves = [], warnings = [],
               onAutoRollback={setAutoRollback}
             />
           )}
+          {startLate && <span className="text-amber-700 dark:text-amber-300" data-testid="ha-apply-start-late">{W.startLate}</span>}
           {startError && <span className="text-rose-500">{startError}</span>}
           <div className="flex gap-2">
-            <Button variant="secondary" onClick={() => start('plan')} disabled={starting || live || !loginsOk}>{planJob ? A.planAgain : A.getPlan}</Button>
-            <Button onClick={() => start('run')} disabled={starting || !canRun} data-testid="ha-apply-start">{A.start}</Button>
+            <Button variant="secondary" onClick={() => start('plan')} disabled={waiting || live || !loginsOk}>{planJob ? A.planAgain : A.getPlan}</Button>
+            <Button onClick={() => start('run')} disabled={waiting || !canRun} data-testid="ha-apply-start">{A.start}</Button>
           </div>
         </>
       )}
