@@ -49,8 +49,9 @@ const isNoSuchJob = (response: { error?: unknown; note?: unknown } | undefined) 
   return typeof response.note === 'string' && response.note.startsWith(NO_SUCH_JOB);
 };
 // CMS refused a plan, run, undo or cleanup before it started, for a cause on this server with its own
-// fix (its job scripts changed or unsafe, its job folder not writable): as data, for the screen to say why.
-const START_REFUSALS = ['script_tampered', 'script_unsafe', 'job_dir_unwritable'];
+// fix (its job scripts changed or unsafe, its job folder not writable or its disk under 64 MB free): as data, for
+// the screen to say why.
+const START_REFUSALS = ['script_tampered', 'script_unsafe', 'job_dir_unwritable', 'job_dir_no_room'];
 
 type CmsPocRequest = { task: string } & Record<string, unknown>;
 

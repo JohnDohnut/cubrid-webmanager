@@ -744,6 +744,39 @@ it('warns of what an ended job could not tidy up: the nodes keeping its group lo
   expect(q('ha-job-end-left')).toBeNull();
 });
 
+it('lists what the job found on the nodes: who does not see whom, the HA ports blocked, the nodes that started HA by themselves, and a port test listener left', async () => {
+  const q = (id) => container.querySelector(`[data-testid="${id}"]`);
+  const spans = (id) => [...q(id).querySelectorAll('span')].map((x) => x.textContent);
+  const notSeen = {
+    uuid: 'u1', action: 'run', job_status: 'rollback_failed', phase: 'done', steps: [], log: '', error: 'nodes_not_seen',
+    message: 'after 90 s: haslave does not see harep (unknown); harep does not see haslave (not listed)',
+    nodes_not_seen: 'haslave does not see harep (unknown); harep does not see haslave (not listed)',
+  };
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={notSeen} setJob={() => {}} L={CM.haSlavePoc} />));
+  expect(q('ha-job-nodes-not-seen').textContent).toContain('Nodes that do not see each other (heartbeat)');
+  expect(spans('ha-job-nodes-not-seen')).toEqual(['haslave does not see harep (unknown)', 'harep does not see haslave (not listed)']);
+  expect(q('ha-job-port-blocked')).toBeNull();
+  expect(q('ha-job-self-started')).toBeNull();
+  const blocked = {
+    uuid: 'u2', action: 'run', job_status: 'fail', phase: 'done', steps: [], log: '', error: 'port_blocked',
+    port_blocked: 'hamaster -> hanew UDP 59901 (nothing arrived); haslave -> hanew TCP 1523 (refused)',
+    listener_left: 'hanew:/home/cubrid/CUBRID/tmp/ha_port_listen.t1 (pid 42, ends by itself after 90 s)',
+  };
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={blocked} setJob={() => {}} L={CM.haSlavePoc} />));
+  expect(spans('ha-job-port-blocked')).toEqual(['hamaster -> hanew UDP 59901 (nothing arrived)', 'haslave -> hanew TCP 1523 (refused)']);
+  expect(q('ha-job-listener-left').textContent).toBe('Port test listener not stopped:hanew:/home/cubrid/CUBRID/tmp/ha_port_listen.t1 (pid 42, ends by itself after 90 s)');
+  // A job that ended well can still name the nodes that started HA by themselves in its full restart (stopped again).
+  const selfStarted = { uuid: 'u3', action: 'run', job_status: 'success', phase: 'done', steps: [], log: '', self_started: 'haslave:slave harep:unknown' };
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={selfStarted} setJob={() => {}} L={CM.haSlavePoc} />));
+  expect(q('ha-job-self-started').textContent).toContain('Started HA by themselves during the full restart (stopped again)');
+  expect(spans('ha-job-self-started')).toEqual(['haslave (slave)', 'harep (unknown)']);
+  expect(q('ha-job-nodes-not-seen')).toBeNull();
+  // Empty fields (CMS gives them empty): no box.
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...selfStarted, self_started: '', nodes_not_seen: '', port_blocked: '', listener_left: '' }} setJob={() => {}} L={CM.haSlavePoc} />));
+  expect(q('ha-job-self-started')).toBeNull();
+  expect(q('ha-job-end-left')).toBeNull();
+});
+
 it('keeps the lock shown held after an automatic undo whose HA check failed, with the undo and the force unlock', async () => {
   const job = {
     uuid: 'u1', action: 'run', job_status: 'rollback_failed', phase: 'done', steps: [], log: '', error: 'restart_failed',

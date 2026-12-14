@@ -445,12 +445,20 @@ it('lists the failed plan checks by node, path and reason when CMS gives them', 
       preflight_failures: [
         { node: 'ns1', path: '/d/hadb', reason: 'not_writable', detail: '/d is not writable' },
         { node: 'ns1', path: '/d/ha_add_nodes_backup', reason: 'no_room', detail: '10 bytes free, about 99 needed' },
+        { node: 'ns1', path: 'ports', reason: 'port_blocked', detail: 'hamaster -> ns1 UDP 59901 (nothing arrived); ns1 -> hamaster TCP 1523 (refused)' },
       ],
     });
     await click(button('Get the plan'));
     await poll();
     const rows = [...container.querySelectorAll('[data-testid="ha-plan-preflight-ns1"]')].map((r) => r.textContent);
-    expect(rows).toEqual(['ns1/d/hadbnot writable/d is not writable', 'ns1/d/ha_add_nodes_backupnot enough room10 bytes free, about 99 needed']);
+    expect(rows).toEqual([
+      'ns1/d/hadbnot writable/d is not writable',
+      'ns1/d/ha_add_nodes_backupnot enough room10 bytes free, about 99 needed',
+      'ns1portsports blockedhamaster -> ns1 UDP 59901 (nothing arrived)ns1 -> hamaster TCP 1523 (refused)',
+    ]);
+    // The blocked ports one per line.
+    const ports = container.querySelectorAll('[data-testid="ha-plan-preflight-ns1"]')[2].querySelectorAll('td')[3].querySelectorAll('span');
+    expect([...ports].map((x) => x.textContent)).toEqual(['hamaster -> ns1 UDP 59901 (nothing arrived)', 'ns1 -> hamaster TCP 1523 (refused)']);
     expect(container.querySelector('[data-testid="ha-plan-failed-ns1"]')).toBeNull();
   } finally {
     vi.useRealTimers();

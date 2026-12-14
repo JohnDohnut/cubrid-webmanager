@@ -207,16 +207,16 @@ describe('HaService HA node add POC', () => {
 
   it('gives a start CMS refused before the node logins (its scripts, its job folder) back as data, with no record', async () => {
     const req = { action: 'run' as const, newNodes: [{ ...node('ns1'), role: 'slave' as const }], existingNodes: [node('hasl1')] };
-    for (const code of ['script_tampered', 'script_unsafe', 'job_dir_unwritable']) {
+    for (const code of ['script_tampered', 'script_unsafe', 'job_dir_unwritable', 'job_dir_no_room']) {
       cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: `${code} why`, task: 'ha_add_nodes', error: code, message: `${code} why`, error_action: 'Fix it' });
       expect(await service.addNodes('user', 'h1', req)).toEqual({ refused: true, error: code, message: `${code} why`, error_action: 'Fix it' });
     }
     expect(registry.add).not.toHaveBeenCalled();
     expect(guard.started).not.toHaveBeenCalled();
     const rb = await service.rollbackAddNodes('user', 'h1', { uuid: 'u1', newNodes: [{ ...node('ns1'), role: 'slave' }], existingNodes: [] });
-    expect(rb).toMatchObject({ refused: true, error: 'job_dir_unwritable' });
+    expect(rb).toMatchObject({ refused: true, error: 'job_dir_no_room' });
     const cl = await service.cleanupAddNodes('user', 'h1', { uuid: 'u1', newNodes: [{ ...node('ns1'), role: 'slave' }] });
-    expect(cl).toMatchObject({ refused: true, error: 'job_dir_unwritable' });
+    expect(cl).toMatchObject({ refused: true, error: 'job_dir_no_room' });
     // With the node logins' results it is a failed login, as before.
     cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'x', task: 'ha_add_nodes', error: 'script_unsafe', message: 'x', node_checks: [] });
     expect(await service.addNodes('user', 'h1', req)).toMatchObject({ login_failed: true, error: 'script_unsafe' });
