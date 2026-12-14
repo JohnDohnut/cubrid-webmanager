@@ -399,4 +399,85 @@ describe('HaService HA node add POC', () => {
     await service.cleanupAddNodes('user', 'h1', { uuid: 'u1', newNodes: [{ ...node('nx1'), role: 'slave' }] });
     expect(sent()).toEqual(expect.objectContaining({ task: 'ha_add_nodes', action: 'cleanup', uuid: 'u1', new_nodes: [{ role: 'slave', ...cmsNode('nx1') }] }));
   });
+
+  // U14: an HA start, stop or reload (and startdb, stopdb, a conf save) is not sent while an HA job holds the node.
+  describe('HA job lock', () => {
+    const ok = { status: 'success', note: 'none', task: 'ha_start' };
+    const jobs = (extra: Record<string, unknown>) => ({ status: 'success', note: 'none', task: 'ha_add_nodes', jobs: [], group_lock: {}, lock: '', ...extra });
+    const tasks = () => cmsClient.postAuthenticated.mock.calls.map((c) => c[1].task);
+    const locked = { status: 'failure', note: 'an HA job holds this node', task: 'ha_start', error: 'ha_job_locked', lock_owner: 'g1', lock_host: 'hasl1', lock_task: 'ha_add_nodes', lock_since: '1700000000' };
+
+    it('refuses before sending while a job of this host holds its lock, naming the job', async () => {
+      cmsClient.postAuthenticated.mockResolvedValueOnce(jobs({ jobs: [{ uuid: 'j1', task: 'ha_apply_config', action: 'run', job_status: 'running' }] }));
+      await expect(service.haStart('user', 'h1', 'hadb')).rejects.toMatchObject({
+        kind: 'LOCK', code: 'LOCK_ALREADY_HELD',
+        additionalData: { reason: 'HA_JOB', haJob: { uuid: 'j1', task: 'ha_apply_config', status: 'running', host: '' } },
+      });
+      expect(tasks()).toEqual(['ha_add_nodes']);
+    });
+
+    it('refuses for another node\'s job in the group lock line unless its host says it ended holding nothing', async () => {
+      cmsClient.postAuthenticated.mockResolvedValueOnce(jobs({ group_lock: { host: 'hasl1', uuid: 'g1', task: 'ha_add_nodes', since: 1 } }));
+      await expect(service.haStopNode('user', 'h1')).rejects.toMatchObject({ additionalData: { reason: 'HA_JOB', haJob: { uuid: 'g1', host: 'hasl1' } } });
+      expect(tasks()).toEqual(['ha_add_nodes']);
+
+      // Its host is known here and says it ended: sent, with that line passed over.
+      cmsClient.postAuthenticated.mockReset();
+      guard.hostOf.mockResolvedValue('h2');
+      cmsClient.postAuthenticated
+        .mockResolvedValueOnce(jobs({ group_lock: { host: 'hasl1', uuid: 'g1', task: 'ha_add_nodes', since: 1 } }))
+        .mockResolvedValueOnce({ status: 'success', note: 'none', task: 'ha_add_nodes_status', uuid: 'g1', job_status: 'success', lock_held: false })
+        .mockResolvedValueOnce(ok);
+      await service.haStopNode('user', 'h1');
+      expect(tasks()).toEqual(['ha_add_nodes', 'ha_add_nodes_status', 'ha_stop']);
+      expect(cmsClient.postAuthenticated.mock.calls[2][1]).toMatchObject({ task: 'ha_stop', ignore_ha_job: 'g1' });
+
+      // Still holding there (stopped, changes not undone): refused.
+      cmsClient.postAuthenticated.mockReset();
+      cmsClient.postAuthenticated
+        .mockResolvedValueOnce(jobs({ group_lock: { host: 'hasl1', uuid: 'g1', task: 'ha_add_nodes', since: 1 } }))
+        .mockResolvedValueOnce({ status: 'success', note: 'none', task: 'ha_add_nodes_status', uuid: 'g1', job_status: 'fail', lock_held: true });
+      await expect(service.haReload('user', 'h1')).rejects.toMatchObject({ additionalData: { reason: 'HA_JOB' } });
+      expect(tasks()).toEqual(['ha_add_nodes', 'ha_add_nodes_status']);
+    });
+
+    it('sends as before when no job holds the node, or CMS has no jobs task', async () => {
+      cmsClient.postAuthenticated.mockResolvedValueOnce(jobs({})).mockResolvedValueOnce(ok);
+      await service.haStart('user', 'h1', 'hadb');
+      expect(cmsClient.postAuthenticated.mock.calls[1][1]).toEqual(expect.objectContaining({ task: 'ha_start', dbname: 'hadb' }));
+      expect(cmsClient.postAuthenticated.mock.calls[1][1]).not.toHaveProperty('ignore_ha_job');
+      cmsClient.postAuthenticated.mockReset();
+      cmsClient.postAuthenticated
+        .mockResolvedValueOnce({ status: 'failure', note: 'Undefined request - ha_add_nodes', task: 'ha_add_nodes' })
+        .mockResolvedValueOnce(ok);
+      await service.haStart('user', 'h1', 'hadb');
+      expect(tasks()).toEqual(['ha_add_nodes', 'ha_start']);
+    });
+
+    it('takes CMS\'s ha_job_locked as the same refusal, and sends once more only for a line its host says ended', async () => {
+      cmsClient.postAuthenticated.mockResolvedValueOnce(jobs({})).mockResolvedValueOnce(locked);
+      await expect(service.haStart('user', 'h1', 'hadb')).rejects.toMatchObject({
+        kind: 'LOCK', additionalData: { reason: 'HA_JOB', haJob: { uuid: 'g1', task: 'ha_add_nodes', host: 'hasl1' } },
+      });
+      expect(tasks()).toEqual(['ha_add_nodes', 'ha_start']);
+
+      cmsClient.postAuthenticated.mockReset();
+      guard.hostOf.mockResolvedValue('h2');
+      cmsClient.postAuthenticated
+        .mockResolvedValueOnce(jobs({}))
+        .mockResolvedValueOnce(locked)
+        .mockResolvedValueOnce({ status: 'success', note: 'none', task: 'ha_add_nodes_status', uuid: 'g1', job_status: 'force_unlocked', lock_held: false })
+        .mockResolvedValueOnce(ok);
+      await service.haStart('user', 'h1', 'hadb');
+      expect(tasks()).toEqual(['ha_add_nodes', 'ha_start', 'ha_add_nodes_status', 'ha_start']);
+      expect(cmsClient.postAuthenticated.mock.calls[3][1]).toMatchObject({ task: 'ha_start', dbname: 'hadb', ignore_ha_job: 'g1' });
+    });
+
+    it('checks once for a gate the caller already has', async () => {
+      cmsClient.postAuthenticated.mockResolvedValue(ok);
+      await service.haStop('user', 'h1', 'hadb', { ignoreHaJob: 'g1' });
+      expect(tasks()).toEqual(['ha_stop']);
+      expect(cmsClient.postAuthenticated.mock.calls[0][1]).toMatchObject({ ignore_ha_job: 'g1' });
+    });
+  });
 });

@@ -8,6 +8,7 @@ import { CmsConfigService } from '@cms-config/cms-config.service';
 import { FileService } from '@file/file.service';
 import { DatabaseInfoService } from '../info/database-info.service';
 import { HaService } from '@ha';
+import { LockError } from '@error/lock/lock-error';
 import { HaJobRegistry } from '../../ha/ha-job-registry';
 import { HaGroupGuard } from '../../ha/ha-group-guard';
 import { DatabaseUserService } from '../user/database-user.service';
@@ -170,6 +171,8 @@ describe('DatabaseLifecycleService', () => {
     databaseConfigService = module.get(DatabaseConfigService);
     databaseInfoService = module.get(DatabaseInfoService);
     cmsJobLockService = module.get(CmsJobLockService);
+    // No HA job holds the host (its CMS check has its own tests in the HA specs).
+    jest.spyOn(module.get(HaService), 'haJobGate').mockResolvedValue({});
 
     // Setup default mocks
     hostService.findHostInternal.mockResolvedValue(mockHost);
@@ -630,6 +633,33 @@ describe('DatabaseLifecycleService', () => {
       expect(startdbCalls).toHaveLength(2);
       expect(result.succeeded).toEqual(expect.arrayContaining(['db1', 'db2']));
       expect(result.failed).toEqual([]);
+    });
+
+    it('asks once whether an HA job holds the node, and sends nothing while one does', async () => {
+      jest.spyOn(databaseInfoService as any, 'getHaDbNames').mockResolvedValue(new Set(['hadb1', 'hadb2']));
+      jest.spyOn(databaseInfoService as any, 'startInfo').mockResolvedValue({ activelist: { active: [] } });
+      cmsClient.postAuthenticated.mockImplementation(async (_url, body) => ({ ...successResponse, task: body.task }));
+      const gate = jest.spyOn((service as any).haService, 'haJobGate') as jest.SpyInstance;
+      gate.mockClear();
+      gate.mockResolvedValue({ ignoreHaJob: 'g1' });
+
+      await service.startAllDatabases(mockUserId, mockHostUid, ['db1', 'db2']);
+      // One for the HA databases, one for the others.
+      expect(gate).toHaveBeenCalledTimes(2);
+      expect(haCalls('ha_start').map((b) => (b as { ignore_ha_job?: string }).ignore_ha_job)).toEqual(['g1', 'g1']);
+      expect(haCalls('startdb').map((b) => (b as { ignore_ha_job?: string }).ignore_ha_job)).toEqual(['g1', 'g1']);
+
+      cmsClient.postAuthenticated.mockClear();
+      const held = LockError.LockAlreadyHeld({ reason: 'HA_JOB', message: 'An HA job holds this node: ha_add_nodes j1 (running)', haJob: { uuid: 'j1' } });
+      gate.mockRejectedValue(held);
+      const result = await service.startAllDatabases(mockUserId, mockHostUid, ['db1']);
+      expect(cmsClient.postAuthenticated.mock.calls.filter(([, b]) => ['ha_start', 'startdb'].includes(b.task))).toEqual([]);
+      expect(result.failed.map((f) => [f.dbname, f.reason, f.error])).toEqual([
+        ['hadb1', 'HA_JOB', 'An HA job holds this node: ha_add_nodes j1 (running)'],
+        ['hadb2', 'HA_JOB', 'An HA job holds this node: ha_add_nodes j1 (running)'],
+        ['db1', 'HA_JOB', 'An HA job holds this node: ha_add_nodes j1 (running)'],
+      ]);
+      gate.mockResolvedValue({});
     });
 
     it('reports only the HA database whose ha_start fails, isolated from non-HA results', async () => {
