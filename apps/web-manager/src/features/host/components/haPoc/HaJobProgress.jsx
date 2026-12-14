@@ -104,6 +104,8 @@ export default function HaJobProgress({
         // answer's previous state and now.
         force_unlocked_from: res?.previous_status || prev.job_status,
         force_unlocked_at: Math.floor(Date.now() / 1000),
+        // CMS could not remove this host's lock line of the job: said so, with its answer.
+        forceUnlockNotRemoved: res?.lock_removed === false ? `lock_removed=false, group_lock_removed=${String(res?.group_lock_removed)}` : null,
         requestError: null,
       }));
     } catch (err) {
@@ -277,7 +279,10 @@ export default function HaJobProgress({
         </div>
       )}
       {forceAsk && <ForceUnlockModal L={L} onCancel={() => setForceAsk(false)} onConfirm={forceUnlock} />}
-      {job.job_status === 'force_unlocked' && (
+      {job.job_status === 'force_unlocked' && job.forceUnlockNotRemoved && (
+        <span className="text-13 text-rose-600 dark:text-rose-300" data-testid="ha-job-force-unlock-failed">{L.forceUnlockFailed(job.forceUnlockNotRemoved)}</span>
+      )}
+      {job.job_status === 'force_unlocked' && !job.forceUnlockNotRemoved && (
         <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-job-force-unlocked">{L.forceUnlockedNote(job.force_unlocked_from, Number(job.force_unlocked_at) > 0 ? new Date(Number(job.force_unlocked_at) * 1000).toLocaleString() : '')}</span>
       )}
       {warnings.length > 0 && (

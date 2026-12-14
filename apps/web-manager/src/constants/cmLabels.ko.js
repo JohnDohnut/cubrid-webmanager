@@ -2070,6 +2070,7 @@ export const CM_KO = {
     forceUnlockScope: '이 호스트의 잠금만 풂. 다른 노드에 남은 잠금은 다음 계획에서 옛 잠금으로 나옴',
     forceUnlockConfirm: '해제한 뒤 모든 노드에서 HA를 직접 확인하고 시작함',
     forceUnlockGo: '잠금 강제 해제',
+    forceUnlockFailed: (raw) => `잠금을 풀지 못함 (${raw})`,
     forceUnlockedNote: (from, at) => `잠금을 강제로 풀었음${from || at ? `(${[from && `이전 상태: ${from}`, at].filter(Boolean).join(', ')})` : ''}. 이 작업의 변경은 되돌리지 않았음. 다른 노드에 남은 잠금은 다음 계획에서 옛 잠금으로 나옴`,
     rollbackWarningsTitle: '모든 변경을 되돌렸지만 확인할 것이 있음',
     rollbackNotStarted: (reason) => `되돌리기를 시작하지 못했음(${reason}). 작업 상태는 그대로임`,

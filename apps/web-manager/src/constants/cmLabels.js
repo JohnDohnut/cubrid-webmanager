@@ -1999,6 +1999,7 @@ export const CM = {
     forceUnlockScope: 'Only this host\'s lock lines go; the lock lines left on the other nodes come as old locks with the next plan.',
     forceUnlockConfirm: 'After this I check and start HA on every node by hand',
     forceUnlockGo: 'Force unlock',
+    forceUnlockFailed: (raw) => `The lock was not removed (${raw})`,
     forceUnlockedNote: (from, at) => `The lock was let go by force${from || at ? ` (${[from && `was: ${from}`, at].filter(Boolean).join(', ')})` : ''}. Nothing this job changed was undone. Lock lines left on the other nodes come as old locks with the next plan.`,
     rollbackWarningsTitle: 'Every change was undone, with warnings to check',
     rollbackNotStarted: (reason) => `The rollback did not start (${reason}). The job is left as it was.`,
