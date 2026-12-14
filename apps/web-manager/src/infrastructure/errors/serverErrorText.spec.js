@@ -42,6 +42,9 @@ describe('serverErrorText', () => {
     expect(serverErrorText(held, EN)).toBe(msg);
     const other = body('/errors/lock/lock_already_held', { reason: 'HA_JOB', haJob: { uuid: 'g1', task: 'ha_apply_config', status: '', host: 'hasl1' } });
     expect(serverErrorText(other, KO)).toBe('HA 작업이 이 노드의 잠금을 잡고 있어 실행하지 않았습니다: ha_apply_config g1, hasl1');
+    // A bulk action's entry (Start All, the whole-service start): the same sentence.
+    const entry = { dbname: 'hadb', type: '/errors/lock/lock_already_held', code: 'LOCK_ALREADY_HELD', reason: 'HA_JOB', haJob: { uuid: 'j1', task: 'ha_add_nodes', status: 'running', host: '' }, error: msg };
+    expect(failureText(entry, KO)).toBe('HA 작업이 이 노드의 잠금을 잡고 있어 실행하지 않았습니다: ha_add_nodes j1 (running)');
   });
 
   it('keeps CMS text after the sentence, without its trailing <end>', () => {
