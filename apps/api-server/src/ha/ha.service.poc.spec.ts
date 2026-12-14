@@ -400,6 +400,26 @@ describe('HaService HA node add POC', () => {
     expect(sent()).toEqual(expect.objectContaining({ task: 'ha_add_nodes', action: 'cleanup', uuid: 'u1', new_nodes: [{ role: 'slave', ...cmsNode('nx1') }] }));
   });
 
+  it('removes a job\'s group lock line from another node with confirm yes, a refusal as data', async () => {
+    cmsClient.postAuthenticated.mockResolvedValue({ status: 'success', note: 'none', task: 'ha_add_nodes', uuid: 'u1', job_status: 'group_lock_line_removed', group_lock_removed: true, lock_removed: false, lock_host: 'hamaster' });
+    const res = await service.forceUnlockLine('user', 'h2', { uuid: 'u1' }, 'add-nodes');
+    expect(sent()).toEqual(expect.objectContaining({ task: 'ha_add_nodes', action: 'force_unlock', uuid: 'u1', confirm: 'yes' }));
+    expect(res).toMatchObject({ job_status: 'group_lock_line_removed', group_lock_removed: true });
+    cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'no such job: u1', task: 'ha_add_nodes', error: 'no_such_job' });
+    expect(await service.forceUnlockLine('user', 'h2', { uuid: 'u1' }, 'apply-config')).toEqual({ refused: true, error: 'no_such_job', message: 'no such job: u1', error_action: undefined });
+    expect(cmsClient.postAuthenticated.mock.calls[1][1]).toMatchObject({ task: 'ha_apply_config', action: 'force_unlock' });
+    // The line's job is not forgotten by the guard (only its host's force unlock does that).
+    expect(guard.forget).not.toHaveBeenCalled();
+  });
+
+  it('sends overwrite_changed with an undo only when agreed for it', async () => {
+    await service.rollbackAddNodes('user', 'h1', { uuid: 'u1', newNodes: [], existingNodes: [], overwriteChanged: true });
+    expect(sent()).toMatchObject({ action: 'rollback', overwrite_changed: 'yes' });
+    cmsClient.postAuthenticated.mockClear();
+    await service.rollbackAddNodes('user', 'h1', { uuid: 'u1', newNodes: [], existingNodes: [] });
+    expect(sent()).not.toHaveProperty('overwrite_changed');
+  });
+
   // U14: an HA start, stop or reload (and startdb, stopdb, a conf save) is not sent while an HA job holds the node.
   describe('HA job lock', () => {
     const ok = { status: 'success', note: 'none', task: 'ha_start' };
@@ -411,7 +431,7 @@ describe('HaService HA node add POC', () => {
       cmsClient.postAuthenticated.mockResolvedValueOnce(jobs({ jobs: [{ uuid: 'j1', task: 'ha_apply_config', action: 'run', job_status: 'running' }] }));
       await expect(service.haStart('user', 'h1', 'hadb')).rejects.toMatchObject({
         kind: 'LOCK', code: 'LOCK_ALREADY_HELD',
-        additionalData: { reason: 'HA_JOB', haJob: { uuid: 'j1', task: 'ha_apply_config', status: 'running', host: '' } },
+        additionalData: { reason: 'HA_JOB', haJob: { uuid: 'j1', task: 'ha_apply_config', status: 'running', host: '' }, message: 'An HA job holds this node (release it with Force unlock): ha_apply_config j1 (running)' },
       });
       expect(tasks()).toEqual(['ha_add_nodes']);
     });

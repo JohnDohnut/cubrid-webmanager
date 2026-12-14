@@ -108,6 +108,18 @@ export class HaController {
   }
 
   /**
+   * POC: removes a job's HA group lock line from this node (another node of the job), after the job was let go by
+   * force on its host.
+   *
+   * @route POST /:hostUid/ha/add-nodes/force-unlock-line
+   */
+  @Post('add-nodes/force-unlock-line')
+  async forceUnlockLineAddNodes(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaAddNodesJobDto) {
+    this.logger.log(`HA node add POC: force unlock line on host ${hostUid}`);
+    return await this.haService.forceUnlockLine(req.user.sub, hostUid, body, 'add-nodes');
+  }
+
+  /**
    * POC: cancels the running job.
    *
    * @route POST /:hostUid/ha/add-nodes/cancel

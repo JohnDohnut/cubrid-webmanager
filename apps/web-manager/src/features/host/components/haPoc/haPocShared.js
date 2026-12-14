@@ -234,6 +234,21 @@ export const unfinishedFromHeld = (held, records) => {
   }));
 };
 
+/**
+ * The other nodes of a job (not the host it ran from), which may keep its HA group lock line after it was let go by
+ * force on its host: its status's nodes and the nodes of its record (their address when one was given).
+ */
+export const otherJobNodes = (job, recordNodes) => {
+  const out = new Map();
+  for (const n of rowsOf(job?.nodes)) if (typeof n.host === 'string' && n.host && !n.local) out.set(n.host, { node: n.host });
+  for (const n of [...(recordNodes?.newNodes ?? []), ...(recordNodes?.existingNodes ?? [])]) {
+    if (n && typeof n.host === 'string' && n.host) out.set(n.host, { node: n.host, ...(n.ip ? { ip: n.ip } : {}) });
+  }
+  return [...out.values()];
+};
+/** Space-separated items of a CMS field ("host:path host:path"). */
+export const spaceItems = (v) => (typeof v === 'string' ? v.split(' ').filter(Boolean) : []);
+
 export const isJobLive = (job) => Boolean(job?.uuid) && job?.job_status === 'running';
 
 /** The rows of what an earlier node of a name being added left (CMS old_records), with a node. */
