@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { endedAtMs, fullRestartPhases, isIpv4, isRecentEndedJob, newSshNode, nodeIpOk, notStartedMessage, pathProblems, rollbackNotStarted, sshTarget } from './haPocShared';
+import { causeOnlyText, endedAtMs, fullRestartPhases, isIpv4, isRecentEndedJob, newSshNode, nodeIpOk, notStartedMessage, pathProblems, rollbackNotStarted, sshTarget } from './haPocShared';
 
 it('splits a plan check failure by path, and leaves other texts alone', () => {
   expect(pathProblems('haslave cannot write: /d/ha_add_nodes_backup (/d is not writable) /d/hadb (/d is not writable) ')).toEqual([
@@ -88,4 +88,11 @@ it('takes a job whose lock was forced off or that was undone with warnings as re
   expect(endedAtMs({ force_unlocked_at: 20, ended_at: 10 })).toBe(20000);
   expect(endedAtMs({ ended_at: 10 })).toBe(10000);
   expect(endedAtMs({})).toBeNull();
+});
+
+it('gives CMS\'s text alone for a line that already says what failed, and the request\'s message otherwise', () => {
+  const note = 'invalid uuid or offset';
+  expect(causeOnlyText({ response: { data: { message: `CMS 작업이 실패했습니다. (${note})`, data: { cmsNote: `${note} <end>` } } } })).toBe(note);
+  expect(causeOnlyText({ response: { data: { message: 'storage unreadable' } } })).toBe('storage unreadable');
+  expect(causeOnlyText(new Error('Network Error'))).toBe('Network Error');
 });

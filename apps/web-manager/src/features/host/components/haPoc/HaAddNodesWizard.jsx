@@ -12,7 +12,7 @@ import { Steps } from '../../../../components/ds/layout/Steps';
 import { useCM } from '../../../../constants/useCM';
 import { useLatestRef } from '../../../../infrastructure/hooks/useLatestRef';
 import SshTargetCard from './SshTargetCard';
-import { LATE_LOOKUP_MS, LATE_LOOKUP_STEP_MS, NOT_WATCHED, POC_RECOVERY, STATE_STYLE, errorText, isAnswerLate, lateStartedJob, oldRecordsInUse, findRecentEnded, isJobGone, isJobLive, isUnfinishedJob, unfinishedFromHeld, isSshConfirmed, newSshNode, nodeIpOk, pathProblems, stepTitle } from './haPocShared';
+import { LATE_LOOKUP_MS, LATE_LOOKUP_STEP_MS, NOT_WATCHED, POC_RECOVERY, STATE_STYLE, causeOnlyText, errorText, isAnswerLate, lateStartedJob, oldRecordsInUse, findRecentEnded, isJobGone, isJobLive, isUnfinishedJob, unfinishedFromHeld, isSshConfirmed, newSshNode, nodeIpOk, pathProblems, stepTitle } from './haPocShared';
 import BulkSshTools from './BulkSshTools';
 import SshProblem, { NodeLoginFailure } from './SshProblem';
 import PlanView from './PlanView';
@@ -130,6 +130,8 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
   const [goneDropped, setGoneDropped] = useState(0);
   // CMS could not give its list of held jobs (its jobs folder unreadable): its words, not an empty list.
   const [heldError, setHeldError] = useState(null);
+  // NCA's records of this host's runs could not be read (shown, not taken as none).
+  const [recordsError, setRecordsError] = useState(null);
   const [resumed, setResumed] = useState(null);
 
   // The window around it learns when a run (or its undo) goes on and when it ends: changes are refused meanwhile.
@@ -162,10 +164,15 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
         });
     };
     const heldCall = hostApi.haHeldJobs(hostUid).catch((err) => {
-      if (!cancelled) setHeldError(errorText(err));
+      if (!cancelled) setHeldError(causeOnlyText(err));
       return null;
     });
-    Promise.all([heldCall, hostApi.haAddNodesJobs(hostUid).catch(() => [])])
+    // NCA's records of this host's runs: a failure is said, not taken as none.
+    const recordsCall = hostApi.haAddNodesJobs(hostUid).catch((err) => {
+      if (!cancelled) setRecordsError(errorText(err));
+      return [];
+    });
+    Promise.all([heldCall, recordsCall])
       .then(async ([held, records]) => {
         const fromCms = held && Array.isArray(held.jobs);
         const items = fromCms ? unfinishedFromHeld(held, records) : await fromRecords(records);
@@ -202,7 +209,10 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
     };
     Promise.all([
       hostApi.haAddNodesStatus(hostUid, resumeUuid, Number.MAX_SAFE_INTEGER),
-      hostApi.haAddNodesJobs(hostUid).catch(() => []),
+      hostApi.haAddNodesJobs(hostUid).catch((err) => {
+        if (!cancelled) setRecordsError(errorText(err));
+        return [];
+      }),
     ])
       .then(([status, records]) => {
         if (cancelled) return;
@@ -221,7 +231,7 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
         show(status, (Array.isArray(records) ? records : []).find((r) => r?.uuid === resumeUuid));
       })
       .catch((err) => {
-        if (!cancelled) show({ pollFailures: 1, pollError: errorText(err) });
+        if (!cancelled) show({ pollFailures: 1, pollError: causeOnlyText(err) });
       });
     return () => { cancelled = true; };
   }, [hostUid, resumeUuid, onRunChange]);
@@ -464,6 +474,7 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
             title={W.recentEndedTitle} note={W.recentEndedNote} openLabel={W.recentEndedOpen}
           />
           {heldError && <span className="text-13 text-rose-600 dark:text-rose-300 break-all" data-testid="ha-held-error">{W.heldJobsFailed(heldError)}</span>}
+          {recordsError && <span className="text-13 text-rose-600 dark:text-rose-300 break-all" data-testid="ha-records-error">{W.recordsFailed(recordsError)}</span>}
           {goneDropped > 0 && <span className="text-13 text-slate-500" data-testid="ha-unfinished-gone">{W.goneDropped(goneDropped)}</span>}
           {groupLock && <BusyOwner busy={{ lock_owner: { ...groupLock, status: '' }, message: '' }} W={W} testId="ha-group-lock" />}
         </>
@@ -811,6 +822,7 @@ export default function HaAddNodesWizard({ hostUid, recovery = POC_RECOVERY, onR
         <section className="flex flex-col gap-3">
           <Typography variant="h3">{W.stepProgress}</Typography>
           {resumed?.noRecord && <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-no-record">{W.unfinishedNoRecordNote}</span>}
+          {resumed && recordsError && <span className="text-13 text-rose-600 dark:text-rose-300 break-all" data-testid="ha-records-error-progress">{W.recordsFailed(recordsError)}</span>}
           <HaJobProgress
             hostUid={hostUid}
             W={W}

@@ -469,7 +469,7 @@ it('says per node why the plan could not reach it over ssh', async () => {
     await click(button('Get the plan'));
     await poll();
     expect(container.querySelector('[data-testid="ha-plan-failed-ns1"]').textContent)
-      .toBe('ns1 · Cause: The node name does not resolveTo do: Add the node name to this server\'s /etc/hosts or DNSDetail: getent hosts ns1: not found');
+      .toBe('ns1 · Cause: The node name does not resolveTo do: Add the node name to this host\'s /etc/hosts or DNSDetail: getent hosts ns1: not found');
   } finally {
     vi.useRealTimers();
   }
@@ -653,6 +653,16 @@ it('shows CMS\'s failure to list its held jobs (jobs folder unreadable) instead 
     .toBe('Cannot read CMS\'s list of HA jobs: cannot read /home/cubrid/CUBRID/tmp/ha_add_nodes: Permission denied');
 });
 
+it('says the list failure with CMS\'s text alone (no general failure sentence before it), and NCA\'s records failing too', async () => {
+  mocks.heartbeat.mockReturnValue(new Promise(() => {}));
+  const note = 'cannot read /home/cubrid/CUBRID/tmp/ha_add_nodes: Permission denied';
+  mocks.held.mockRejectedValue(Object.assign(new Error('Request failed'), { response: { data: { message: `CMS 작업이 실패했습니다. (${note})`, data: { cmsNote: note } } } }));
+  mocks.jobs.mockRejectedValue(Object.assign(new Error('Request failed'), { response: { data: { message: 'storage unreadable' } } }));
+  await render(haDb);
+  expect(container.querySelector('[data-testid="ha-held-error"]').textContent).toBe(`Cannot read CMS's list of HA jobs: ${note}`);
+  expect(container.querySelector('[data-testid="ha-records-error"]').textContent).toBe('Cannot read the job records NCA keeps for this host: storage unreadable');
+});
+
 it('shows no list failure when CMS lists its held jobs', async () => {
   mocks.heartbeat.mockReturnValue(new Promise(() => {}));
   mocks.held.mockResolvedValue({ jobs: [], lock: '' });
@@ -762,7 +772,7 @@ it('shows why CMS refused the plan before the node logins, with CMS\'s fix', asy
   mocks.start.mockResolvedValueOnce({ refused: true, error: 'job_dir_unwritable', message: 'cannot open /cubrid/tmp/ha_add_nodes/lock: No space left on device', error_action: 'Check the free space' });
   await click(button('Get the plan'));
   expect(container.querySelector('[data-testid="ha-start-refused"]').textContent)
-    .toBe('Cause: CMS cannot write the job folder on this serverTo do: Check the free spaceDetail: cannot open /cubrid/tmp/ha_add_nodes/lock: No space left on device');
+    .toBe('Cause: CMS cannot write the job folder on this hostTo do: Check the free spaceDetail: cannot open /cubrid/tmp/ha_add_nodes/lock: No space left on device');
   expect(mocks.status).not.toHaveBeenCalled();
   expect(button('Start').disabled).toBe(true);
   // The next try starts clean.

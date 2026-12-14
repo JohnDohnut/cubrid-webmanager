@@ -572,7 +572,8 @@ it('lets go of a held lock by force after the user agrees, also without the job\
   await show();
   await act(async () => container.querySelector('[data-testid="ha-job-force-unlock"]').click());
   const dialog = document.querySelector('[data-testid="ha-force-unlock-modal"]');
-  expect(dialog.querySelector('[data-testid="ha-force-unlock-note"]').textContent).toBe('Use this only after you brought HA back by hand. The changes left are not undone.');
+  expect(dialog.querySelector('[data-testid="ha-force-unlock-note"]').textContent).toBe('Start HA by hand after this. The changes left are not undone.');
+  expect(dialog.querySelector('[data-testid="ha-force-unlock-others"]').textContent).toBe('Once unlocked, other jobs can change this node too.');
   const go = dialog.querySelector('[data-testid="ha-force-unlock-go"]');
   expect(go.disabled).toBe(true);
   await act(async () => dialog.querySelector('input[type="checkbox"]').click());
@@ -611,7 +612,7 @@ it('keeps a job as it was when its undo or cancel is refused, and shows a job CM
   await show();
   await act(async () => container.querySelector('[data-testid="ha-job-blocked-undo"]').click());
   expect(job.job_status).toBe('rollback_blocked');
-  expect(job.requestError).toBe('This server\'s job script folder permissions are not safe: Set the script folder\'s owner and permissions back (ha_node.sh: group-writable (chmod g-w))');
+  expect(job.requestError).toBe('This host\'s job script folder permissions are not safe: Set the script folder\'s owner and permissions back (ha_node.sh: group-writable (chmod g-w))');
 
   job = { uuid: 'u3', action: 'run', job_status: 'running', phase: 'run', steps: [], log: '' };
   mocks.cancel.mockReset().mockResolvedValue({ refused: true, error: 'job_not_running', message: 'no such running job: u3' });
@@ -681,7 +682,7 @@ it('names a check that got no answer in time by the precheck_failed cause, with 
   const job = { uuid: 'u1', action: 'plan', job_status: 'fail', phase: 'done', steps: [], log: '', error: 'precheck_failed', message: 'cannot read the free room of /home/cubrid/bk: no answer in time' };
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} causes={CM.haAddSlave.sshCauses} sshLabels={CM.haAddSlave.sshLabels} />));
   expect(container.querySelector('[data-testid="ha-failure-cause"]').textContent)
-    .toContain('Cause: The check of this server failed — cannot read the free room of /home/cubrid/bk: no answer in time');
+    .toContain('Cause: The check of this host failed — cannot read the free room of /home/cubrid/bk: no answer in time');
 });
 
 it('lists the warnings of a rollback that undid everything, after an undo on request or an automatic one', async () => {
