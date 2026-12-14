@@ -659,6 +659,8 @@ describe('DatabaseLifecycleService', () => {
         ['hadb2', 'HA_JOB', 'An HA job holds this node: ha_add_nodes j1 (running)'],
         ['db1', 'HA_JOB', 'An HA job holds this node: ha_add_nodes j1 (running)'],
       ]);
+      // The job named for the screen (failureText).
+      expect(result.failed[0]).toMatchObject({ type: '/errors/lock/lock_already_held', haJob: { uuid: 'j1' } });
       gate.mockResolvedValue({});
     });
 
