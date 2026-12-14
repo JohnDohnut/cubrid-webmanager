@@ -300,7 +300,7 @@ it('lists the nodes whose account or paths differ when the plan refuses them, an
     await click(button('Get the plan'));
     await poll();
     const failed = container.querySelector('[data-testid="ha-apply-plan-failed"]').textContent;
-    expect(failed).toContain('A node\'s account or paths differ from this server');
+    expect(failed).toContain('A node\'s account or paths differ from this host');
     expect(failed).not.toContain('$HOME differs');
     expect(container.querySelector('[data-testid="ha-apply-env-mismatch-nodeB"]').textContent).toBe('nodeB$HOME/home/b/home/cubrid');
 
@@ -402,7 +402,7 @@ it('shows why CMS refused the plan before the node logins, with CMS\'s fix', asy
   mocks.start.mockResolvedValueOnce({ refused: true, error: 'script_unsafe', message: 'ha_watch.sh: group-writable (chmod g-w)', error_action: 'Fix the owner' });
   await click(button('Get the plan'));
   expect(container.querySelector('[data-testid="ha-apply-start-refused"]').textContent)
-    .toBe('Cause: This server\'s job script folder permissions are not safeTo do: Fix the ownerDetail: ha_watch.sh: group-writable (chmod g-w)');
+    .toBe('Cause: This host\'s job script folder permissions are not safeTo do: Fix the ownerDetail: ha_watch.sh: group-writable (chmod g-w)');
   expect(container.querySelector('[data-testid="ha-apply-start"]').disabled).toBe(true);
 });
 
@@ -560,4 +560,14 @@ it('looks for an apply run whose start answer came late in CMS\'s list of HA job
   expect(lateStartedJob(held, 'ha_apply_config', 'run').uuid).toBe('a9');
   expect(lateStartedJob(held, 'ha_add_nodes', 'run').uuid).toBe('n1');
   expect(lateStartedJob({ jobs: [{ uuid: 'a8', task: 'ha_apply_config', action: 'run', job_status: 'interrupted' }] }, 'ha_apply_config', 'run')).toBeUndefined();
+});
+
+it('says the HA jobs list failure with CMS\'s text alone, and NCA\'s records failing', async () => {
+  mocks.heartbeat.mockReturnValue(new Promise(() => {}));
+  const note = 'cannot read /home/cubrid/CUBRID/tmp/ha_add_nodes: Permission denied';
+  mocks.held.mockRejectedValue(Object.assign(new Error('Request failed'), { response: { data: { message: `CMS 작업이 실패했습니다. (${note})`, data: { cmsNote: note } } } }));
+  mocks.jobs.mockRejectedValue(Object.assign(new Error('Request failed'), { response: { data: { message: 'storage unreadable' } } }));
+  await render({ saved: true, before, after });
+  expect(container.querySelector('[data-testid="ha-apply-held-error"]').textContent).toBe(`Cannot read CMS's list of HA jobs: ${note}`);
+  expect(container.querySelector('[data-testid="ha-apply-records-error"]').textContent).toBe('Cannot read the job records NCA keeps for this host: storage unreadable');
 });
