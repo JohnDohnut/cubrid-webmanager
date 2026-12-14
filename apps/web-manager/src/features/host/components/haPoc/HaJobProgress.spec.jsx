@@ -2,12 +2,12 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ rollback: vi.fn(), cancel: vi.fn(), forceUnlock: vi.fn(), status: vi.fn() }));
+const mocks = vi.hoisted(() => ({ rollback: vi.fn(), cancel: vi.fn(), forceUnlock: vi.fn(), status: vi.fn(), held: vi.fn(), forceUnlockLine: vi.fn() }));
 vi.hoisted(() => {
   window.matchMedia ??= () => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined });
 });
 vi.mock('../../../../api/apiClient', () => ({ default: { defaults: { headers: { common: {} } } } }));
-vi.mock('../../hostApi', () => ({ hostApi: { haAddNodesRollback: mocks.rollback, haAddNodesCancel: mocks.cancel, haAddNodesForceUnlock: mocks.forceUnlock, haAddNodesStatus: mocks.status } }));
+vi.mock('../../hostApi', () => ({ hostApi: { haAddNodesRollback: mocks.rollback, haAddNodesCancel: mocks.cancel, haAddNodesForceUnlock: mocks.forceUnlock, haAddNodesStatus: mocks.status, haHeldJobs: mocks.held, haAddNodesForceUnlockLine: mocks.forceUnlockLine } }));
 import HaJobProgress from './HaJobProgress';
 import { CM } from '../../../../constants/cmLabels';
 import { CM_KO } from '../../../../constants/cmLabels.ko';
@@ -555,12 +555,96 @@ it('offers the undo of a failed run that keeps the HA lock, and says why', async
   expect(container.querySelector('[data-testid="ha-job-undo"]')).toBeNull();
 });
 
-const withStore = async (node) => {
+const withStore = async (node, hosts = []) => {
   const { Provider } = await import('react-redux');
   const { configureStore } = await import('@reduxjs/toolkit');
-  const store = configureStore({ reducer: { user: () => ({ preferences: { uiLocale: 'en' } }) } });
+  const store = configureStore({ reducer: { user: () => ({ preferences: { uiLocale: 'en' } }), host: () => ({ hosts }) } });
   return <Provider store={store}>{node}</Provider>;
 };
+
+it('lists the other nodes keeping the job\'s lock line in the force unlock window, then removes each after its host', async () => {
+  const hosts = [{ uid: 'h1', address: '10.0.0.1' }, { uid: 'h2', address: 'hasl1' }, { uid: 'h3', address: 'harep' }];
+  let job = {
+    uuid: 'u5', action: 'run', job_status: 'fail', phase: 'done', steps: [], log: '', lock_held: true,
+    nodes: [{ host: 'hamaster', local: true }, { host: 'hasl1' }, { host: 'harep' }, { host: 'hanew' }],
+  };
+  const setJob = (fn) => { job = typeof fn === 'function' ? fn(job) : fn; };
+  const show = async () => { await act(async () => root.render(await withStore(<HaJobProgress hostUid="h1" job={job} setJob={setJob} L={CM.haSlavePoc} />, hosts))); };
+  // hasl1 keeps the line, harep does not; hanew is not a host in NCA.
+  mocks.held.mockReset().mockImplementation(async (uid) => (uid === 'h2' ? { jobs: [], group_lock: { uuid: 'u5', host: 'hamaster' } } : { jobs: [], group_lock: {} }));
+  mocks.forceUnlock.mockReset().mockResolvedValue({ uuid: 'u5', job_status: 'force_unlocked', previous_status: 'fail', lock_removed: true, group_lock_removed: true });
+  mocks.forceUnlockLine.mockReset().mockResolvedValue({ uuid: 'u5', job_status: 'group_lock_line_removed', group_lock_removed: true, lock_removed: false });
+  await show();
+  await act(async () => container.querySelector('[data-testid="ha-job-force-unlock"]').click());
+  const dialog = document.querySelector('[data-testid="ha-force-unlock-modal"]');
+  expect(dialog.querySelector('[data-testid="ha-force-unlock-lines"]').textContent).toBe('Nodes whose lock line of this job goes toohasl1, hanew');
+  expect(mocks.held.mock.calls.map((c) => c[0]).sort()).toEqual(['h2', 'h3']);
+  await act(async () => dialog.querySelector('input[type="checkbox"]').click());
+  await act(async () => dialog.querySelector('[data-testid="ha-force-unlock-go"]').click());
+  expect(mocks.forceUnlock).toHaveBeenCalledWith('h1', 'u5');
+  expect(mocks.forceUnlockLine.mock.calls).toEqual([['h2', 'u5']]);
+  await show();
+  expect(container.querySelector('[data-testid="ha-job-force-unlock-lines"]').textContent).toBe('Lock line on each nodehasl1: removedhanew: not sent: not a host in NCA');
+
+  // A node's CMS refused it: not removed, with its words.
+  job = { ...job, job_status: 'fail', lock_held: true, forceUnlockLines: undefined };
+  mocks.forceUnlockLine.mockResolvedValue({ refused: true, error: 'no_such_job', message: 'no such job: u5' });
+  await show();
+  await act(async () => container.querySelector('[data-testid="ha-job-force-unlock"]').click());
+  await act(async () => document.querySelector('[data-testid="ha-force-unlock-modal"] input[type="checkbox"]').click());
+  await act(async () => document.querySelector('[data-testid="ha-force-unlock-go"]').click());
+  await show();
+  expect(container.querySelector('[data-testid="ha-job-force-unlock-line-hasl1"]').textContent).toBe('hasl1: not removed (no such job: u5)');
+  expect(CM_KO.haSlavePoc.lineNotRemoved('no such job: u5')).toBe('못 지움 (no such job: u5)');
+  expect(CM_KO.haSlavePoc.lineUnregistered).toBe('보내지 못함: NCA에 등록되지 않은 호스트');
+});
+
+it('removes the lines of a settings apply job through its own calls', async () => {
+  const api = { status: vi.fn(), cancel: vi.fn(), rollback: vi.fn(), forceUnlock: vi.fn().mockResolvedValue({ uuid: 'a5', job_status: 'force_unlocked', lock_removed: true }), forceUnlockLine: vi.fn().mockResolvedValue({ job_status: 'group_lock_line_removed', group_lock_removed: true }) };
+  let job = { uuid: 'a5', action: 'run', job_status: 'fail', phase: 'done', steps: [], log: '', lock_held: true, nodes: [{ host: 'hamaster', local: true }, { host: 'hasl1' }] };
+  const setJob = (fn) => { job = typeof fn === 'function' ? fn(job) : fn; };
+  mocks.held.mockReset().mockResolvedValue({ jobs: [], group_lock: { uuid: 'a5' } });
+  mocks.forceUnlockLine.mockReset();
+  await act(async () => root.render(await withStore(<HaJobProgress hostUid="h1" job={job} setJob={setJob} L={CM.haSlavePoc} api={api} />, [{ uid: 'h2', address: 'hasl1' }])));
+  await act(async () => container.querySelector('[data-testid="ha-job-force-unlock"]').click());
+  await act(async () => document.querySelector('[data-testid="ha-force-unlock-modal"] input[type="checkbox"]').click());
+  await act(async () => document.querySelector('[data-testid="ha-force-unlock-go"]').click());
+  expect(api.forceUnlock).toHaveBeenCalledWith('h1', 'a5');
+  expect(api.forceUnlockLine).toHaveBeenCalledWith('h2', 'a5');
+  expect(mocks.forceUnlockLine).not.toHaveBeenCalled();
+  expect(job.forceUnlockLines).toEqual([{ node: 'hasl1', result: 'removed' }]);
+});
+
+it('lists the files changed after the job when the undo refused them, and undoes over them only when agreed', async () => {
+  mocks.rollback.mockReset().mockResolvedValue({ uuid: 'u6', job_status: 'running' });
+  const nodes = { newNodes: [], existingNodes: [] };
+  let job = {
+    uuid: 'u6', action: 'rollback', job_status: 'interrupted', phase: 'done', steps: [], log: '', lock_held: true,
+    error: 'changed_after_job', rollback_not_started: 'changed_after_job', changed_files: 'hasl1:/c/conf/cubrid_ha.conf hamaster:/c/conf/cubrid.conf', changed_kept: '',
+  };
+  const setJob = (fn) => { job = typeof fn === 'function' ? fn(job) : fn; };
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={setJob} L={CM.haSlavePoc} rollbackNodes={nodes} />));
+  expect(container.querySelector('[data-testid="ha-job-changed-files"]').textContent)
+    .toBe('Files changed again after the jobhasl1:/c/conf/cubrid_ha.confhamaster:/c/conf/cubrid.confUndo over these files');
+  const undo = container.querySelector('[data-testid="ha-job-undo"]');
+  expect(undo.disabled).toBe(true);
+  await act(async () => container.querySelector('input[data-testid="ha-job-overwrite-changed-confirm"], [data-testid="ha-job-overwrite-changed-confirm"] input').click());
+  expect(undo.disabled).toBe(false);
+  await act(async () => undo.click());
+  expect(mocks.rollback).toHaveBeenCalledWith('h1', 'u6', nodes, [], { overwriteChanged: true });
+
+  // Undone over them: the copies kept, no agreement asked.
+  job = { uuid: 'u6', action: 'rollback', job_status: 'rolled_back', phase: 'done', steps: [], log: '', changed_files: 'hasl1:/c/conf/cubrid_ha.conf', changed_kept: 'hasl1:/c/conf/cubrid_ha.conf.changed.ab12.1700000000' };
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={setJob} L={CM.haSlavePoc} rollbackNodes={nodes} />));
+  expect(container.querySelector('[data-testid="ha-job-changed-files"]')).toBeNull();
+  expect(container.querySelector('[data-testid="ha-job-changed-kept"]').textContent).toBe('Changed files kept as copieshasl1:/c/conf/cubrid_ha.conf.changed.ab12.1700000000');
+
+  // The automatic undo did not run for them: the same list and agreement.
+  job = { uuid: 'u7', action: 'run', job_status: 'fail', phase: 'done', steps: [], log: '', lock_held: true, auto_rollback_result: 'not_run', changed_files: 'hasl1:/c/conf/cubrid_ha.conf' };
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={setJob} L={CM.haSlavePoc} rollbackNodes={nodes} />));
+  expect(container.querySelector('[data-testid="ha-job-changed-files"]').textContent).toContain('hasl1:/c/conf/cubrid_ha.conf');
+  expect(container.querySelector('[data-testid="ha-job-undo"]').disabled).toBe(true);
+});
 
 it('lets go of a held lock by force after the user agrees, also without the job\'s record, and says what it means', async () => {
   let job = { uuid: 'u1', action: 'run', job_status: 'rollback_failed', phase: 'done', steps: [], log: '', error: 'rollback_incomplete', lock_held: true, changes: [] };

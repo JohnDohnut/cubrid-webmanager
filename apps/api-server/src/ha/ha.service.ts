@@ -74,7 +74,7 @@ const str = (v: unknown) => (typeof v === 'string' ? v : '');
 /** The refusal of a request while an HA job holds the node: the job named, for the screen. */
 const haJobLocked = (holder: HaJobHolder, originalError?: Error) => LockError.LockAlreadyHeld({
   reason: 'HA_JOB',
-  message: `An HA job holds this node: ${holder.task || 'HA job'} ${holder.uuid}${holder.status ? ` (${holder.status})` : ''}${holder.host ? ` on ${holder.host}` : ''}`,
+  message: `An HA job holds this node (release it with Force unlock): ${holder.task || 'HA job'} ${holder.uuid}${holder.status ? ` (${holder.status})` : ''}${holder.host ? ` on ${holder.host}` : ''}`,
   haJob: holder,
 }, originalError);
 
@@ -586,6 +586,19 @@ export class HaService extends BaseService {
     return res;
   }
 
+  /**
+   * POC: removes a job's HA group lock line from a node of it whose CMS has no folder of the job (it ran from another
+   * host), after that job was let go by force on its host (CMS action force_unlock, confirm yes, either kind). CMS
+   * answers group_lock_line_removed; a refusal (no such line, a job still running) comes as data.
+   */
+  @HandleCmsErrors()
+  async forceUnlockLine(userId: string, hostUid: string, request: HaAddNodesJobDto, kind: HaJobKind) {
+    const task = kind === 'apply-config' ? 'ha_apply_config' : HA_NODES_TASKS.addNodes;
+    return this.withRefusal(['no_such_job', 'job_running', 'confirm_required'], () => (
+      this.pocCall(userId, hostUid, this.pocRequest(task, { action: 'force_unlock', uuid: request.uuid, confirm: 'yes' }))
+    ));
+  }
+
   /** POC: undoes what an interrupted job changed, from its undo record (CMS ha_add_nodes, action rollback, same uuid). */
   @HandleCmsErrors()
   async rollbackAddNodes(userId: string, hostUid: string, request: HaAddNodesRollbackDto) {
@@ -599,6 +612,7 @@ export class HaService extends BaseService {
         abandon_nodes: request.abandonNodes?.length ? request.abandonNodes : undefined,
         // Agreed again for each undo: CMS does not keep the run's agreement for it.
         take_over_lost_owner: request.takeOverLostOwner ? 'yes' : undefined,
+        overwrite_changed: request.overwriteChanged ? 'yes' : undefined,
       })))
     )));
   }
@@ -693,6 +707,7 @@ export class HaService extends BaseService {
         abandon_nodes: request.abandonNodes?.length ? request.abandonNodes : undefined,
         // Agreed again for each undo: CMS does not keep the run's agreement for it.
         take_over_lost_owner: request.takeOverLostOwner ? 'yes' : undefined,
+        overwrite_changed: request.overwriteChanged ? 'yes' : undefined,
       })))
     )));
   }

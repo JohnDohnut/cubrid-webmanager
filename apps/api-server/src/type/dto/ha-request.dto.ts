@@ -294,6 +294,14 @@ export class HaAddNodesRollbackDto {
   @IsOptional()
   @IsBoolean()
   takeOverLostOwner?: boolean;
+
+  /**
+   * Undo also over the files the job changed that were changed again after it (CMS changed_after_job); CMS keeps
+   * each as <file>.changed.<tag> first. For this undo only.
+   */
+  @IsOptional()
+  @IsBoolean()
+  overwriteChanged?: boolean;
 }
 
 /** POC: deletes the old database folders a successful job moved aside on the new nodes; needs their logins again. */
@@ -422,4 +430,9 @@ export class HaApplyConfigRollbackDto {
   @IsOptional()
   @IsBoolean()
   takeOverLostOwner?: boolean;
+
+  /** Undo also over the files changed again after the job (CMS changed_after_job), for this undo only. */
+  @IsOptional()
+  @IsBoolean()
+  overwriteChanged?: boolean;
 }

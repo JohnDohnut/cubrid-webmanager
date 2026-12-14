@@ -26,7 +26,7 @@ import { confChangedKeys } from './confChangedKeys';
 // choice to apply now or later by hand, and the progress with the replication check.
 
 const LOCK_KEYS = ['clear_stale_locks', 'take_over_lost_owner'];
-const APPLY_API = { status: hostApi.haApplyConfigStatus, cancel: hostApi.haApplyConfigCancel, rollback: hostApi.haApplyConfigRollback, forceUnlock: hostApi.haApplyConfigForceUnlock };
+const APPLY_API = { status: hostApi.haApplyConfigStatus, cancel: hostApi.haApplyConfigCancel, rollback: hostApi.haApplyConfigRollback, forceUnlock: hostApi.haApplyConfigForceUnlock, forceUnlockLine: hostApi.haApplyConfigForceUnlockLine };
 // How many of this host's latest apply runs are looked at for one still going or to undo.
 const RESUME_LOOKUP = 5;
 const newJob = (res) => ({ uuid: res?.uuid, job_status: res?.job_status ?? 'running', steps: [], log: '', offset: 0 });

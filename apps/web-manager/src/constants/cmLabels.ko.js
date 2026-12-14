@@ -1976,6 +1976,7 @@ export const CM_KO = {
       job_not_running: { cause: '작업이 이미 끝나 취소할 것이 없음', todo: '작업 상태를 다시 확인함' },
       cancel_failed: { cause: '작업에 취소를 보내지 못함', todo: '작업 상태를 다시 확인함' },
       error: { cause: 'OS 비밀번호가 없음', todo: 'OS 비밀번호를 넣고 다시 확인함' },
+      changed_after_job: { cause: '작업이 바꾼 파일이 작업 뒤에 다시 바뀜', todo: '파일을 확인하고 덮어쓰기에 동의한 뒤 다시 되돌림' },
       job_running: { cause: '작업이 아직 실행 중', todo: '작업을 취소하고 끝난 뒤 다시 시도함' },
       confirm_required: { cause: '잠금 강제 해제에 확인이 필요함', todo: '확인한 뒤 다시 시도함' },
       no_such_job: { cause: 'CMS에 이 작업이 없음(지워졌거나 CMS가 바뀜)', todo: '할 것 없음. 이 작업의 표시와 기록은 정리됨' },
@@ -2070,6 +2071,14 @@ export const CM_KO = {
     forceUnlockScope: '이 호스트의 잠금만 풂. 다른 노드에 남은 잠금은 다음 계획에서 옛 잠금으로 나옴',
     forceUnlockConfirm: '해제한 뒤 모든 노드에서 HA를 직접 확인하고 시작함',
     forceUnlockGo: '잠금 강제 해제',
+    forceUnlockLinesTitle: '이 작업의 잠금 줄을 함께 지울 노드',
+    forceUnlockLinesResultTitle: '노드별 잠금 줄',
+    lineRemoved: '지움',
+    lineNotRemoved: (raw) => `못 지움 (${raw})`,
+    lineUnregistered: '보내지 못함: NCA에 등록되지 않은 호스트',
+    changedFilesTitle: '작업 뒤에 다시 바뀐 파일',
+    overwriteChangedConfirm: '이 파일들을 덮어쓰고 되돌림',
+    changedKeptTitle: '사본으로 남긴 바뀐 파일',
     forceUnlockFailed: (raw) => `잠금을 풀지 못함 (${raw})`,
     forceUnlockedNote: (from, at) => `잠금을 강제로 풀었음${from || at ? `(${[from && `이전 상태: ${from}`, at].filter(Boolean).join(', ')})` : ''}. 이 작업의 변경은 되돌리지 않았음. 다른 노드에 남은 잠금은 다음 계획에서 옛 잠금으로 나옴`,
     rollbackWarningsTitle: '모든 변경을 되돌렸지만 확인할 것이 있음',
@@ -2672,7 +2681,7 @@ export const CM_KO = {
     // An HA job (node add, settings apply) holds the node: HA start, stop, reload, startdb, stopdb, conf save not sent.
     'lock/lock_already_held:HA_JOB': (d) => {
       const j = d.haJob ?? {};
-      return `HA 작업이 이 노드의 잠금을 잡고 있어 실행하지 않았습니다: ${[j.task, j.uuid].filter(Boolean).join(' ')}${j.status ? ` (${j.status})` : ''}${j.host ? `, ${j.host}` : ''}`;
+      return `HA 작업이 이 노드의 잠금을 잡고 있어 실행하지 않았습니다(잠금 강제 해제로 풂): ${[j.task, j.uuid].filter(Boolean).join(' ')}${j.status ? ` (${j.status})` : ''}${j.host ? `, ${j.host}` : ''}`;
     },
     'lock/stale_lock': '잠금이 만료되었습니다. 다시 시도하세요.',
     'lock/unknown': '파일 잠금 작업이 실패했습니다.',
