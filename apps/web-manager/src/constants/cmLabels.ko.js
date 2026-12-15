@@ -1020,6 +1020,8 @@ export const CM_KO = {
     '동일한 이름의 백업 파일이 이미 그 경로에 있을 수 있습니다.',
   ],
   restoreFailed: '복구 실패',
+  confirmRestoreDbMsg: (dbname) => `"${dbname}"의 현재 데이터를 백업으로 덮어씁니다. 되돌릴 수 없습니다.`,
+  restoreConfirmBtn: '복구',
   restoreOtherDbBackupGuidance: [
     '같은 이름으로 전에 있던 데이터베이스의 백업입니다. 데이터베이스를 삭제할 때 "연결된 백업 삭제"를 고르지 않으면 그 백업이 목록에 남습니다.',
   ],

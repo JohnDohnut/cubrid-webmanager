@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import RestoreDatabaseModal from './RestoreDatabaseModal';
 import { CM } from '../../../constants/cmLabels';
 
-const mocks = vi.hoisted(() => ({ submitRestore: vi.fn(), getBackupList: vi.fn() }));
+const mocks = vi.hoisted(() => ({ submitRestore: vi.fn(), getBackupList: vi.fn(), confirm: vi.fn() }));
+vi.mock('../../../infrastructure/hooks/useConfirm', () => ({ useConfirm: () => mocks.confirm }));
 vi.mock('../../../api/apiClient', () => ({ default: { defaults: { headers: { common: {} } } } }));
 vi.mock('../databaseApi', () => ({ databaseApi: { getBackupList: mocks.getBackupList } }));
 vi.mock('../databaseJobApi', () => ({ databaseJobApi: { submitRestore: mocks.submitRestore } }));
@@ -26,6 +27,7 @@ beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   vi.resetAllMocks();
   mocks.getBackupList.mockResolvedValue({});
+  mocks.confirm.mockResolvedValue(true);
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
@@ -78,5 +80,30 @@ describe('a failed restore', () => {
     expect(mocks.submitRestore).toHaveBeenCalledTimes(2);
     expect(container.textContent).toContain('Database(demodb) is active state.');
     expect(container.textContent).not.toContain(CM.restoreOtherDbBackupGuidance[0]);
+  });
+});
+
+describe('before a restore runs', () => {
+  it('asks to confirm that the current data is replaced; cancel sends nothing and keeps the dialog', async () => {
+    mocks.confirm.mockResolvedValue(false);
+    await render();
+    await runRestore();
+    expect(mocks.confirm).toHaveBeenCalledWith({
+      title: CM.restoreDatabase,
+      description: CM.confirmRestoreDbMsg('demodb'),
+      confirmLabel: CM.restoreConfirmBtn,
+      variant: 'warning',
+    });
+    expect(mocks.submitRestore).not.toHaveBeenCalled();
+    expect(container.querySelector('[data-testid="restore-database-execute-btn"]')).not.toBeNull();
+    expect(container.textContent).not.toContain(CM.restoreFailed);
+  });
+
+  it('runs the restore once confirmed', async () => {
+    mocks.submitRestore.mockResolvedValue({});
+    await render();
+    await runRestore();
+    expect(mocks.confirm).toHaveBeenCalledTimes(1);
+    expect(mocks.submitRestore).toHaveBeenCalledWith('host-1', 'demodb', expect.objectContaining({ level: '0', pathname: 'none' }));
   });
 });

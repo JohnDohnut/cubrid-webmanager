@@ -944,6 +944,8 @@ export const CM = {
     'A backup file with the same name may already exist at that path.',
   ],
   restoreFailed: 'Restore failed',
+  confirmRestoreDbMsg: (dbname) => `The current data of "${dbname}" will be replaced by the backup. This cannot be undone.`,
+  restoreConfirmBtn: 'Restore',
   restoreOtherDbBackupGuidance: [
     'This backup is of an earlier database with the same name. A deleted database\'s backups stay in the list unless "Delete Linked Backups" is chosen when deleting it.',
   ],
