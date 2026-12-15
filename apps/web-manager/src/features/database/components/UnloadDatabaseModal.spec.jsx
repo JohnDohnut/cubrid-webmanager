@@ -71,3 +71,55 @@ describe('the unload table list', () => {
     expect(container.textContent).toContain(CM.noTablesAvailableMsg);
   });
 });
+
+const radio = (name, value) => container.querySelector(`input[type="radio"][name="${name}"][value="${value}"]`);
+const pick = element => act(async () => {
+  element.click();
+});
+const type = (element, value) => act(async () => {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(element, value);
+  element.dispatchEvent(new Event('input', { bubbles: true }));
+});
+
+describe('why the unload cannot run', () => {
+  it('shows no reason while it can run', async () => {
+    await render();
+    expect(byTestId('unload-database-run-btn').disabled).toBe(false);
+    expect(byTestId('unload-database-blocked-reason')).toBeNull();
+  });
+
+  it('shows the first reason next to the disabled run button', async () => {
+    await render();
+    await pick(radio('schemaScope', 'none'));
+    await pick(radio('dataScope', 'none'));
+    expect(byTestId('unload-database-run-btn').disabled).toBe(true);
+    expect(byTestId('unload-database-blocked-reason').textContent).toBe(CM.unloadNeedsScope);
+
+    await pick(radio('dataScope', 'selected'));
+    expect(byTestId('unload-database-blocked-reason')).toBeNull();
+    const selectAll = [...container.querySelectorAll('label')]
+      .find(label => label.textContent.trim() === CM.selectAll).querySelector('input[type="checkbox"]');
+    await pick(selectAll);
+    expect(byTestId('unload-database-run-btn').disabled).toBe(true);
+    expect(byTestId('unload-database-blocked-reason').textContent).toBe(CM.unloadNeedsTables);
+  });
+
+  it('names a missing target directory', async () => {
+    await render();
+    await type(container.querySelector('input[name="targetDirectory"]'), '');
+    expect(byTestId('unload-database-run-btn').disabled).toBe(true);
+    expect(byTestId('unload-database-blocked-reason').textContent).toBe(CM.unloadNeedsTargetDirectory);
+  });
+});
+
+describe('a failed unload', () => {
+  it('shows the error CMS gave instead of a fixed checklist', async () => {
+    mocks.submitUnload.mockRejectedValue(Object.assign(new Error('Permission denied: /out'), { jobTerminalFailure: true }));
+    await render();
+    await click(byTestId('unload-database-run-btn'));
+    expect(container.textContent).toContain('Permission denied: /out');
+    expect(container.textContent).not.toContain(CM.thingsToCheck);
+    for (const line of CM.unloadDbGuidance) expect(container.textContent).not.toContain(line);
+    expect(byTestId('modal-status-retry-btn')).not.toBeNull();
+  });
+});
