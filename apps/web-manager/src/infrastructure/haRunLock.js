@@ -55,6 +55,7 @@ const ALLOWED_WHILE_RUNNING = [
   new RegExp(`^${HOST}/log/(view|snapshot)$`),
   new RegExp(`^${HOST}/file/checkfile$`),
   new RegExp(`^${HOST}/ha/heartbeat-list$`),
+  new RegExp(`^${HOST}/ha/applyinfo/(all|one)$`),
   new RegExp(`^${HOST}/cms-config/stat-dump/${HOST}/watcher/(start|stop)$`),
   // Reading runs (not a second start).
   new RegExp(`^${HOST}/ha/add-nodes/(check-connection|jobs|held|status)$`),

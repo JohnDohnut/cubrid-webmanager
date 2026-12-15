@@ -26,6 +26,8 @@ const cases = [
   ['post', `/${H}/log/view`, true],
   ['post', `/${H}/log/snapshot`, true],
   ['post', `/${H}/ha/heartbeat-list`, true],
+  ['post', `/${H}/ha/applyinfo/all`, true],
+  ['post', `/${H}/ha/applyinfo/one`, true],
   ['post', `/${H}/cms-config/stat-dump/demodb/watcher/start`, true],
   ['post', `/${H}/cms-config/stat-dump/demodb/watcher/stop`, true],
   ['post', `/${H}/ha/add-nodes/status`, true],
