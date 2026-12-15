@@ -758,7 +758,6 @@ export const CM = {
   operationInterrupted: 'Operation Interrupted',
   operationFailed: 'Operation Failed',
   operationComplete: 'Operation Complete',
-  transactionDropped: 'Transaction Dropped',
   copyCompleted: 'Copy completed',
   snapshotInProgress: 'Backup In Progress',
   backupDirectory: 'Backup Directory',
@@ -775,7 +774,6 @@ export const CM = {
   restoringDatabase: 'Restoring Database',
   reconstructingInstance: 'Restoring Database',
   restoreCompleted: 'Restore Completed',
-  recoveryFailed: 'Recovery Failed',
   restoreSubtitle: 'Restore the database from a backup',
   databaseMustBeStopped: 'Database must be stopped before restoration',
 
@@ -944,6 +942,10 @@ export const CM = {
   backupDbGuidance: [
     'Make sure the backup directory exists and is writable.',
     'A backup file with the same name may already exist at that path.',
+  ],
+  restoreFailed: 'Restore failed',
+  restoreOtherDbBackupGuidance: [
+    'This backup is of an earlier database with the same name. A deleted database\'s backups stay in the list unless "Delete Linked Backups" is chosen when deleting it.',
   ],
   restoreDbGuidance: [
     'The target database must be fully stopped before restoring.',
