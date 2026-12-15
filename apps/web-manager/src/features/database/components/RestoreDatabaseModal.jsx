@@ -5,6 +5,7 @@ import { dbKey } from '../dbKey';
 import { isOtherDatabaseBackupFailure } from '../restoreFailure';
 import { databaseJobApi } from '../databaseJobApi';
 import { useCmsJob } from '../../../infrastructure/hooks/useCmsJob';
+import { useConfirm } from '../../../infrastructure/hooks/useConfirm';
 import { getCmsJobLoadingSubtitle } from '../../../infrastructure/cmsJob/cmsJobUi';
 
 import { Icon } from '../../../components/ds/foundation/Icon';
@@ -142,6 +143,7 @@ export default function RestoreDatabaseModal() {
     isError
   } = useActionState();
   const { runJob, background, wasBackgrounded } = useCmsJob();
+  const confirm = useConfirm();
   const [jobStatus, setJobStatus] = useState(null);
   // The failed restore's backup is of an earlier database with the same name (-633).
   const [isOtherDbBackup, setIsOtherDbBackup] = useState(false);
@@ -460,6 +462,15 @@ export default function RestoreDatabaseModal() {
     }
     const recoverypathParam = formData.changeRestorePath ? formData.recoveryPath : 'none';
     const partialParam = formData.isPartial ? 'y' : 'n';
+
+    // restoredb replaces the database's data; nothing is sent unless confirmed.
+    const accepted = await confirm({
+      title: CM.restoreDatabase,
+      description: CM.confirmRestoreDbMsg(selectedDatabase),
+      confirmLabel: CM.restoreConfirmBtn,
+      variant: 'warning',
+    });
+    if (!accepted) return;
 
     startAction();
     try {
