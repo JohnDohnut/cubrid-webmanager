@@ -66,9 +66,22 @@ export const endLeftovers = (job) => ({
 });
 export const NO_LEFTOVERS = { lockNodes: [], backups: [], listeners: [] };
 /**
+ * Processes a cancelled start left starting (CMS left_starting and rollback_left_starting): space separated
+ * "<node>:<program>:<pid>[:<db>]", or "<node>:unknown" when CMS could not check the start command ended there.
+ */
+const startingList = (v) => nodeList(v).map((item) => {
+  const [node, program = '', pid = '', db = ''] = item.split(':');
+  return program === 'unknown' && !pid ? { key: item, node, unknown: true } : { key: item, node, program, pid, db, unknown: false };
+});
+/**
+ * The processes a run cancelled while a node's HA or DB start command ran left starting (CMS left_starting): CMS
+ * ended the command, not what it had already started; the next stop of that node ends them.
+ */
+export const runLeftStarting = (job) => startingList(job?.left_starting);
+/**
  * An undo cancelled on request (CMS ha_task takes a cancel during a rollback: rollback_cancelled): the step and node
  * it stopped at, the cleanup it left undone and the processes that were starting when it stopped (they may still
- * run). null for any other job. Lists are "; " separated.
+ * run, read as left_starting). null for any other job. The cleanup left undone is "; " separated.
  */
 export const rollbackCancelInfo = (job) => {
   if (job?.job_status !== 'rollback_cancelled') return null;
@@ -76,18 +89,9 @@ export const rollbackCancelInfo = (job) => {
     step: job.rollback_stopped_step ?? '',
     node: job.rollback_stopped_node ?? '',
     remaining: itemList(job.rollback_remaining, ';'),
-    leftStarting: itemList(job.rollback_left_starting, ';'),
+    leftStarting: startingList(job.rollback_left_starting),
   };
 };
-/**
- * The processes a run cancelled while a node's HA or DB start command ran left starting (CMS left_starting, space
- * separated "<node>:<program>:<pid>[:<db>]", or "<node>:unknown" when CMS could not check the command ended there):
- * CMS ended the command, not what it had already started; the next stop of that node ends them.
- */
-export const runLeftStarting = (job) => nodeList(job?.left_starting).map((item) => {
-  const [node, program = '', pid = '', db = ''] = item.split(':');
-  return program === 'unknown' && !pid ? { key: item, node, unknown: true } : { key: item, node, program, pid, db, unknown: false };
-});
 
 /** What a running job waits for, with no time limit (CMS waiting_for; its way out is Cancel), by our label key. */
 export const WAITING_FOR = {

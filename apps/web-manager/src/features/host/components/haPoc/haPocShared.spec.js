@@ -134,5 +134,9 @@ it('reads what a cancelled start command left starting, and an undo cancelled on
   expect(runLeftStarting({})).toEqual([]);
   expect(rollbackCancelInfo({ job_status: 'rollback_cancelled', rollback_stopped_step: 'restore', rollback_stopped_node: 'nodeB', rollback_remaining: 'a; b' }))
     .toEqual({ step: 'restore', node: 'nodeB', remaining: ['a', 'b'], leftStarting: [] });
+  expect(rollbackCancelInfo({ job_status: 'rollback_cancelled', rollback_left_starting: 'nodeB:cub_master:77 nodeC:unknown' }).leftStarting).toEqual([
+    { key: 'nodeB:cub_master:77', node: 'nodeB', program: 'cub_master', pid: '77', db: '', unknown: false },
+    { key: 'nodeC:unknown', node: 'nodeC', unknown: true },
+  ]);
   expect(rollbackCancelInfo({ job_status: 'rolled_back', rollback_cancelled: 'yes' })).toBeNull();
 });

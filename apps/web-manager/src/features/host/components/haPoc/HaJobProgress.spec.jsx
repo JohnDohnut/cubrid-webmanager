@@ -1040,13 +1040,14 @@ it('after an undo was cancelled: where it stopped, what it left, and the process
   const job = {
     uuid: 'u1', job_status: 'rollback_cancelled', phase: 'rollback', steps: [], log: '',
     rollback_stopped_step: 'Restore cubrid_ha.conf', rollback_stopped_node: 'nodeS1',
-    rollback_remaining: 'nodeS1: cubrid_ha.conf; nodeS1: databases.txt', rollback_left_starting: 'nodeS1: cub_server hadb',
+    rollback_remaining: 'nodeS1: cubrid_ha.conf; nodeS1: databases.txt', rollback_left_starting: 'nodeS1:cub_server:4120:hadb nodeS2:unknown',
   };
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM_KO.haSlavePoc} />));
   const q = (id) => container.querySelector(`[data-testid="${id}"]`);
   expect(q('ha-job-undo-cancelled-at').textContent).toBe('멈춘 곳: Restore cubrid_ha.conf · nodeS1');
   expect(q('ha-job-undo-cancelled-remaining').textContent).toContain('nodeS1: databases.txt');
-  expect(q('ha-job-undo-cancelled-starting').textContent).toContain('nodeS1: cub_server hadb');
+  expect([...q('ha-job-undo-cancelled-starting').querySelectorAll('span')].slice(1).map((x) => x.textContent))
+    .toEqual(['nodeS1: cub_server 4120 (hadb)', CM_KO.haSlavePoc.leftStartingUnknown('nodeS2')]);
   expect(q('ha-job-cancel').disabled).toBe(true);
 });
 

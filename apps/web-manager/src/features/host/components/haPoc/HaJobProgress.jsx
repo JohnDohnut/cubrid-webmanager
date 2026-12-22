@@ -318,6 +318,8 @@ export default function HaJobProgress({
   const findings = nodeFindings(job);
   const notes = jobNotes(job);
   const leftStarting = live ? [] : runLeftStarting(job);
+  // One process a cancelled start left starting (runLeftStarting, rollbackCancelInfo).
+  const startingText = (r) => (r.unknown ? L.leftStartingUnknown(r.node) : `${r.node}: ${r.program} ${r.pid}${r.db ? ` (${r.db})` : ''}`);
   const wait = live ? jobWait(job) : null;
   const box = 'flex flex-col gap-1 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10 text-13';
   return (
@@ -358,7 +360,7 @@ export default function HaJobProgress({
           {undoCancelled.leftStarting.length > 0 && (
             <div className="flex flex-col gap-0.5 text-rose-700 dark:text-rose-300" data-testid="ha-job-undo-cancelled-starting">
               <span className="font-semibold">{L.undoCancelledStarting}</span>
-              {undoCancelled.leftStarting.map((r) => <span key={r} className="font-mono break-all">{r}</span>)}
+              {undoCancelled.leftStarting.map((r) => <span key={r.key} className="font-mono break-all">{startingText(r)}</span>)}
             </div>
           )}
         </div>
@@ -369,7 +371,7 @@ export default function HaJobProgress({
           <span className="font-semibold">{L.leftStartingTitle}</span>
           {leftStarting.map((r) => (
             <span key={r.key} className="font-mono break-all">
-              {r.unknown ? L.leftStartingUnknown(r.node) : `${r.node}: ${r.program} ${r.pid}${r.db ? ` (${r.db})` : ''}`}
+              {startingText(r)}
             </span>
           ))}
         </div>
