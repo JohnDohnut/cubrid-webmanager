@@ -66,10 +66,10 @@ export const endLeftovers = (job) => ({
 });
 export const NO_LEFTOVERS = { lockNodes: [], backups: [], listeners: [] };
 /**
- * Processes a cancelled start left starting (CMS left_starting and rollback_left_starting): space separated
+ * Processes a cancelled start left starting (CMS left_starting and rollback_left_starting): "; " separated
  * "<node>:<program>:<pid>[:<db>]", or "<node>:unknown" when CMS could not check the start command ended there.
  */
-const startingList = (v) => nodeList(v).map((item) => {
+const startingList = (v) => itemList(v, ';').map((item) => {
   const [node, program = '', pid = '', db = ''] = item.split(':');
   return program === 'unknown' && !pid ? { key: item, node, unknown: true } : { key: item, node, program, pid, db, unknown: false };
 });
@@ -81,7 +81,7 @@ export const runLeftStarting = (job) => startingList(job?.left_starting);
 /**
  * An undo cancelled on request (CMS ha_task takes a cancel during a rollback: rollback_cancelled): the step and node
  * it stopped at, the cleanup it left undone and the processes that were starting when it stopped (they may still
- * run, read as left_starting). null for any other job. The cleanup left undone is "; " separated.
+ * run, read as left_starting). null for any other job. The cleanup left undone is "; " separated "<node> <undo> <args>".
  */
 export const rollbackCancelInfo = (job) => {
   if (job?.job_status !== 'rollback_cancelled') return null;
@@ -274,12 +274,13 @@ export function fullRestartPhases(steps) {
  * screen does not know never keeps the lock.
  */
 /** CMS's auto_rollback_result as the screen names it (undone labels). */
-const AUTO_ROLLBACK_RESULTS = { rolled_back: 'yes', rollback_failed: 'failed', rollback_blocked: 'blocked', not_run: 'notRun' };
+const AUTO_ROLLBACK_RESULTS = { rolled_back: 'yes', rollback_failed: 'failed', rollback_blocked: 'blocked', rollback_cancelled: 'cancelled', not_run: 'notRun' };
 
 /**
  * What a run's automatic undo did, from its status, or null: while it runs, for an undo asked afterwards
  * (action rollback), or with nothing to say. With auto_rollback yes, its auto_rollback_result: yes (rolled
- * back), failed, blocked (waits for a command that may still run), notRun (a failure it leaves alone, the
+ * back), failed, blocked (waits for a command that may still run), cancelled (stopped on request; an undo goes on
+ * with the rest), notRun (a failure it leaves alone, the
  * reason in auto_rollback_note). Without it, undone no: no (stopped where it failed, the changes stay).
  */
 export function undoneResult(job) {

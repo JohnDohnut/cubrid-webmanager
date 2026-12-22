@@ -13,7 +13,7 @@ import { stepTitle, todoLines, undoneResult } from './haPocShared';
 
 const UNDONE_STYLE = { yes: 'text-emerald-600', no: 'text-slate-600 dark:text-slate-300', notRun: 'text-amber-700 dark:text-amber-300' };
 // The automatic undo ran (whole or in part): no change list comes, and a cancel's "nothing was undone" no longer holds.
-const UNDO_RAN = new Set(['yes', 'failed', 'blocked']);
+const UNDO_RAN = new Set(['yes', 'failed', 'blocked', 'cancelled']);
 
 const cell = 'py-0.5 pr-6 align-top';
 
