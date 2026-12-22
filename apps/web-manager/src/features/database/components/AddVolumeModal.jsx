@@ -23,6 +23,7 @@ import { ModalStatusLoading,
 import { checkPositiveNumber } from '@api-interfaces';
 import { inputIssueText } from '../inputIssueText';
 import { useResetEffect } from '../../../infrastructure/hooks/useResetEffect';
+import { dbKey } from '../dbKey';
 
 const PURPOSE_OPTIONS = [
   {
@@ -53,6 +54,9 @@ export default function AddVolumeModal() {
   const { isAddVolumeModalOpen } = useSelector((state) => state.databaseUI, shallowEqual);
   const { selectedDatabase } = useSelector((state) => state.database, shallowEqual);
   const { selectedHostUid } = useSelector((state) => state.host, shallowEqual);
+  // The database's own page size (spacedb, from its space info); null until read. A volume added here is a data or
+  // temp volume, so it has pages of this size (not logpagesize).
+  const pageSize = useSelector((state) => Number(state.databaseMonitoring?.spaceInfo?.[dbKey(selectedHostUid, selectedDatabase)]?.pagesize) || null);
 
   const { 
     error, 
@@ -82,7 +86,8 @@ export default function AddVolumeModal() {
     setSizeMB(sizeUnit === 'GiB' ? parsed * 1024 : parsed);
   };
 
-  const numberOfPages = Math.floor(sizeMB * 1024 / 16);
+  // Shown as the number of pages; null (shown as "-") until the page size is read.
+  const numberOfPages = pageSize ? Math.floor((sizeMB * 1024 * 1024) / pageSize) : null;
   // addvoldb refuses 0 or less (util_cs.c addvoldb); there is no upper limit.
   const sizeIssue = checkPositiveNumber(sizeMB);
   useEffect(() => {
@@ -103,6 +108,12 @@ export default function AddVolumeModal() {
       fetchStatus();
     }
   }, [isAddVolumeModalOpen, selectedHostUid, selectedDatabase, resetAction]);
+  // The page size, when this database's space info has not been read yet.
+  useEffect(() => {
+    if (isAddVolumeModalOpen && selectedHostUid && selectedDatabase && !pageSize) {
+      dispatch(fetchDatabaseSpaceInfo({ hostUid: selectedHostUid, dbname: selectedDatabase }));
+    }
+  }, [isAddVolumeModalOpen, selectedHostUid, selectedDatabase, pageSize, dispatch]);
   useResetEffect(() => {
     if (isAddVolumeModalOpen && selectedHostUid && selectedDatabase) {
       setPurpose('data');
@@ -122,7 +133,9 @@ export default function AddVolumeModal() {
         volname: '',
         purpose,
         path,
-        numberofpages: numberOfPages.toString(),
+        // Not read by CMS (addvoldb takes size_need_mb); the server still asks for it. 16 KiB pages (the default)
+        // when the page size has not been read.
+        numberofpages: String(numberOfPages ?? Math.floor(sizeMB * 1024 / 16)),
         size_need_mb: `${sizeMB.toFixed(3)}(MB)`
       };
       const hostUid = selectedHostUid;
@@ -317,7 +330,7 @@ export default function AddVolumeModal() {
                 aria-labelledby="add-volume-page-count-label"
                 className="h-10 px-4 flex items-center justify-between bg-slate-50/50 dark:bg-white/2 border border-slate-100 dark:border-white/5 rounded-xl"
               >
-                <span className="text-15 font-medium font-mono text-slate-700 dark:text-slate-200 tabular-nums">{numberOfPages.toLocaleString()}</span>
+                <span className="text-15 font-medium font-mono text-slate-700 dark:text-slate-200 tabular-nums">{numberOfPages === null ? '-' : numberOfPages.toLocaleString()}</span>
                 <span className="text-12 text-slate-400 dark:text-slate-500">{CM.pagesLabel}</span>
               </output>
             </FormField>
