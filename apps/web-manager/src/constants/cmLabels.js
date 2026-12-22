@@ -1891,9 +1891,7 @@ export const CM = {
     sshLabels: { cause: 'Cause', todo: 'To do', detail: 'Detail', ownTodo: false },
     // CMS's error codes (the v5 list). CMS's own action line wins over these.
     sshCauses: {
-      confirm_node_restart: { cause: 'The node restarts were not agreed to', todo: 'Agree to them, or apply later by hand.' },
       confirm_full_restart: { cause: 'The full restart was not agreed to', todo: 'Agree to it, or restart later by hand.' },
-      config_change_refused: { cause: 'A change cannot be applied to a running group', todo: 'Use the node add or removal, or set the group up again.' },
       busy: { cause: 'Another HA job is running on this group', todo: 'Wait until it ends (or undo the one that stopped), then try again.' },
       repl_not_verified: { cause: 'The new node does not copy or apply the master\'s log', todo: 'Check its heartbeat status and the copylogdb and applylogdb error logs in $CUBRID/log.' },
       repl_not_caught_up: { cause: 'The new node did not catch up with the master in time', todo: 'Check the network and the copylogdb and applylogdb error logs in $CUBRID/log, or check again later with a longer wait.' },

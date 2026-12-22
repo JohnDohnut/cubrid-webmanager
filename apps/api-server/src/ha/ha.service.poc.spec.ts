@@ -478,7 +478,6 @@ describe('HaService HA node add POC', () => {
       task: 'ha_task',
       action: 'plan',
       job: 'restart',
-      scope: 'group',
       existing_nodes: [cmsNode('hasl1')],
       repl_verify_sec: '30',
       auto_rollback: 'no',
@@ -486,7 +485,7 @@ describe('HaService HA node add POC', () => {
     });
     cmsClient.postAuthenticated.mockClear();
     await service.restartGroup('user', 'h1', { action: 'run', existingNodes: [node('hasl1')], confirmFullRestart: true });
-    expect(sent()).toEqual(expect.objectContaining({ action: 'run', job: 'restart', scope: 'group', confirm_full_restart: 'yes', auto_rollback: 'no' }));
+    expect(sent()).toEqual(expect.objectContaining({ action: 'run', job: 'restart', confirm_full_restart: 'yes', auto_rollback: 'no' }));
     // The run is kept apart from node add runs, without passwords.
     expect(registry.add).toHaveBeenCalledWith('user', 'h1', expect.objectContaining({
       uuid: 'u1', action: 'run', newNodes: [], existingNodes: [{ host: 'hasl1', sshPort: 22, osUser: 'cubrid', hostKeyFingerprint: 'SHA256:hasl1' }],

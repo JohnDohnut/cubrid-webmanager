@@ -1962,9 +1962,7 @@ export const CM_KO = {
     sshLabels: { cause: '원인', todo: '할 일', detail: '상세', ownTodo: true },
     // CMS 오류 코드(v5 목록). CMS가 action을 주면 그것을 할 일로 씀.
     sshCauses: {
-      confirm_node_restart: { cause: '노드 재시작을 확인하지 않음', todo: '확인하거나 나중에 직접 적용함' },
       confirm_full_restart: { cause: '전체 재시작을 확인하지 않음', todo: '확인하거나 나중에 직접 재시작함' },
-      config_change_refused: { cause: '운영 중인 그룹에 적용할 수 없는 변경이 있음', todo: '노드 추가·제거나 다시 구성으로 진행함' },
       busy: { cause: '이 그룹에서 다른 HA 작업이 실행 중임', todo: '그 작업이 끝나거나 멈춘 작업을 되돌린 뒤 다시 시도함' },
       repl_not_verified: { cause: '새 노드가 Master 로그를 복사하거나 반영하지 않음', todo: '그 노드의 heartbeat 상태와 $CUBRID/log의 copylogdb·applylogdb 오류 로그를 확인함' },
       repl_not_caught_up: { cause: '새 노드가 시간 안에 Master를 따라잡지 못함', todo: '네트워크와 $CUBRID/log의 copylogdb·applylogdb 오류 로그를 확인하거나, 더 긴 대기 시간으로 나중에 다시 확인함' },

@@ -243,13 +243,13 @@ it('says the host is not in an HA group', async () => {
 
 it('shows at once a run found going on when the app opened, with its nodes from this host\'s list for an undo', async () => {
   mocks.heartbeat.mockResolvedValue(beat);
-  mocks.status.mockResolvedValue({ uuid: 'r9', job_status: 'running', phase: 'run', step_no: 2, step_count: 7, steps: [], output: '', waiting_for: 'master_db_start', waiting_sec: 120 });
+  mocks.status.mockResolvedValue({ uuid: 'r9', job_status: 'running', phase: 'run', step_no: 2, step_count: 7, steps: [], output: '', waiting_for: 'master_server', waiting_node: 'nodeA', waiting_sec: 120 });
   mocks.jobs.mockResolvedValue([{ uuid: 'r9', newNodes: [], existingNodes: [{ host: 'nodeB', sshPort: 22, osUser: 'cubrid', hostKeyFingerprint: 'SHA256:nodeB' }] }]);
   const onRunChange = vi.fn();
   await render({ resumeUuid: 'r9', onRunChange });
   expect(mocks.status).toHaveBeenCalledWith('h1', 'r9', Number.MAX_SAFE_INTEGER);
   expect(q('ha-restart-progress').textContent).toContain('Step 2 / 7');
-  expect(q('ha-restart-progress').textContent).toContain('Waiting for the Master DB to start (2 min so far)');
+  expect(q('ha-restart-progress').textContent).toContain("Waiting for the old master's DB server to run on nodeA (2 min so far)");
   expect(onRunChange).not.toHaveBeenCalled();
 
   mocks.status.mockResolvedValue({ uuid: 'r9', job_status: 'success', phase: 'done', steps: [], output: '' });
@@ -299,7 +299,7 @@ it('lists this host\'s restart runs left stopped, including a stalled full resta
   await render();
   const row = q('ha-restart-unfinished-a5');
   expect(row.textContent).toContain('nodeB');
-  expect(row.textContent).toContain('The old master did not become active');
+  expect(row.textContent).toContain('Stopped: another node tried to become master');
   expect(q('ha-restart-unfinished-a4')).toBeNull();
   await click([...row.querySelectorAll('button')].find((b) => b.textContent === 'Open'));
   expect(q('ha-restart-progress').textContent).toContain('stalled log');

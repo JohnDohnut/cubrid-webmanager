@@ -626,7 +626,7 @@ export class HaService extends BaseService {
   }
 
   /**
-   * POC (HA restart): plans or runs the full restart of the HA group (CMS ha_task, job restart, scope group). `plan`
+   * POC (HA restart): plans or runs the full restart of the HA group (CMS ha_task, job restart: always the whole group). `plan`
    * checks every node (checks, node_checks) and changes nothing; `run` stops every node, starts the old Master first
    * and then the others, and checks the replication. Nothing of the settings is written: what the user saved is read
    * by the restart. The full stop is agreed with run (confirm_full_restart).
@@ -640,7 +640,6 @@ export class HaService extends BaseService {
     if (busy) return busy;
     const res = await this.withLoginFailure(() => this.pocCall(userId, hostUid, this.taskRequest(request.action, {
       job: CMS_JOB.restart,
-      scope: 'group',
       existing_nodes: request.existingNodes.map((n) => this.nodeFields(n)),
       repl_verify_sec: request.replVerifySec === undefined ? undefined : String(request.replVerifySec),
       confirm_full_restart: yes(request.confirmFullRestart),
