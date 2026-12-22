@@ -21,6 +21,7 @@ import {
   ModalStatusError 
 } from '../../../components/ds/feedback/ActionStatus';
 import { useCM } from '../../../constants/useCM';
+import AllowedDbDirsNotice from './AllowedDbDirsNotice';
 import { newDbNameIssue, takenDbNames } from '../newDbNameIssue';
 import { useFreshDbList } from '../useFreshDbList';
 import { inputIssueText } from '../inputIssueText';
@@ -405,6 +406,7 @@ export default function CopyDatabaseModal() {
         </div>
       }
     >
+      <AllowedDbDirsNotice hostUid={selectedHostUid} className="mb-4" />
       <div className="space-y-5">
         {/* Source Database Group */}
         <div>

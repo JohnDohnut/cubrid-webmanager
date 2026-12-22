@@ -1046,6 +1046,8 @@ export const CM = {
   scalingFailed: 'Failed to Add Volume',
   privilegedOperation: 'Note',
   addVolumeNote: 'The database must be running to add a volume. Ensure the volume path has write permissions.',
+  allowedDbDirsNotice: "DB paths must be under allowed_db_dirs in the host's cm.conf:",
+  dontShowAgain: "Don't show again",
   extendDiskCapacity: (db) => `Add volume to ${db}`,
   historyForDatabase: (db) => `History for database: ${db}`,
   globalBackupHistory: 'Global Backup History',

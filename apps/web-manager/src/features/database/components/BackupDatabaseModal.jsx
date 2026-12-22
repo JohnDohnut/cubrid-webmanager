@@ -26,6 +26,7 @@ import { ModalStatusLoading,
   ModalStatusError 
 } from '../../../components/ds/feedback/ActionStatus';
 import { useCM } from '../../../constants/useCM';
+import AllowedDbDirsNotice from './AllowedDbDirsNotice';
 import { InfoBanner } from '../../../components/ds/foundation/InfoBanner';
 import { useResetEffect } from '../../../infrastructure/hooks/useResetEffect';
 
@@ -440,6 +441,7 @@ export default function BackupDatabaseModal() {
         </div>
       }
     >
+      <AllowedDbDirsNotice hostUid={selectedHostUid} className="mb-4" />
       <CaDialogTabs tabs={tabs} activeTab={activeTab} onChange={setActiveTab} />
     </Modal>
   );

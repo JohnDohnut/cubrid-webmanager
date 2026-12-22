@@ -1381,6 +1381,8 @@ export const CM_KO = {
   calculating: '계산 중',
   addVolumeSuccessMessage: (volName, db) => volName ? `볼륨 "${volName}"이(가) ${db}에 추가되었습니다.` : `${db}에 볼륨이 추가되었습니다.`,
   addVolumeNote: '볼륨을 추가하려면 데이터베이스가 실행 중이어야 합니다. 볼륨 경로에 쓰기 권한이 있는지 확인하세요.',
+  allowedDbDirsNotice: 'DB 경로는 호스트 cm.conf의 allowed_db_dirs 아래만 쓸 수 있습니다:',
+  dontShowAgain: '다시 보지 않음',
 
   restoreErrorFallback: '복구 중 예기치 않은 오류가 발생했습니다.',
   recoveryPathPlaceholder: '기본값: 원래 위치',

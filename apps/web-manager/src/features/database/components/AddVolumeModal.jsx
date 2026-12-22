@@ -6,6 +6,7 @@ import { useCmsJob } from '../../../infrastructure/hooks/useCmsJob';
 import { getCmsJobLoadingSubtitle } from '../../../infrastructure/cmsJob/cmsJobUi';
 import { databaseApi } from '../databaseApi';
 import { useCM } from '../../../constants/useCM';
+import AllowedDbDirsNotice from './AllowedDbDirsNotice';
 
 import { Icon } from '../../../components/ds/foundation/Icon';
 import { Modal } from '../../../components/ds/layout/Modal';
@@ -221,6 +222,7 @@ export default function AddVolumeModal() {
         </div>
       }
     >
+      <AllowedDbDirsNotice hostUid={selectedHostUid} className="mb-4" />
       <div className="space-y-7 animate-in fade-in duration-200">
         
         <div className="flex items-center justify-between gap-4 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/4 px-4 py-3">

@@ -36,6 +36,7 @@ import { ModalStatusLoading,
   ModalStatusError 
 } from '../../../components/ds/feedback/ActionStatus';
 import { useCM } from '../../../constants/useCM';
+import AllowedDbDirsNotice from './AllowedDbDirsNotice';
 import { failureText } from '../../../infrastructure/errors/serverErrorText';
 import {
   MAX_GENERAL_VOLUME_SIZE_MB,
@@ -573,6 +574,7 @@ export default function CreateDatabaseModal() {
         </div>
       }
     >
+      <AllowedDbDirsNotice hostUid={selectedHostUid} className="mb-4" />
       <div className="space-y-0">
         {/* Step Track */}
         <div className="mb-6">

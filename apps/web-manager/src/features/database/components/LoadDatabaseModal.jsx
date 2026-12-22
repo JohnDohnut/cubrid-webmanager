@@ -8,6 +8,7 @@ import { databaseJobApi } from '../databaseJobApi';
 import { useCmsJob } from '../../../infrastructure/hooks/useCmsJob';
 import { getCmsJobLoadingSubtitle } from '../../../infrastructure/cmsJob/cmsJobUi';
 import { useCM } from '../../../constants/useCM';
+import AllowedDbDirsNotice from './AllowedDbDirsNotice';
 import LoadResultView from './LoadResultView';
 
 import LoadConfigSection from './load/LoadConfigSection';
@@ -466,6 +467,7 @@ export default function LoadDatabaseModal() {
         </div>
       }
     >
+      <AllowedDbDirsNotice hostUid={selectedHostUid} className="mb-4" />
       <div className="space-y-6">
         {isActive && (
           <div className="p-3 bg-amber-500/10 border border-amber-500/20 rounded-xl flex items-center gap-2.5 text-amber-700 dark:text-amber-400 text-xs">

@@ -6,6 +6,7 @@ import { fetchBrokerList } from '../broker/brokerSlice';
 import { flattenHostsFromGroups, findGroupIdForHost } from './hostGroupUtils';
 import { HA_NODE_STEP } from './haNodeStep';
 import { hostLoginErrorMessage } from './hostLoginError';
+import { fetchAllowedDbDirs } from './fetchAllowedDbDirs';
 import { getCM, getStoredLocale } from '../../constants/useCM';
 import { findHaPeersNeedingMerge,
   findRegisteredHaPeersInSameGroup,
@@ -28,6 +29,7 @@ function purgeHostClientState(state, hostUid) {
   state.authorizedHosts = state.authorizedHosts.filter((uid) => uid !== hostUid);
   delete state.haInfo[hostUid];
   delete state.hostEnvs[hostUid];
+  if (state.allowedDbDirs) delete state.allowedDbDirs[hostUid];
   delete state.hostAuthErrors[hostUid];
   if (state.hostNotResponding?.[hostUid]) delete state.hostNotResponding[hostUid];
   state.loggingInHosts = (state.loggingInHosts ?? []).filter((uid) => uid !== hostUid);
@@ -70,6 +72,9 @@ function applyHostGroupsResponse(state, hostGroups) {
   }
   for (const uid of Object.keys(state.hostEnvs)) {
     if (!validUids.has(uid)) delete state.hostEnvs[uid];
+  }
+  for (const uid of Object.keys(state.allowedDbDirs ?? {})) {
+    if (!validUids.has(uid)) delete state.allowedDbDirs[uid];
   }
   for (const uid of Object.keys(state.hostAuthErrors)) {
     if (!validUids.has(uid)) delete state.hostAuthErrors[uid];
@@ -388,6 +393,8 @@ export const refreshServerList = createAsyncThunk(
     const { authorizedHosts } = getState().host;
     await Promise.all(authorizedHosts.map((hostUid) => dispatch(refreshHaInfo(hostUid))));
     await Promise.all(authorizedHosts.map((hostUid) => dispatch(fetchHostEnv(hostUid))));
+    // cm.conf may have changed too: the next allowed_db_dirs notice reads it again.
+    authorizedHosts.forEach((hostUid) => dispatch(forgetAllowedDbDirs(hostUid)));
     return true;
   }
 );
@@ -487,6 +494,8 @@ const initialState = {
   // or a host the user disconnected in this tab would come back as connected.
   authorizedHostsHydrated: false,
   hostEnvs: {}, // Cache of environment info (version, paths, etc) indexed by hostUid
+  // allowed_db_dirs of cm.conf by hostUid: 'loading', a list, or null when the read failed.
+  allowedDbDirs: {},
   haInfo: JSON.parse(localStorage.getItem('cubrid_ha_info') || '{}'), // Cache of HA info (isHA, currentNodeType, haNodes) indexed by hostUid
   suggestedHaNodes: [],
   suggestedHaGroupId: null,
@@ -578,6 +587,7 @@ const hostSlice = createSlice({
       // Reset specific host data. Its HA role is only known while connected;
       // the next login reads it again.
       delete state.hostEnvs[hostUid];
+      if (state.allowedDbDirs) delete state.allowedDbDirs[hostUid];
       delete state.haInfo[hostUid];
       syncHaInfoStorage(state);
       if (state.hostAuthErrors[hostUid]) delete state.hostAuthErrors[hostUid];
@@ -648,6 +658,10 @@ const hostSlice = createSlice({
       state.isManageGroupMembersModalOpen = false;
       state.groupToEditId = null;
       state.groupToEditName = null;
+    },
+    // cm.conf was saved: read allowed_db_dirs again when a notice needs it.
+    forgetAllowedDbDirs: (state, action) => {
+      if (state.allowedDbDirs) delete state.allowedDbDirs[action.payload];
     },
     openServerVersionModal: (state, action) => {
       state.isServerVersionModalOpen = true;
@@ -1069,6 +1083,19 @@ const hostSlice = createSlice({
         const hostUid = action.meta.arg;
         if (state.hostEnvs[hostUid] === undefined) state.hostEnvs[hostUid] = null;
       })
+      .addCase(fetchAllowedDbDirs.pending, (state, action) => {
+        state.allowedDbDirs ??= {};
+        state.allowedDbDirs[action.meta.arg] = 'loading';
+      })
+      // A read forgotten while it ran (a disconnect, a cm.conf save) is dropped.
+      .addCase(fetchAllowedDbDirs.fulfilled, (state, action) => {
+        const { hostUid, dirs } = action.payload;
+        if (state.allowedDbDirs?.[hostUid] === 'loading') state.allowedDbDirs[hostUid] = dirs;
+      })
+      .addCase(fetchAllowedDbDirs.rejected, (state, action) => {
+        const hostUid = action.meta.arg;
+        if (state.allowedDbDirs?.[hostUid] === 'loading') state.allowedDbDirs[hostUid] = null;
+      })
       // CMS Users fetching
       .addCase(fetchCmsUsers.pending, (state, action) => {
         state.cmsUsersLoading[action.meta.arg] = true;
@@ -1156,6 +1183,7 @@ export const {
   closeManageGroupMembersModal,
   openServerVersionModal,
   closeServerVersionModal,
+  forgetAllowedDbDirs,
   setSuggestedHaNodes,
   setSuggestedHaGroupId,
   clearSuggestedHaNodes,

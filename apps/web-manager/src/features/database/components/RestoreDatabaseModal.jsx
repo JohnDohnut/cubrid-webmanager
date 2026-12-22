@@ -24,6 +24,7 @@ import { ModalStatusLoading,
 } from '../../../components/ds/feedback/ActionStatus';
 import { StatusBadge } from '../../../components/ds/foundation/StatusBadge';
 import { useCM } from '../../../constants/useCM';
+import AllowedDbDirsNotice from './AllowedDbDirsNotice';
 import { CaDialogField,
   CaDialogFieldGrid,
   CaDialogGroup,
@@ -557,6 +558,7 @@ export default function RestoreDatabaseModal() {
         </div>
       }
     >
+      <AllowedDbDirsNotice hostUid={selectedHostUid} className="mb-4" />
       <div className="space-y-4 pb-2 text-left">
         {validationError && (
           <div className="mb-2 p-2.5 bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-13 rounded-xl flex items-center gap-2 animate-in fade-in duration-200">

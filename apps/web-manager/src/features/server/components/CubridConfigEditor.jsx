@@ -1,7 +1,7 @@
 import React, { lazy, useState, useEffect, useCallback, useRef } from 'react';
 import { useDispatch, useSelector, shallowEqual } from 'react-redux';
 import { hostApi } from '../../host/hostApi';
-import { fetchHostEnv } from '../../host/hostSlice';
+import { fetchHostEnv, forgetAllowedDbDirs } from '../../host/hostSlice';
 import { showStatusModal, setTabDirty } from '../../layout/layoutSlice';
 import { Icon } from '../../../components/ds/foundation/Icon';
 import { Spinner } from '../../../components/ds/foundation/Spinner';
@@ -130,6 +130,8 @@ export default function CubridConfigEditor({ hostUid, confname }) {
       const result = await hostApi.setHostConfig(hostUid, payload);
       const warnings = confSaveWarnings(result);
       originalContentRef.current = content;
+      // The DB action modals' allowed_db_dirs notice reads cm.conf again.
+      if (confname === 'cmconf') dispatch(forgetAllowedDbDirs(hostUid));
       setHasChanges(false);
       dispatch(setTabDirty({ tabId, isDirty: false }));
       dispatch(showStatusModal({ type: 'success', title: CM.configSaved, message: CM.configUpdatedMsg(confname), ...(warnings.length > 0 ? { guidance: warnings } : {}) }));
