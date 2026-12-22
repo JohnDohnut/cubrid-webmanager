@@ -15,6 +15,7 @@ import { TimePicker } from '../../../components/ds/forms/TimePicker';
 import { Toggle } from '../../../components/ds/forms/Toggle';
 import { Typography } from '../../../components/ds/foundation/Typography';
 import { InfoBanner } from '../../../components/ds/foundation/InfoBanner';
+import AllowedDbDirsNotice from './AllowedDbDirsNotice';
 import { useActionState } from '../../../infrastructure/hooks/useActionState';
 import { ModalStatusLoading,
   ModalStatusSuccess, 
@@ -301,6 +302,8 @@ export default function EditBackupPlanModal() {
       }
     >
       <div className="space-y-7 animate-in fade-in duration-200">
+        {/* The backup path is checked against allowed_db_dirs at each run (CMS 11.5.0 and later). */}
+        <AllowedDbDirsNotice hostUid={selectedHostUid} />
         <FormSection title={CM.destination}>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input label={CM.planIdLabel} value={formData.backupId} disabled icon="badge" />

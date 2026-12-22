@@ -33,6 +33,7 @@ vi.mock('../../../infrastructure/hooks/useCmsJobs', () => ({ useCmsJobs: () => (
 import AddBackupPlanModal from './AddBackupPlanModal';
 import EditBackupPlanModal from './EditBackupPlanModal';
 import BackupDatabaseModal from './BackupDatabaseModal';
+import { hideAllowedDbDirsNotice } from '../allowedDbDirs';
 
 let container;
 let root;
@@ -50,7 +51,7 @@ afterEach(async () => {
   delete globalThis.IS_REACT_ACT_ENVIRONMENT;
 });
 
-const render = async (ui, { running, ha = false }) => {
+const render = async (ui, { running, ha = false, host = {} }) => {
   const state = {
     databaseUI: { isAddBackupPlanModalOpen: true, isEditBackupPlanModalOpen: true, isBackupDatabaseModalOpen: true, selectedBackupId: 'p1' },
     database: {
@@ -60,7 +61,7 @@ const render = async (ui, { running, ha = false }) => {
       haDbNamesByHost: ha ? { h1: ['demodb'] } : {},
     },
     databaseOperation: { backupDbInfo: {} },
-    host: { selectedHostUid: 'h1' },
+    host: { selectedHostUid: 'h1', ...host },
     user: { preferences: { uiLocale: 'en' } },
     layout: { statusModal: { isOpen: false } },
   };
@@ -242,5 +243,25 @@ describe('backing up an HA database now', () => {
   it('runs a stopped non-HA database as before', async () => {
     await render(<BackupDatabaseModal />, { running: false });
     expect(run().disabled).toBe(false);
+  });
+});
+
+describe('allowed_db_dirs in the backup plan windows', () => {
+  const V115 = 'CUBRID 11.5.0 (11.5.0.0001-abcdef) (64bit release build for Linux)';
+  const host = { hostEnvs: { h1: { CUBRIDVER: V115 } }, allowedDbDirs: { h1: ['/data', '/backup'] } };
+  const notice = () => container.querySelector('[data-testid="allowed-db-dirs-notice"]');
+  afterEach(() => localStorage.clear());
+
+  it.each([['new', AddBackupPlanModal], ['edit', EditBackupPlanModal]])('%s plan: lists the folders a CMS 11.5.0 or later takes', async (_name, Window) => {
+    mocks.schedules = plan('ON');
+    await render(<Window />, { running: true, host });
+    expect(notice().textContent).toContain('/data');
+    expect(notice().textContent).toContain('/backup');
+  });
+
+  it('is not shown after "Don\'t show again", which the other path windows share', async () => {
+    hideAllowedDbDirsNotice();
+    await render(<AddBackupPlanModal />, { running: true, host });
+    expect(notice()).toBeNull();
   });
 });

@@ -12,7 +12,7 @@ import {
 
 /**
  * One line in a DB action modal that takes a path (create, add volume,
- * rename, copy, backup, restore, unload, load): CMS 11.5.0 and later
+ * rename, copy, backup, restore, unload, load, backup plan): CMS 11.5.0 and later
  * refuses paths outside allowed_db_dirs of its cm.conf. Shows the list as
  * written in cm.conf. Not shown for an older CMS, when cm.conf cannot be
  * read, or after "Don't show again".
