@@ -208,7 +208,7 @@ const fullPlan = {
   full_restart: {
     needed: true, chosen: true,
     reasons: [{ host: 'nodeA', reasons: ['hosts_added', 'use_user_hosts_changed'] }],
-    stop_order: ['nodeB', 'nodeA'], start_order: ['nodeA', 'nodeX1', 'nodeB'], rollback_restarts_group: true, master_active_idle_sec: 60,
+    stop_order: ['nodeB', 'nodeA'], start_order: ['nodeA', 'nodeX1', 'nodeB'], rollback_restarts_group: true,
     nodes: [{ host: 'nodeA', broker: true, manager: true, gateway: false, other_databases: ['demodb'] }, { host: 'nodeB', broker: false, manager: true, gateway: true, other_databases: [] }],
   },
   service_heartbeat: { setting: 'yes', nodes: [

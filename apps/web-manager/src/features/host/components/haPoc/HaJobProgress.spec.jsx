@@ -57,8 +57,12 @@ it('says what a running job waits for, on which node and for how long, the DB bo
   const job = { uuid: 'u1', job_status: 'running', phase: 'run', step_no: 5, step_count: 9, waiting_for: 'master_active', waiting_node: 'nodeA', waiting_sec: 754, steps: [], log: '' };
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM_KO.haSlavePoc} />));
   expect(waiting().textContent).toBe('nodeA가 active가 되기를 대기 중(경과 12분)');
-  await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...job, waiting_for: 'start_command', boot_state: 'recovering', recovery_percent: '37' }} setJob={() => {}} L={CM.haSlavePoc} />));
-  expect(waiting().textContent).toBe('Waiting for the HA and DB start command to end on nodeA (12 min so far) · DB recovering 37%');
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...job, waiting_for: 'start_command', boot_state: 'recovering', recovery_percent: 37, recovery_phase: 'UNDO' }} setJob={() => {}} L={CM.haSlavePoc} />));
+  expect(waiting().textContent).toBe('Waiting for the HA and DB start command to end on nodeA (12 min so far) · DB recovering UNDO 37%');
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...job, waiting_for: 'master_server', boot_state: 'none' }} setJob={() => {}} L={CM.haSlavePoc} />));
+  expect(waiting().textContent).toBe("Waiting for the old master's DB server to run on nodeA (12 min so far) · DB server not started yet");
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...job, waiting_for: 'ha_start', boot_state: 'unknown' }} setJob={() => {}} L={CM.haSlavePoc} />));
+  expect(waiting().textContent).toBe('Waiting for the HA start to end on nodeA (12 min so far) · DB state unknown (no answer from the node this time)');
   // A wait this screen has no name for still shows, as a wait.
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...job, waiting_for: 'new_wait' }} setJob={() => {}} L={CM.haSlavePoc} />));
   expect(waiting().textContent).toBe('Waiting on nodeA (12 min so far)');
@@ -1047,11 +1051,11 @@ it('after an undo was cancelled: where it stopped, what it left, and the process
 });
 
 it('lists what a run cancelled during a start command left starting, once it ended', async () => {
-  const job = { uuid: 'u9', action: 'run', job_status: 'cancelled', phase: 'done', steps: [], log: '', left_starting: 'nodeA cub_server hadb; nodeA cub_master' };
+  const job = { uuid: 'u9', action: 'run', job_status: 'cancelled', phase: 'done', steps: [], log: '', left_starting: 'nodeA:cub_master:4101 nodeA:cub_server:4120:hadb nodeB:unknown' };
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} />));
   const box = container.querySelector('[data-testid="ha-job-left-starting"]');
   expect([...box.querySelectorAll('span')].map((x) => x.textContent))
-    .toEqual([CM.haSlavePoc.leftStartingTitle, 'nodeA cub_server hadb', 'nodeA cub_master']);
+    .toEqual([CM.haSlavePoc.leftStartingTitle, 'nodeA: cub_master 4101', 'nodeA: cub_server 4120 (hadb)', CM.haSlavePoc.leftStartingUnknown('nodeB')]);
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...job, job_status: 'running', phase: 'run' }} setJob={() => {}} L={CM.haSlavePoc} />));
   expect(container.querySelector('[data-testid="ha-job-left-starting"]')).toBeNull();
 });

@@ -80,15 +80,16 @@ export const rollbackCancelInfo = (job) => {
   };
 };
 /**
- * The processes a run cancelled while a node's HA or DB start command ran left starting (CMS left_starting, "; "
- * separated "node process"): CMS ended the command, not what it had already started; the next undo stops them first.
+ * The processes a run cancelled while a node's HA or DB start command ran left starting (CMS left_starting, space
+ * separated "<node>:<program>:<pid>[:<db>]", or "<node>:unknown" when CMS could not check the command ended there):
+ * CMS ended the command, not what it had already started; the next stop of that node ends them.
  */
-export const runLeftStarting = (job) => itemList(job?.left_starting, ';');
+export const runLeftStarting = (job) => nodeList(job?.left_starting).map((item) => {
+  const [node, program = '', pid = '', db = ''] = item.split(':');
+  return program === 'unknown' && !pid ? { key: item, node, unknown: true } : { key: item, node, program, pid, db, unknown: false };
+});
 
-/**
- * What a running job waits for, with no time limit (CMS waiting_for; its way out is Cancel), by our label key. The
- * CMS names are not settled yet: this is the one place that names them.
- */
+/** What a running job waits for, with no time limit (CMS waiting_for; its way out is Cancel), by our label key. */
 export const WAITING_FOR = {
   master_server: 'masterServer',
   master_active: 'masterActive',
@@ -96,11 +97,18 @@ export const WAITING_FOR = {
   start_command: 'startCommand',
   promoted_active: 'promotedActive',
 };
-/** The DB boot states CMS gives while it waits for a DB to start (boot_state), by our label key. */
-const BOOT_STATES = { starting: 'starting', recovering: 'recovering', recovered: 'recovered', registered: 'registered' };
+/**
+ * The DB boot states CMS gives while it waits for a DB to start (boot_state), by our label key: none (no DB server
+ * process yet), starting, recovering, recovered (not yet registered), registered, unknown (the node gave no answer
+ * this time).
+ */
+const BOOT_STATES = { none: 'none', starting: 'starting', recovering: 'recovering', recovered: 'recovered', registered: 'registered', unknown: 'unknown' };
+/** The recovery phases CMS gives with the recovery percent (recovery_phase). */
+const RECOVERY_PHASES = new Set(['REDO', 'UNDO']);
 /**
  * A running job's wait, or null: what it waits for (our label key; `other` for a name this screen does not know),
- * the node, the minutes so far, the DB's boot state (our key) and its recovery percent (only when the node tells it).
+ * the node, the minutes so far, the DB's boot state (our key), and its recovery percent and phase (REDO or UNDO; only
+ * when the node logs its recovery progress).
  */
 export const jobWait = (job) => {
   if (!job?.waiting_for) return null;
@@ -111,6 +119,7 @@ export const jobWait = (job) => {
     minutes: Math.floor((Number(job.waiting_sec) || 0) / 60),
     boot: BOOT_STATES[job.boot_state] ?? null,
     percent: job.recovery_percent !== undefined && job.recovery_percent !== '' && Number.isFinite(percent) ? Math.min(100, Math.max(0, Math.round(percent))) : null,
+    phase: RECOVERY_PHASES.has(job.recovery_phase) ? job.recovery_phase : null,
   };
 };
 /**
