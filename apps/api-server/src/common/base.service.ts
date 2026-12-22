@@ -36,6 +36,15 @@ export abstract class BaseService {
   }
 
   /**
+   * executeCmsRequest bound to one user and host, for helpers that send
+   * several CMS tasks in a row.
+   */
+  protected sendCms(userId: string, hostUid: string) {
+    return <TRequest extends Omit<BaseCmsRequest, 'token'>, TResponse>(cmsRequest: TRequest) =>
+      this.executeCmsRequest<TRequest, TResponse>(userId, hostUid, cmsRequest);
+  }
+
+  /**
    * Executes a CMS API request with common error handling.
    * Handles host lookup, URL construction, authentication, and error checking.
    * Automatically adds token to the request.

@@ -429,6 +429,13 @@ export const addCmsUser = createAsyncThunk(
       const userlist = (response.userlist || []).flatMap(item => item.user || item);
       return { hostUid, userlist };
     } catch (err) {
+      // The account was made but its permissions were not saved: saving
+      // again is an update.
+      const apiData = err?.response?.data;
+      const reason = apiData?.data?.reason ?? apiData?.reason;
+      if (reason === 'PERMISSIONS_NOT_SAVED') {
+        return rejectWithValue({ message: requestErrorText(err), permissionsNotSaved: true });
+      }
       return rejectWithValue(requestErrorText(err));
     }
   }

@@ -27,6 +27,15 @@ import {
 import { useCM } from '../../../constants/useCM';
 import { useResetEffect } from '../../../infrastructure/hooks/useResetEffect';
 
+const authFields = (form) => ({
+  targetid: form.targetid,
+  casauth: form.casauth,
+  dbcreate: form.dbcreate,
+  statusmonitorauth: form.statusmonitorauth,
+});
+// A rejected thunk gives its text; anything else, its message.
+const saveErrorText = (err) => (typeof err === 'string' ? err : err?.message);
+
 export default function EditCMSUserModal() {
   const CM = useCM();
   const AUTH_OPTIONS = [
@@ -54,6 +63,9 @@ export default function EditCMSUserModal() {
   const isAdmin = isEditMode && username === 'admin';
   // The CMS account this app logs in to the host with.
   const hostLoginId = useSelector((state) => state.host.hosts?.find((h) => h.uid === hostUid)?.id);
+  // An account this window made whose permissions failed to save: saving
+  // again sends only the permissions.
+  const [createdId, setCreatedId] = useState(null);
   const [askPasswordOnClose, setAskPasswordOnClose] = useState(false);
 
   const {
@@ -84,6 +96,7 @@ export default function EditCMSUserModal() {
   useResetEffect(() => {
     if (isOpen) {
       setChangePassword(false);
+      setCreatedId(null);
       if (isEditMode && editUser) {
         const id = editUser.id || editUser.name || editUser['@id'] || editUser.targetid || '';
         const cas = editUser.casauth || editUser['@casauth'] || 'none';
@@ -117,6 +130,21 @@ export default function EditCMSUserModal() {
   const passwordMismatch = settingPassword && formData.password !== formData.confirmPassword;
   const canSave = formData.targetid && !passwordProblem && !passwordMismatch;
 
+  // The host saves a new account in two steps (the account with its
+  // permission bits, then the three fields); when only the first went
+  // through, saving again sends only the permissions.
+  const addUser = async () => {
+    try {
+      await dispatch(addCmsUser({
+        hostUid,
+        payload: { ...authFields(formData), password: formData.password },
+      })).unwrap();
+    } catch (err) {
+      if (err?.permissionsNotSaved) setCreatedId(formData.targetid);
+      throw err;
+    }
+  };
+
   const handleSave = async () => {
     if (!canSave) return;
     startAction();
@@ -144,22 +172,17 @@ export default function EditCMSUserModal() {
         // window closes, rather than keep or quietly replace it.
         setAskPasswordOnClose(changePassword && formData.targetid === hostLoginId);
         endSuccess(CM.userUpdatedSuccessMsg(formData.targetid));
+      } else if (createdId === formData.targetid) {
+        await dispatch(updateCmsUser({ hostUid, payload: { ...authFields(formData), dbauth: [] } })).unwrap();
+        setCreatedId(null);
+        endSuccess(CM.userCreatedSuccessMsg(formData.targetid));
       } else {
-        await dispatch(addCmsUser({
-          hostUid,
-          payload: {
-            targetid: formData.targetid,
-            password: formData.password,
-            casauth: formData.casauth,
-            dbcreate: formData.dbcreate,
-            statusmonitorauth: formData.statusmonitorauth,
-          }
-        })).unwrap();
+        await addUser();
         endSuccess(CM.userCreatedSuccessMsg(formData.targetid));
       }
       dispatch(fetchCmsUsers(hostUid));
     } catch (err) {
-      endError(err?.message || CM.synchronizationFailed);
+      endError(saveErrorText(err) || CM.synchronizationFailed);
     }
   };
 
@@ -185,7 +208,7 @@ export default function EditCMSUserModal() {
 
   if (isError) return (
     <Modal isOpen title={CM.error} icon="error" iconVariant="danger" onClose={resetAction} maxWidth="500px">
-      <ModalStatusError title={CM.failure} error={actionError} guidance={CM.cmsUserGuidance} onRetry={handleSave} onCancel={resetAction} />
+      <ModalStatusError title={CM.failure} message={createdId === formData.targetid && !isEditMode ? CM.cmsUserPermissionsNotSaved(createdId) : undefined} error={actionError} guidance={CM.cmsUserGuidance} onRetry={handleSave} onCancel={resetAction} />
     </Modal>
   );
 

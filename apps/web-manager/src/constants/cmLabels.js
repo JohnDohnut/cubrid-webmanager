@@ -2145,6 +2145,7 @@ export const CM = {
   dbUserPasswordChangedMsg: (username) => `Password for user @${username} was changed.`,
   dbUserPasswordKeptMsg: (username) => `Password for user @${username} was left unchanged.`,
   userCreatedSuccessMsg: (username) => `User @${username} successfully created.`,
+  cmsUserPermissionsNotSaved: (username) => `User @${username} was created, but its permissions were not saved. Retry saves only the permissions.`,
   synchronizationFailed: 'Failed to save changes.',
   savingChanges: 'Saving Changes',
   creatingUser: 'Creating User',

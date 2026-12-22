@@ -2,6 +2,7 @@ import { CmsHttpsClientService } from '@cms-https-client/cms-https-client.servic
 import { BaseService, HandleCmsErrors } from '@common';
 import { CmsJobLockService } from '@cms-job/cms-job-lock.service';
 import { assertCmsAdminHost } from '../cms-user/cms-admin';
+import { addCmsUserBoth, updateCmsUserBoth } from '../cms-user/cms-user-save';
 import { CmsError } from '@error/cms/cms-error';
 import { CmsErrorCode } from '@error/cms/cms-error-code';
 import { DatabaseError } from '@error/database/database-error';
@@ -19,7 +20,6 @@ import {
   UpdateDbmtUserRequest,
 } from '@api-interfaces';
 import {
-  AddDbmtUserCmsRequest,
   BaseCmsRequest,
   BaseCmsResponse,
   BrokerStatusEntry,
@@ -30,13 +30,10 @@ import {
   HandleBrokerCmsRequest,
   StartAllBrokersCmsRequest,
   StopAllBrokersCmsRequest,
-  UpdateDbmtUserCmsRequest,
 } from '@type';
 import {
-  AddDbmtUserCmsResponse,
   StartAllBrokersCmsResponse,
   StopAllBrokersCmsResponse,
-  UpdateDbmtUserCmsResponse,
 } from '@type/cms-response';
 
 /**
@@ -84,7 +81,7 @@ export class BrokerService extends BaseService {
 
   /**
    * Add a DBMT (CMS) user on the host.
-   * CMS task: adddbmtuser.
+   * CMS tasks: adddbmtuser_new (authority bits), then updatedbmtuser (old fields).
    */
   @HandleCmsErrors()
   async addDbmtUser(
@@ -93,19 +90,7 @@ export class BrokerService extends BaseService {
     request: AddDbmtUserRequest
   ): Promise<AddDbmtUserClientResponse> {
     assertCmsAdminHost(await this.hostService.findHostInternal(userId, hostUid));
-    const cmsRequest: AddDbmtUserCmsRequest = {
-      task: 'adddbmtuser',
-      targetid: request.targetid,
-      password: request.password,
-      casauth: request.casauth,
-      dbcreate: request.dbcreate,
-      statusmonitorauth: request.statusmonitorauth,
-    };
-
-    const response = await this.executeCmsRequest<
-      AddDbmtUserCmsRequest,
-      AddDbmtUserCmsResponse
-    >(userId, hostUid, cmsRequest);
+    const response = await addCmsUserBoth(this.sendCms(userId, hostUid), request);
 
     return {
       dblist: response.dblist ?? [],
@@ -115,7 +100,7 @@ export class BrokerService extends BaseService {
 
   /**
    * Update a DBMT (CMS) user on the host.
-   * CMS task: updatedbmtuser.
+   * CMS tasks: updatedbmtuser_new (authority bits), then updatedbmtuser (old fields).
    */
   @HandleCmsErrors()
   async updateDbmtUser(
@@ -124,19 +109,7 @@ export class BrokerService extends BaseService {
     request: UpdateDbmtUserRequest
   ): Promise<UpdateDbmtUserClientResponse> {
     assertCmsAdminHost(await this.hostService.findHostInternal(userId, hostUid));
-    const cmsRequest: UpdateDbmtUserCmsRequest = {
-      task: 'updatedbmtuser',
-      targetid: request.targetid,
-      dbauth: request.dbauth ?? [],
-      casauth: request.casauth,
-      dbcreate: request.dbcreate,
-      statusmonitorauth: request.statusmonitorauth,
-    };
-
-    const response = await this.executeCmsRequest<
-      UpdateDbmtUserCmsRequest,
-      UpdateDbmtUserCmsResponse
-    >(userId, hostUid, cmsRequest);
+    const response = await updateCmsUserBoth(this.sendCms(userId, hostUid), request);
 
     return {
       dblist: response.dblist ?? [],

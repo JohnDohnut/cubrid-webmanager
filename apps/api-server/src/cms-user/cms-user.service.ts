@@ -3,6 +3,7 @@ import { BaseService, HandleCmsErrors } from '@common';
 import { HostService } from '@host';
 import { Injectable } from '@nestjs/common';
 import { assertCmsAdminHost } from './cms-admin';
+import { addCmsUserBoth, updateCmsUserBoth } from './cms-user-save';
 import {
   AddDbmtUserClientResponse,
   AddDbmtUserRequest,
@@ -13,18 +14,14 @@ import {
   UpdateDbmtUserRequest,
 } from '@api-interfaces';
 import {
-  AddDbmtUserCmsRequest,
   DeleteDbmtUserCmsRequest,
   GetDbmtUserInfoCmsRequest,
   SetDbmtPasswdCmsRequest,
-  UpdateDbmtUserCmsRequest,
 } from '@type/cms-request';
 import {
-  AddDbmtUserCmsResponse,
   DeleteDbmtUserCmsResponse,
   GetDbmtUserInfoCmsResponse,
   SetDbmtPasswdCmsResponse,
-  UpdateDbmtUserCmsResponse,
 } from '@type/cms-response';
 
 /**
@@ -44,9 +41,8 @@ export class CmsUserService extends BaseService {
 
   /**
    * Add a DBMT (CMS) user on the host.
-   * CMS task: adddbmtuser.
-   * Request: task, token, targetid, password, casauth, dbcreate, statusmonitorauth.
-   * Response: __EXEC_TIME, dblist, note, status, task, userlist.
+   * CMS tasks: adddbmtuser_new (authority bits), then updatedbmtuser (old fields).
+   * Response: the second task's dblist and userlist.
    *
    * @param userId User ID from JWT
    * @param hostUid Host UID
@@ -60,19 +56,7 @@ export class CmsUserService extends BaseService {
     request: AddDbmtUserRequest
   ): Promise<AddDbmtUserClientResponse> {
     assertCmsAdminHost(await this.hostService.findHostInternal(userId, hostUid));
-    const cmsRequest: AddDbmtUserCmsRequest = {
-      task: 'adddbmtuser',
-      targetid: request.targetid,
-      password: request.password,
-      casauth: request.casauth,
-      dbcreate: request.dbcreate,
-      statusmonitorauth: request.statusmonitorauth,
-    };
-
-    const response = await this.executeCmsRequest<
-      AddDbmtUserCmsRequest,
-      AddDbmtUserCmsResponse
-    >(userId, hostUid, cmsRequest);
+    const response = await addCmsUserBoth(this.sendCms(userId, hostUid), request);
 
     return {
       dblist: response.dblist ?? [],
@@ -101,7 +85,7 @@ export class CmsUserService extends BaseService {
   }
 
   /**
-   * Update DBMT user. CMS task: updatedbmtuser.
+   * Update DBMT user. CMS tasks: updatedbmtuser_new (authority bits), then updatedbmtuser (old fields).
    */
   @HandleCmsErrors()
   async updateDbmtUser(
@@ -110,19 +94,7 @@ export class CmsUserService extends BaseService {
     request: UpdateDbmtUserRequest
   ): Promise<UpdateDbmtUserClientResponse> {
     assertCmsAdminHost(await this.hostService.findHostInternal(userId, hostUid));
-    const cmsRequest: UpdateDbmtUserCmsRequest = {
-      task: 'updatedbmtuser',
-      targetid: request.targetid,
-      dbauth: request.dbauth ?? [],
-      casauth: request.casauth,
-      dbcreate: request.dbcreate,
-      statusmonitorauth: request.statusmonitorauth,
-    };
-
-    const response = await this.executeCmsRequest<
-      UpdateDbmtUserCmsRequest,
-      UpdateDbmtUserCmsResponse
-    >(userId, hostUid, cmsRequest);
+    const response = await updateCmsUserBoth(this.sendCms(userId, hostUid), request);
 
     return {
       dblist: response.dblist ?? [],

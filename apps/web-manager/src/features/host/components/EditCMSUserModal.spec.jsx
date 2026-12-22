@@ -15,7 +15,7 @@ vi.mock('../hostSlice', () => ({
   fetchCmsUsers: thunk(),
   closeEditCmsUserModal: () => ({ type: 'host/closeEditCmsUserModal' }),
 }));
-import { setHostPassword, updateCmsUser } from '../hostSlice';
+import { addCmsUser, setHostPassword, updateCmsUser } from '../hostSlice';
 import EditCMSUserModal from './EditCMSUserModal';
 
 let container;
@@ -35,9 +35,9 @@ afterEach(async () => {
   delete globalThis.IS_REACT_ACT_ENVIRONMENT;
 });
 
-const render = (cmsUserToEdit = { user: { id: 'user1', casauth: 'none' } }) => {
+const render = (cmsUserToEdit = { user: { id: 'user1', casauth: 'none' } }, cmsUsers) => {
   const state = {
-    host: { isEditCmsUserModalOpen: true, selectedHostUid: 'h1', cmsUserToEdit },
+    host: { isEditCmsUserModalOpen: true, selectedHostUid: 'h1', cmsUserToEdit, cmsUsers },
     user: { preferences: { uiLocale: 'en' } },
   };
   const store = configureStore({ reducer: () => state });
@@ -99,3 +99,55 @@ it('shows the password rule below both password fields, so the two inputs stay l
   expect(password.getAttribute('aria-describedby')).toContain('edit-cms-user-password-hint');
 });
 
+
+// One dispatch of a mocked thunk: unwrap resolves to `value`, or rejects with `error`.
+const once = (fn, { value, error } = {}) => fn.mockImplementationOnce(() => () => ({
+  unwrap: () => (error !== undefined ? Promise.reject(error) : Promise.resolve(value)),
+}));
+const details = () => act(async () => [...document.querySelectorAll('button')].find((b) => b.textContent.includes('Show details')).click());
+const fillNewUser = () => act(async () => {
+  setValue(q('edit-cms-user-targetid-input'), 'newbie');
+  setValue(q('edit-cms-user-password-input'), 'pass1234');
+  setValue(q('edit-cms-user-confirm-password-input'), 'pass1234');
+});
+
+it("shows the host's reason when a save is refused", async () => {
+  once(updateCmsUser, { error: 'CMS refused it' });
+  await render();
+  await act(async () => q('edit-cms-user-save-btn').click());
+  await details();
+  expect(document.body.textContent).toContain('CMS refused it');
+});
+
+it('after an account was made but its permissions failed, Retry saves only the permissions', async () => {
+  await render({ hostUid: 'h1' });
+  await fillNewUser();
+  once(addCmsUser, { error: { message: 'second step refused', permissionsNotSaved: true } });
+  await act(async () => q('edit-cms-user-save-btn').click());
+
+  expect(document.body.textContent).toContain('User @newbie was created, but its permissions were not saved.');
+  await details();
+  expect(document.body.textContent).toContain('second step refused');
+  await act(async () => q('modal-status-retry-btn').click());
+
+  expect(addCmsUser).toHaveBeenCalledTimes(1);
+  expect(updateCmsUser).toHaveBeenCalledWith({
+    hostUid: 'h1',
+    payload: { targetid: 'newbie', casauth: 'none', dbcreate: 'none', statusmonitorauth: 'none', dbauth: [] },
+  });
+  expect(document.body.textContent).toContain('Operation Complete');
+});
+
+it('adds again after any other refusal (the account was not made)', async () => {
+  await render({ hostUid: 'h1' });
+  await fillNewUser();
+  once(addCmsUser, { error: 'CMS account (newbie) already exists' });
+  await act(async () => q('edit-cms-user-save-btn').click());
+
+  expect(document.body.textContent).not.toContain('was created');
+  await details();
+  expect(document.body.textContent).toContain('CMS account (newbie) already exists');
+  await act(async () => q('modal-status-retry-btn').click());
+  expect(addCmsUser).toHaveBeenCalledTimes(2);
+  expect(updateCmsUser).not.toHaveBeenCalled();
+});

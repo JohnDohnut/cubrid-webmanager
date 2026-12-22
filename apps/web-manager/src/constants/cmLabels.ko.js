@@ -2433,6 +2433,7 @@ export const CM_KO = {
   dbUserPasswordChangedMsg: (username) => `사용자 @${username}의 비밀번호가 변경되었습니다.`,
   dbUserPasswordKeptMsg: (username) => `사용자 @${username}의 비밀번호를 그대로 두었습니다.`,
   userCreatedSuccessMsg: (username) => `사용자 @${username}을(를) 추가했습니다.`,
+  cmsUserPermissionsNotSaved: (username) => `사용자 @${username}을(를) 추가했지만 권한을 저장하지 못했습니다. 다시 시도하면 권한만 저장합니다.`,
   synchronizationFailed: '변경사항 저장에 실패했습니다.',
   savingChanges: '변경 사항 저장 중',
   creatingUser: '사용자 생성 중',

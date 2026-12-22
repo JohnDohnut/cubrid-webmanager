@@ -73,3 +73,4 @@ export * from './get-transaction-info-cms-request';
 export * from './kill-transaction-cms-request';
 export * from './delete-database-cms-request';
 export * from './statdump-watcher-cms-request';
+export * from './dbmt-user-new-cms-request';

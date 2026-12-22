@@ -282,7 +282,7 @@ describe('BrokerService', () => {
       statusmonitorauth: 'none',
     };
 
-    it('should send adddbmtuser task and return dblist and userlist', async () => {
+    it('should send adddbmtuser_new, then updatedbmtuser, and return dblist and userlist', async () => {
       const mockResponse = {
         __EXEC_TIME: '1 ms',
         note: 'none',
@@ -295,12 +295,17 @@ describe('BrokerService', () => {
 
       const result = await service.addDbmtUser(mockUserId, mockHostUid, mockRequest);
 
+      expect(cmsClient.postAuthenticated.mock.calls.map((c) => c[1].task)).toEqual(['adddbmtuser_new', 'updatedbmtuser']);
+      expect(cmsClient.postAuthenticated.mock.calls[0][1]).toEqual(expect.objectContaining({
+        password: mockRequest.password,
+        authoritylist: { dbc: 'no', dbo: 'yes', brk: 'no', mon: 'no', job: 'yes', var: 'no' },
+      }));
+
       expect(cmsClient.postAuthenticated).toHaveBeenCalledWith(
         expect.any(String),
         expect.objectContaining({
-          task: 'adddbmtuser',
+          task: 'updatedbmtuser',
           targetid: mockRequest.targetid,
-          password: mockRequest.password,
           casauth: mockRequest.casauth,
           dbcreate: mockRequest.dbcreate,
           statusmonitorauth: mockRequest.statusmonitorauth,
@@ -335,7 +340,7 @@ describe('BrokerService', () => {
       statusmonitorauth: 'none',
     };
 
-    it('should send updatedbmtuser task and return dblist and userlist', async () => {
+    it('should send updatedbmtuser_new, then updatedbmtuser, and return dblist and userlist', async () => {
       const mockResponse = {
         __EXEC_TIME: '0 ms',
         note: 'none',
@@ -347,6 +352,8 @@ describe('BrokerService', () => {
       cmsClient.postAuthenticated.mockResolvedValue(mockResponse);
 
       const result = await service.updateDbmtUser(mockUserId, mockHostUid, mockRequest);
+
+      expect(cmsClient.postAuthenticated.mock.calls.map((c) => c[1].task)).toEqual(['updatedbmtuser_new', 'updatedbmtuser']);
 
       expect(cmsClient.postAuthenticated).toHaveBeenCalledWith(
         expect.any(String),

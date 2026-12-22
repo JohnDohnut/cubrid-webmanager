@@ -107,37 +107,64 @@ describe('CmsUserService', () => {
       statusmonitorauth: 'none',
     };
 
-    it('should send adddbmtuser and return dblist and userlist', async () => {
+    it('sends adddbmtuser_new with the bits, then updatedbmtuser with the three fields, and returns the second answer', async () => {
       const mockResponse = {
         __EXEC_TIME: '2 ms',
         note: 'none',
         status: 'success',
-        task: 'adddbmtuser',
-        dblist: [
-          { dbs: [{ dbname: 'test2' }, { dbname: 'test' }, { dbname: 'demodb' }] },
-          { dbs: [{ dbname: 'test2' }, { dbname: 'test' }, { dbname: 'demodb' }] },
-        ],
-        userlist: [
-          { user: [{ '@id': 'create_test', casauth: 'none', dbauth: null, dbcreate: 'none', statusmonitorauth: 'none' }] },
-          { user: [{ '@id': 'create_test', casauth: 'none', dbauth: null, dbcreate: 'none', statusmonitorauth: 'none' }] },
-        ],
+        task: 'updatedbmtuser',
+        dblist: [{ dbs: [{ dbname: 'demodb' }] }],
+        userlist: [{ user: [{ '@id': 'create_test', casauth: 'admin', dbauth: null, dbcreate: 'none', statusmonitorauth: 'monitor' }] }],
       };
-      cmsClient.postAuthenticated.mockResolvedValue(mockResponse);
+      cmsClient.postAuthenticated
+        .mockResolvedValueOnce({ status: 'success', task: 'adddbmtuser_new' })
+        .mockResolvedValueOnce(mockResponse);
 
-      const result = await service.addDbmtUser(mockUserId, mockHostUid, mockRequest);
+      const result = await service.addDbmtUser(mockUserId, mockHostUid, {
+        ...mockRequest,
+        casauth: 'admin',
+        statusmonitorauth: 'monitor',
+      });
 
-      expect(cmsClient.postAuthenticated).toHaveBeenCalledWith(
-        expect.any(String),
-        expect.objectContaining({
-          task: 'adddbmtuser',
-          targetid: mockRequest.targetid,
-          password: mockRequest.password,
-          casauth: mockRequest.casauth,
-          dbcreate: mockRequest.dbcreate,
-          statusmonitorauth: mockRequest.statusmonitorauth,
-        })
-      );
+      const sent = cmsClient.postAuthenticated.mock.calls.map((c) => c[1]);
+      expect(sent).toHaveLength(2);
+      expect(sent[0]).toEqual(expect.objectContaining({
+        task: 'adddbmtuser_new',
+        targetid: 'create_test',
+        password: '1234',
+        dbauth: [],
+        authoritylist: { dbc: 'no', dbo: 'yes', brk: 'yes', mon: 'no', job: 'yes', var: 'no' },
+      }));
+      expect(sent[1]).toEqual(expect.objectContaining({
+        task: 'updatedbmtuser',
+        targetid: 'create_test',
+        dbauth: [],
+        casauth: 'admin',
+        dbcreate: 'none',
+        statusmonitorauth: 'monitor',
+      }));
+      expect(sent[1]).not.toHaveProperty('password');
       expect(result).toEqual({ dblist: mockResponse.dblist, userlist: mockResponse.userlist });
+    });
+
+    it('stops at a refused adddbmtuser_new and sends nothing more', async () => {
+      cmsClient.postAuthenticated.mockResolvedValueOnce({ status: 'fail', note: 'CUBRID Manager user(create_test) already exist.', task: 'adddbmtuser_new' });
+
+      const err = await service.addDbmtUser(mockUserId, mockHostUid, mockRequest).catch((e) => e);
+      expect(err).toBeInstanceOf(CmsError);
+      expect(err.toProblemDetails()).not.toHaveProperty('reason');
+      expect(cmsClient.postAuthenticated).toHaveBeenCalledTimes(1);
+    });
+
+    it('fails when the second step (updatedbmtuser) is refused, after the account was made', async () => {
+      cmsClient.postAuthenticated
+        .mockResolvedValueOnce({ status: 'success', task: 'adddbmtuser_new' })
+        .mockResolvedValueOnce({ status: 'fail', note: 'fail', task: 'updatedbmtuser' });
+
+      const err = await service.addDbmtUser(mockUserId, mockHostUid, mockRequest).catch((e) => e);
+      expect(err).toBeInstanceOf(CmsError);
+      expect(err.toProblemDetails()).toMatchObject({ reason: 'PERMISSIONS_NOT_SAVED', cmsTask: 'updatedbmtuser' });
+      expect(cmsClient.postAuthenticated).toHaveBeenCalledTimes(2);
     });
 
     it('should throw CmsError when status is not success', async () => {
@@ -198,7 +225,7 @@ describe('CmsUserService', () => {
       statusmonitorauth: 'none',
     };
 
-    it('should send updatedbmtuser and return dblist and userlist', async () => {
+    it('sends updatedbmtuser_new with the bits, then updatedbmtuser with the three fields', async () => {
       const mockResponse = {
         __EXEC_TIME: '0 ms',
         note: 'none',
@@ -207,22 +234,45 @@ describe('CmsUserService', () => {
         dblist: [{ dbs: [] }],
         userlist: [{ user: [] }],
       };
-      cmsClient.postAuthenticated.mockResolvedValue(mockResponse);
+      cmsClient.postAuthenticated
+        .mockResolvedValueOnce({ status: 'success', task: 'updatedbmtuser_new' })
+        .mockResolvedValueOnce(mockResponse);
 
-      const result = await service.updateDbmtUser(mockUserId, mockHostUid, request);
+      const result = await service.updateDbmtUser(mockUserId, mockHostUid, { ...request, dbcreate: 'admin', statusmonitorauth: 'admin' });
 
-      expect(cmsClient.postAuthenticated).toHaveBeenCalledWith(
-        expect.any(String),
-        expect.objectContaining({
-          task: 'updatedbmtuser',
-          targetid: 'test_target',
-          dbauth: [],
-          casauth: 'none',
-          dbcreate: 'none',
-          statusmonitorauth: 'none',
-        })
-      );
+      const sent = cmsClient.postAuthenticated.mock.calls.map((c) => c[1]);
+      expect(sent).toHaveLength(2);
+      expect(sent[0]).toEqual(expect.objectContaining({
+        task: 'updatedbmtuser_new',
+        targetid: 'test_target',
+        authoritylist: { dbc: 'yes', dbo: 'yes', brk: 'no', mon: 'yes', job: 'yes', var: 'no' },
+      }));
+      expect(sent[0]).not.toHaveProperty('dbauth');
+      expect(sent[1]).toEqual(expect.objectContaining({
+        task: 'updatedbmtuser',
+        targetid: 'test_target',
+        dbauth: [],
+        casauth: 'none',
+        dbcreate: 'admin',
+        statusmonitorauth: 'admin',
+      }));
       expect(result).toEqual({ dblist: mockResponse.dblist, userlist: mockResponse.userlist });
+    });
+
+    it('keeps the admin account\'s admin bit: only the old-style update is sent for it', async () => {
+      cmsClient.postAuthenticated.mockResolvedValue({ status: 'success', task: 'updatedbmtuser', dblist: [], userlist: [] });
+
+      await service.updateDbmtUser(mockUserId, mockHostUid, { ...request, targetid: 'admin' });
+
+      expect(cmsClient.postAuthenticated).toHaveBeenCalledTimes(1);
+      expect(cmsClient.postAuthenticated.mock.calls[0][1]).toEqual(expect.objectContaining({ task: 'updatedbmtuser', targetid: 'admin' }));
+    });
+
+    it('stops at a refused updatedbmtuser_new and sends nothing more', async () => {
+      cmsClient.postAuthenticated.mockResolvedValueOnce({ status: 'fail', note: 'the user doesn\'t exist!', task: 'updatedbmtuser_new' });
+
+      await expect(service.updateDbmtUser(mockUserId, mockHostUid, request)).rejects.toThrow(CmsError);
+      expect(cmsClient.postAuthenticated).toHaveBeenCalledTimes(1);
     });
 
     it('should throw CmsError when status is not success', async () => {
