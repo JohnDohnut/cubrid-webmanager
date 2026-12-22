@@ -12,7 +12,7 @@ import { stepTitle, todoLines, undoneResult } from './haPocShared';
 // rollback_failed_node / _command / _output.
 
 const UNDONE_STYLE = { yes: 'text-emerald-600', no: 'text-slate-600 dark:text-slate-300', notRun: 'text-amber-700 dark:text-amber-300' };
-// The automatic undo ran (whole or in part): no change list comes, and a cancel's "nothing was undone" no longer holds.
+// The automatic undo results that may have undone something (whole or in part): see autoUndone.
 const UNDO_RAN = new Set(['yes', 'failed', 'blocked', 'cancelled']);
 
 const cell = 'py-0.5 pr-6 align-top';
@@ -31,13 +31,28 @@ export default function FailureSummary({ job, L, causes = {}, sshLabels }) {
   const at = f
     ? { no: f.no, stage: f.stage, title: stepAt && String(stepAt.no) === String(f.no) ? stepAt.title : f.step, id: f.step, node: f.node, db: stepAt?.db }
     : stepAt;
-  const cancelled = job.job_status === 'cancelled';
+  // A cancelled run: also one whose automatic undo then ended blocked, failed or cancelled (the job's state is the
+  // undo's, the error stays the run's: cancelled).
+  const cancelled = job.job_status === 'cancelled' || job.error === 'cancelled';
   const known = causes[job.error];
   // failure.cause is a code like the top-level error: its words first.
   const cause = causes[f?.cause]?.cause || known?.cause || f?.cause || job.error;
   const undone = undoneResult(job);
-  const autoUndone = UNDO_RAN.has(undone);
-  const { todo, cms: cmsTodo } = cancelled && autoUndone ? { todo: '', cms: '' } : todoLines(known, job.error_action || f?.action, sshLabels);
+  // The automatic undo ran and may have undone something: no change list is shown. One that undid nothing (undone
+  // no: blocked or cancelled before its first undo) leaves the list as it was, when CMS wrote it (an undo held back
+  // for a command that may still run on a node comes with none written: still not shown).
+  const keptChanges = job.undone === 'no' && Array.isArray(job.changes) && job.changes.length > 0;
+  const autoUndone = UNDO_RAN.has(undone) && !keptChanges;
+  const cmsLine = job.error_action || f?.action;
+  const cancelTodo = () => {
+    // Cancelled and all undone: nothing left to do.
+    if (undone === 'yes') return { todo: '', cms: '' };
+    // Cancelled and partly undone: a cancel's "nothing was undone, see the list" no longer holds; CMS's line only
+    // (as the detail where the to-do line is ours by the code).
+    const line = typeof cmsLine === 'string' ? cmsLine.trim() : '';
+    return sshLabels?.ownTodo ? { todo: '', cms: line } : { todo: line, cms: '' };
+  };
+  const { todo, cms: cmsTodo } = cancelled && autoUndone ? cancelTodo() : todoLines(known, cmsLine, sshLabels);
   // The detail only when it says more than the message beside the cause.
   const rawDetail = f?.stderr || job.detail || stepAt?.detail || '';
   const detail = rawDetail && rawDetail !== job.message ? rawDetail : '';
