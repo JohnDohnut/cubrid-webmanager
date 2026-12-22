@@ -53,6 +53,12 @@ describe('HaGroupGuard', () => {
     expect(registry.recent).toHaveBeenCalledWith('u1', expect.any(Number));
   });
 
+  it('counts an undo cancelled on request: it keeps the lock until it is undone again', async () => {
+    guard.started('u1', 'hA', 'restart', 'c1', ['nodeS']);
+    const statusOf = jest.fn().mockResolvedValue({ job_status: 'rollback_cancelled' });
+    expect(await guard.check('u1', 'hB', ['nodeS'], statusOf)).toMatchObject({ lock_owner: { uuid: 'c1', job: 'restart', status: 'rollback_cancelled' } });
+  });
+
   it('counts an ended job that CMS says keeps its lock (changes not undone, or the group stopped)', async () => {
     guard.started('u1', 'hA', 'add-nodes', 'r1', []);
     const statusOf = jest.fn().mockResolvedValue({ job_status: 'fail', lock_held: true });
