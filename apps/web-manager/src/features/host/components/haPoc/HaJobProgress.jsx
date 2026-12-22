@@ -92,13 +92,23 @@ export default function HaJobProgress({
   };
   // A cancel during the undo is asked again first: the undo stops where it is, and what it has not undone stays.
   const [cancelUndoAsk, setCancelUndoAsk] = useState(false);
+  // The job and phase a cancel was sent in: Cancel stays off until the phase changes. CMS takes a cancel that comes
+  // after the run phase ended as a cancel of the automatic undo, so a second click while the cancelled run is still
+  // tidying up (phase run) would stop that undo without the question asked before an undo is cancelled.
+  const [cancelSent, setCancelSent] = useState(null);
+  const cancelOff = cancelSent !== null && cancelSent.uuid === job?.uuid && cancelSent.phase === job?.phase;
   const cancel = async () => {
     setCancelUndoAsk(false);
+    setCancelSent({ uuid: job.uuid, phase: job.phase });
     try {
       const res = await api.cancel(hostUid, job.uuid);
-      if (tookAnswer(res)) return;
+      if (tookAnswer(res)) {
+        setCancelSent(null);
+        return;
+      }
       setJob((prev) => ({ ...prev, phase: res?.phase ?? prev.phase }));
     } catch (err) {
+      setCancelSent(null);
       setJob((prev) => ({ ...prev, requestError: errorText(err) }));
     }
   };
@@ -329,7 +339,7 @@ export default function HaJobProgress({
           {L.status}: <span className={STATE_STYLE[job.job_status] ?? ''}>{job.job_status}</span>
           {job.phase ? ` · ${L.phase}: ${job.phase}` : ''}
         </span>
-        <Button size="sm" variant="secondary" onClick={() => (job.phase === 'rollback' ? setCancelUndoAsk(true) : cancel())} disabled={!live || cancelUndoAsk} data-testid="ha-job-cancel">{L.cancel}</Button>
+        <Button size="sm" variant="secondary" onClick={() => (job.phase === 'rollback' ? setCancelUndoAsk(true) : cancel())} disabled={!live || cancelUndoAsk || cancelOff} data-testid="ha-job-cancel">{L.cancel}</Button>
         {canUndo && !blocked && !stalled && (
           <Button size="sm" variant="secondary" onClick={() => startUndo()} disabled={undoing || Boolean(undoLate) || (lostOwnerUndo && !takeOverAgreed) || (changedFiles.length > 0 && !overwriteAgreed)} data-testid="ha-job-undo">
             {busyUndo || undoBusy ? L.undoAgainLater : L.rollback}
