@@ -149,4 +149,18 @@ describe('AllowedDbDirsNotice', () => {
     await act(async () => { store.dispatch(revokeHostLogin('host-1')); });
     expect(store.getState().host.allowedDbDirs['host-1']).toBeUndefined();
   });
+
+  it('keeps the answer of the latest read when cm.conf is saved during a read', async () => {
+    const answers = [];
+    mocks.getHostConfig.mockImplementation(() => new Promise((resolve) => answers.push(resolve)));
+    store = makeStore();
+    await render(<AllowedDbDirsNotice hostUid="host-1" />);
+    await act(async () => { store.dispatch(forgetAllowedDbDirs('host-1')); });
+    expect(answers).toHaveLength(2);
+
+    await act(async () => { answers[1](confReply(['allowed_db_dirs=/new'])); });
+    await act(async () => { answers[0](confReply(['allowed_db_dirs=/old'])); });
+    expect(store.getState().host.allowedDbDirs['host-1']).toEqual(['/new']);
+    expect(notices()[0].querySelector('code').textContent).toBe('/new');
+  });
 });

@@ -494,7 +494,7 @@ const initialState = {
   // or a host the user disconnected in this tab would come back as connected.
   authorizedHostsHydrated: false,
   hostEnvs: {}, // Cache of environment info (version, paths, etc) indexed by hostUid
-  // allowed_db_dirs of cm.conf by hostUid: 'loading', a list, or null when the read failed.
+  // allowed_db_dirs of cm.conf by hostUid: { readingId } while read, a list, or null when the read failed.
   allowedDbDirs: {},
   haInfo: JSON.parse(localStorage.getItem('cubrid_ha_info') || '{}'), // Cache of HA info (isHA, currentNodeType, haNodes) indexed by hostUid
   suggestedHaNodes: [],
@@ -1085,16 +1085,17 @@ const hostSlice = createSlice({
       })
       .addCase(fetchAllowedDbDirs.pending, (state, action) => {
         state.allowedDbDirs ??= {};
-        state.allowedDbDirs[action.meta.arg] = 'loading';
+        state.allowedDbDirs[action.meta.arg] = { readingId: action.meta.requestId };
       })
-      // A read forgotten while it ran (a disconnect, a cm.conf save) is dropped.
+      // Only the latest read counts: one forgotten while it ran (a disconnect,
+      // a cm.conf save) is dropped.
       .addCase(fetchAllowedDbDirs.fulfilled, (state, action) => {
-        const { hostUid, dirs } = action.payload;
-        if (state.allowedDbDirs?.[hostUid] === 'loading') state.allowedDbDirs[hostUid] = dirs;
+        const hostUid = action.meta.arg;
+        if (state.allowedDbDirs?.[hostUid]?.readingId === action.meta.requestId) state.allowedDbDirs[hostUid] = action.payload.dirs;
       })
       .addCase(fetchAllowedDbDirs.rejected, (state, action) => {
         const hostUid = action.meta.arg;
-        if (state.allowedDbDirs?.[hostUid] === 'loading') state.allowedDbDirs[hostUid] = null;
+        if (state.allowedDbDirs?.[hostUid]?.readingId === action.meta.requestId) state.allowedDbDirs[hostUid] = null;
       })
       // CMS Users fetching
       .addCase(fetchCmsUsers.pending, (state, action) => {
