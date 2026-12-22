@@ -2003,6 +2003,7 @@ export const CM_KO = {
     abandonedTitle: (nodes) => `되돌리기에서 뺀 노드(${nodes})에 남은 것`,
     abandonedNone: '남은 것 없음',
     lockHeldNote: '이 작업이 되돌릴 때까지 HA 잠금을 쥐고 있어, 그동안 다른 HA 작업은 거절됨',
+    groupDownNote: 'HA 그룹 중지됨: HA 서비스가 멈춰 있음',
     forceUnlockButton: '잠금 강제 해제',
     undoAgainLater: '잠시 뒤 다시 되돌리기',
     takeOverLostOwnerConfirm: '잠금을 건 호스트를 잃었음을 확인함 — 넘겨받고 진행',

@@ -1932,6 +1932,7 @@ export const CM = {
     abandonedTitle: (nodes) => `Left on the nodes left out of the undo (${nodes})`,
     abandonedNone: 'Nothing left',
     lockHeldNote: 'This job keeps the HA lock until it is undone: other HA jobs are refused meanwhile.',
+    groupDownNote: 'HA group stopped: the HA service is down.',
     forceUnlockButton: 'Force unlock',
     undoAgainLater: 'Roll back again in a moment',
     takeOverLostOwnerConfirm: 'The host that set the lock is lost — take it over and go on',

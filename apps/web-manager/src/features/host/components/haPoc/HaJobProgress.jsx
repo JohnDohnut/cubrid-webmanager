@@ -401,6 +401,10 @@ export default function HaJobProgress({
       {canUndo && lostOwnerUndo && (
         <Checkbox label={L.takeOverLostOwnerConfirm} checked={takeOverAgreed} onChange={(e) => setTakeOverAgreed(e.target.checked)} data-testid="ha-job-lost-owner-confirm" />
       )}
+      {/* CMS group_down: an ended job left the HA group stopped (set when the job ends; false while it runs). */}
+      {!isJobLive(job) && job?.group_down === true && (
+        <span className="text-13 font-medium text-rose-600 dark:text-rose-300" data-testid="ha-job-group-down">{L.groupDownNote}</span>
+      )}
       {heldLock && !blocked && !interrupted && (
         <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-job-lock-held">{L.lockHeldNote}</span>
       )}

@@ -935,6 +935,23 @@ it('keeps the lock shown held after an automatic undo whose HA check failed, wit
   expect(q('ha-job-undo')).not.toBeNull();
   expect(q('ha-job-force-unlock')).not.toBeNull();
   expect(q('ha-failure-cause').textContent).toContain('Every change was undone automatically, but HA does not run on harep');
+  expect(q('ha-job-group-down')).toBeNull();
+});
+
+it('says the HA group is stopped when an ended job left it stopped (group_down), not while it runs', async () => {
+  const job = {
+    uuid: 'u1', action: 'rollback', job_status: 'rollback_blocked', phase: 'done', steps: [], log: '', error: 'connection_lost',
+    lock_held: true, group_down: true, error_action: 'The HA group is stopped (since 2026-12-22 21:00:00): roll this job back',
+  };
+  const q = (id) => container.querySelector(`[data-testid="${id}"]`);
+  await act(async () => root.render(await withStore(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM_KO.haSlavePoc} rollbackNodes={{ newNodes: [], existingNodes: [] }} />)));
+  expect(q('ha-job-group-down').textContent).toBe('HA 그룹 중지됨: HA 서비스가 멈춰 있음');
+  await act(async () => root.render(await withStore(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} rollbackNodes={{ newNodes: [], existingNodes: [] }} />)));
+  expect(q('ha-job-group-down').textContent).toBe('HA group stopped: the HA service is down.');
+  await act(async () => root.render(await withStore(<HaJobProgress hostUid="h1" job={{ ...job, job_status: 'running', phase: 'rollback', group_down: true }} setJob={() => {}} L={CM.haSlavePoc} />)));
+  expect(q('ha-job-group-down')).toBeNull();
+  await act(async () => root.render(await withStore(<HaJobProgress hostUid="h1" job={{ ...job, group_down: false }} setJob={() => {}} L={CM.haSlavePoc} />)));
+  expect(q('ha-job-group-down')).toBeNull();
 });
 
 it('names a check that got no answer in time by the precheck_failed cause, with CMS\'s message', async () => {
