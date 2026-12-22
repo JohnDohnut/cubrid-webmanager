@@ -111,18 +111,26 @@ it('reads CMS\'s notes on a job, empty fields as none', () => {
 
 it("reads a running job's wait: what, where, how long, and while a DB boots its state and recovery", () => {
   expect(jobWait({ waiting_for: 'master_active', waiting_node: 'nodeA', waiting_sec: '754' }))
-    .toEqual({ what: 'masterActive', node: 'nodeA', minutes: 12, boot: null, percent: null });
-  expect(jobWait({ waiting_for: 'start_command', waiting_node: 'nodeB', waiting_sec: 60, boot_state: 'recovering', recovery_percent: '37' }))
-    .toEqual({ what: 'startCommand', node: 'nodeB', minutes: 1, boot: 'recovering', percent: 37 });
-  // A name not known here still shows as a wait; a boot state not known, none; a percent past 100, 100.
-  expect(jobWait({ waiting_for: 'new_wait', boot_state: 'odd', recovery_percent: 140 }))
-    .toEqual({ what: 'other', node: '', minutes: 0, boot: null, percent: 100 });
+    .toEqual({ what: 'masterActive', node: 'nodeA', minutes: 12, boot: null, percent: null, phase: null });
+  expect(jobWait({ waiting_for: 'start_command', waiting_node: 'nodeB', waiting_sec: 60, boot_state: 'recovering', recovery_percent: 37, recovery_phase: 'REDO' }))
+    .toEqual({ what: 'startCommand', node: 'nodeB', minutes: 1, boot: 'recovering', percent: 37, phase: 'REDO' });
+  // The boot states before a server process runs and when the node gave no answer this time.
+  expect(jobWait({ waiting_for: 'master_server', waiting_node: 'nodeA', waiting_sec: 0, boot_state: 'none' }).boot).toBe('none');
+  expect(jobWait({ waiting_for: 'ha_start', waiting_node: 'nodeA', waiting_sec: 0, boot_state: 'unknown' }).boot).toBe('unknown');
+  // A name not known here still shows as a wait; a boot state or phase not known, none; a percent past 100, 100.
+  expect(jobWait({ waiting_for: 'new_wait', boot_state: 'odd', recovery_percent: 140, recovery_phase: 'odd' }))
+    .toEqual({ what: 'other', node: '', minutes: 0, boot: null, percent: 100, phase: null });
   expect(jobWait({ waiting_for: '' })).toBeNull();
   expect(jobWait(null)).toBeNull();
 });
 
 it('reads what a cancelled start command left starting, and an undo cancelled on request by its state only', () => {
-  expect(runLeftStarting({ left_starting: 'nodeA cub_server hadb; nodeA cub_master' })).toEqual(['nodeA cub_server hadb', 'nodeA cub_master']);
+  expect(runLeftStarting({ left_starting: 'nodeA:cub_master:4101 nodeA:cub_server:4120:hadb nodeB:unknown' })).toEqual([
+    { key: 'nodeA:cub_master:4101', node: 'nodeA', program: 'cub_master', pid: '4101', db: '', unknown: false },
+    { key: 'nodeA:cub_server:4120:hadb', node: 'nodeA', program: 'cub_server', pid: '4120', db: 'hadb', unknown: false },
+    { key: 'nodeB:unknown', node: 'nodeB', unknown: true },
+  ]);
+  expect(runLeftStarting({ left_starting: '' })).toEqual([]);
   expect(runLeftStarting({})).toEqual([]);
   expect(rollbackCancelInfo({ job_status: 'rollback_cancelled', rollback_stopped_step: 'restore', rollback_stopped_node: 'nodeB', rollback_remaining: 'a; b' }))
     .toEqual({ step: 'restore', node: 'nodeB', remaining: ['a', 'b'], leftStarting: [] });

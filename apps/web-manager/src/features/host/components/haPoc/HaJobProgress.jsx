@@ -364,7 +364,11 @@ export default function HaJobProgress({
       {leftStarting.length > 0 && (
         <div className="flex flex-col gap-0.5 p-3 rounded border border-rose-300 bg-rose-50 dark:bg-rose-500/10 text-13 text-rose-700 dark:text-rose-300" data-testid="ha-job-left-starting">
           <span className="font-semibold">{L.leftStartingTitle}</span>
-          {leftStarting.map((r) => <span key={r} className="font-mono break-all">{r}</span>)}
+          {leftStarting.map((r) => (
+            <span key={r.key} className="font-mono break-all">
+              {r.unknown ? L.leftStartingUnknown(r.node) : `${r.node}: ${r.program} ${r.pid}${r.db ? ` (${r.db})` : ''}`}
+            </span>
+          ))}
         </div>
       )}
       {changedFiles.length > 0 && (
@@ -485,12 +489,16 @@ export default function HaJobProgress({
         </span>
       ) : null}
       {/* What a running job waits for, with no time limit (CMS waiting_for): its way out is Cancel. The node, the
-          minutes so far, and while a DB boots its state and recovery percent (jobWait). */}
+          minutes so far, and while a DB boots its state and recovery phase and percent (jobWait). */}
       {wait && (
         <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-job-waiting">
           {L.waitingFor[wait.what](wait.node, wait.minutes)}
-          {wait.boot && <span data-testid="ha-job-waiting-boot"> · {L.bootState[wait.boot]}{wait.percent !== null ? ` ${wait.percent}%` : ''}</span>}
-          {!wait.boot && wait.percent !== null && <span data-testid="ha-job-waiting-boot"> · {L.recoveryPercent(wait.percent)}</span>}
+          {wait.boot && (
+            <span data-testid="ha-job-waiting-boot">
+              {' · '}{L.bootState[wait.boot]}{wait.percent !== null ? ` ${wait.phase ? `${wait.phase} ` : ''}${wait.percent}%` : ''}
+            </span>
+          )}
+          {!wait.boot && wait.percent !== null && <span data-testid="ha-job-waiting-boot"> · {L.recoveryPercent(wait.percent, wait.phase)}</span>}
         </span>
       )}
       {phases.length > 0 && (

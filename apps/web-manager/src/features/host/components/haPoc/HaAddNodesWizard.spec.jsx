@@ -1000,7 +1000,7 @@ it('sends the service heartbeat choice, and runs the full restart the plan asks 
 
     const full = {
       needed: true, chosen: true, reasons: [{ host: 'hamaster', reasons: ['hosts_added'] }],
-      stop_order: ['hareplica', 'hasl1', 'hamaster'], start_order: ['hamaster', 'ns1', 'hasl1', 'hareplica'], rollback_restarts_group: true, master_active_idle_sec: 60, nodes: [],
+      stop_order: ['hareplica', 'hasl1', 'hamaster'], start_order: ['hamaster', 'ns1', 'hasl1', 'hareplica'], rollback_restarts_group: true, nodes: [],
     };
     const autoInfo = (group) => ({
       supported: true, requested: false, rollback_restarts_group: group, rollback_effect: group ? 'stops every node and starts it again' : 'stops the new nodes',
