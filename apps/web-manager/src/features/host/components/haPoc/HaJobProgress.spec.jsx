@@ -1021,6 +1021,30 @@ it('cancels a run (not an undo) at once, as before', async () => {
   await act(async () => container.querySelector('[data-testid="ha-job-cancel"]').click());
   expect(mocks.cancel).toHaveBeenCalledWith('h1', 'u1');
   expect(container.querySelector('[data-testid="ha-job-cancel-undo-ask"]')).toBeNull();
+  // While the cancelled run tidies up (still phase run), Cancel stays off: CMS would take a second one as a cancel
+  // of the automatic undo, without the question asked before an undo is cancelled.
+  const q = (id) => container.querySelector(`[data-testid="${id}"]`);
+  expect(q('ha-job-cancel').disabled).toBe(true);
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...job, step_no: 3 }} setJob={() => {}} L={CM.haSlavePoc} />));
+  expect(q('ha-job-cancel').disabled).toBe(true);
+  // Once the automatic undo runs, Cancel is on again and asks first.
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...job, phase: 'rollback' }} setJob={() => {}} L={CM.haSlavePoc} />));
+  expect(q('ha-job-cancel').disabled).toBe(false);
+  await act(async () => q('ha-job-cancel').click());
+  expect(q('ha-job-cancel-undo-ask')).not.toBeNull();
+  expect(mocks.cancel).toHaveBeenCalledTimes(1);
+});
+
+it('turns Cancel on again when the cancel was refused or not sent', async () => {
+  const job = { uuid: 'u1', job_status: 'running', phase: 'run', step_no: 2, step_count: 5, steps: [], log: '' };
+  const q = (id) => container.querySelector(`[data-testid="${id}"]`);
+  mocks.cancel.mockReset().mockResolvedValue({ refused: true, error: 'cancel_failed', message: 'the cancel could not be sent' });
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} />));
+  await act(async () => q('ha-job-cancel').click());
+  expect(q('ha-job-cancel').disabled).toBe(false);
+  mocks.cancel.mockReset().mockRejectedValue(new Error('network down'));
+  await act(async () => q('ha-job-cancel').click());
+  expect(q('ha-job-cancel').disabled).toBe(false);
 });
 
 it('after an undo was cancelled: where it stopped, what it left, and the processes that were starting', async () => {
