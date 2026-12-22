@@ -1902,6 +1902,8 @@ export const CM_KO = {
   // CMS and engine text with names, paths or numbers in it: [pattern, Korean
   // from the match]. Checked in order after cmsNotes.
   cmsNotePatterns: [
+    // A task the connection account's CMS authority does not cover (cm_server_interface.cpp).
+    [/^The user don't have authority to execute the task: (.*)$/, (m) => `권한 없음: 이 CMS 계정으로는 할 수 없는 작업입니다(${m[1]})`],
     [/^Database\((.*)\) is not active state$/, (m) => `데이터베이스(${m[1]})가 실행 중이 아닙니다`],
     [/^Database\((.*)\) is active state\.$/, (m) => `데이터베이스(${m[1]})가 실행 중입니다`],
     [/^Database\((.*)\) does not exist$/, (m) => `데이터베이스(${m[1]})가 없습니다`],
@@ -2434,6 +2436,7 @@ export const CM_KO = {
   dbUserPasswordKeptMsg: (username) => `사용자 @${username}의 비밀번호를 그대로 두었습니다.`,
   userCreatedSuccessMsg: (username) => `사용자 @${username}을(를) 추가했습니다.`,
   cmsUserPermissionsNotSaved: (username) => `사용자 @${username}을(를) 추가했지만 권한을 저장하지 못했습니다. 다시 시도하면 권한만 저장합니다.`,
+  cmsNoDbCreateAuthority: '권한 없음: 이 호스트의 CMS 계정에 DB 생성 권한이 없습니다',
   synchronizationFailed: '변경사항 저장에 실패했습니다.',
   savingChanges: '변경 사항 저장 중',
   creatingUser: '사용자 생성 중',

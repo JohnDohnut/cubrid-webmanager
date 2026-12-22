@@ -34,3 +34,8 @@ export type UpdateDbmtUserNewCmsRequest = BaseCmsRequest & {
   targetid: string;
   authoritylist: CmsAuthorityList;
 };
+
+/** CMS request for the users with their authority bits. Task: getdbmtuserinfo_new (DBC or DBO). */
+export type GetDbmtUserInfoNewCmsRequest = BaseCmsRequest & {
+  task: 'getdbmtuserinfo_new';
+};

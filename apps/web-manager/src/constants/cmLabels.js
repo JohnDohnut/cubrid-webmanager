@@ -2146,6 +2146,7 @@ export const CM = {
   dbUserPasswordKeptMsg: (username) => `Password for user @${username} was left unchanged.`,
   userCreatedSuccessMsg: (username) => `User @${username} successfully created.`,
   cmsUserPermissionsNotSaved: (username) => `User @${username} was created, but its permissions were not saved. Retry saves only the permissions.`,
+  cmsNoDbCreateAuthority: "No permission: this host's CMS account has no DB creation authority",
   synchronizationFailed: 'Failed to save changes.',
   savingChanges: 'Saving Changes',
   creatingUser: 'Creating User',

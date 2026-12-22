@@ -1,6 +1,7 @@
 import { Body, Controller, Delete, Get, Logger, Param, Post, Put, Request } from '@nestjs/common';
 import {
   AddDbmtUserClientResponse,
+  CmsOwnAuthorityResponse,
   DeleteDbmtUserClientResponse,
   GetDbmtUserInfoClientResponse,
   SetDbmtPasswdClientResponse,
@@ -53,6 +54,18 @@ export class CmsUserController {
     const userId = req.user.sub;
     this.logger.debug(`Getting DBMT user info on host: ${hostUid}`);
     return await this.cmsUserService.getDbmtUserInfo(userId, hostUid);
+  }
+
+  /**
+   * The authority of the CMS account this host is connected with. CMS task: getdbmtuserinfo_new.
+   * @route GET /:hostUid/cms-user/own-authority
+   */
+  @Get('own-authority')
+  async getOwnAuthority(
+    @Request() req,
+    @Param('hostUid') hostUid: string
+  ): Promise<CmsOwnAuthorityResponse> {
+    return await this.cmsUserService.getOwnAuthority(req.user.sub, hostUid);
   }
 
   /**

@@ -181,6 +181,38 @@ describe('CmsUserService', () => {
     });
   });
 
+  describe('getOwnAuthority', () => {
+    it('does not ask CMS for the admin account', async () => {
+      hostService.findHostInternal.mockResolvedValue({ ...mockHost, id: 'admin' } as any);
+      await expect(service.getOwnAuthority(mockUserId, mockHostUid)).resolves.toEqual({ admin: true, bits: null });
+      expect(cmsClient.postAuthenticated).not.toHaveBeenCalled();
+    });
+
+    it('reads the connection account from getdbmtuserinfo_new', async () => {
+      hostService.findHostInternal.mockResolvedValue({ ...mockHost, id: 'tuser' } as any);
+      cmsClient.postAuthenticated.mockResolvedValue({
+        status: 'success',
+        task: 'getdbmtuserinfo_new',
+        userlist: [{ user: [{ '@id': 'tuser', user_auth: '19' }] }],
+      });
+      await expect(service.getOwnAuthority(mockUserId, mockHostUid)).resolves.toEqual({
+        admin: false,
+        bits: { dbc: true, dbo: true, brk: false, mon: false, job: true, var: false },
+      });
+      expect(cmsClient.postAuthenticated.mock.calls[0][1]).toEqual(expect.objectContaining({ task: 'getdbmtuserinfo_new' }));
+    });
+
+    it('is unknown when CMS refuses the list', async () => {
+      hostService.findHostInternal.mockResolvedValue({ ...mockHost, id: 'tuser' } as any);
+      cmsClient.postAuthenticated.mockResolvedValue({
+        status: 'failure',
+        task: 'getdbmtuserinfo_new',
+        note: "The user don't have authority to execute the task: getdbmtuserinfo_new",
+      });
+      await expect(service.getOwnAuthority(mockUserId, mockHostUid)).resolves.toEqual({ admin: false, bits: null });
+    });
+  });
+
   describe('getDbmtUserInfo', () => {
     it('should send getdbmtuserinfo and return dblist and userlist', async () => {
       const mockResponse = {

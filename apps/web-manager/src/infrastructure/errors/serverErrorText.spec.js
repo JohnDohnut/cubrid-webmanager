@@ -45,6 +45,13 @@ describe('serverErrorText', () => {
     expect(serverErrorText(failed, KO)).toBe('CMS 작업이 실패했습니다. (비밀번호가 올바르지 않습니다)');
   });
 
+  it("says CMS's refusal for a missing account authority as no permission in Korean", () => {
+    const refused = body('/errors/cms/request_failed', { cmsNote: "The user don't have authority to execute the task: deletedb", cmsTask: 'deletedb' },
+      "The user don't have authority to execute the task: deletedb");
+    expect(serverErrorText(refused, KO)).toBe('CMS 작업이 실패했습니다. (권한 없음: 이 CMS 계정으로는 할 수 없는 작업입니다(deletedb))');
+    expect(serverErrorText(refused, EN)).toBe("The user don't have authority to execute the task: deletedb");
+  });
+
   it('adds the CMS text the server sends apart (cmsNote) to any error', () => {
     const failed = body('/errors/database/start_database_failed', { cmsNote: 'Server already running <end>' });
     expect(serverErrorText(failed, KO)).toBe('데이터베이스를 시작하지 못했습니다. (Server already running)');

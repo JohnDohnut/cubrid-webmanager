@@ -15,8 +15,10 @@ import {
   stopService,
   moveHost,
   deleteHost,
-  refreshServerList
+  refreshServerList,
+  fetchOwnCmsAuthority
 } from '../../host/hostSlice';
+import { cmsMayRun, DB_CREATE_TASK_BITS } from '../../host/cmsAuthority';
 import {
   fetchDatabaseStartInfo, startDatabase, stopDatabase,
   loginDatabase, logoutDatabase, deleteDatabaseProfile,
@@ -250,6 +252,16 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
   const [selectDatabasesModal, setSelectDatabasesModal] = useState(null);
 
   const { hosts, hostGroups, selectedHostUid, selectedGroupUid, loading: hostsLoading, authorizedHosts, isLoggingIntoHost, hostAuthErrors, haInfo, reconnectQueue = NO_RECONNECT } = useSelector((state) => state.host, shallowEqual);
+  // DB create, delete, rename and copy: off when the host's CMS account is
+  // known to lack DB creation authority (CMS would refuse them).
+  const cmsAuthority = useSelector((state) => state.host.cmsAuthority?.[selectedHostUid]);
+  const mayCreateDb = cmsMayRun(cmsAuthority, DB_CREATE_TASK_BITS);
+  const dbMenuOpen = Boolean(dbContextMenu || dbRootContextMenu);
+  useEffect(() => {
+    if (dbMenuOpen && selectedHostUid && authorizedHosts.includes(selectedHostUid)) {
+      dispatch(fetchOwnCmsAuthority({ hostUid: selectedHostUid }));
+    }
+  }, [dbMenuOpen, selectedHostUid, authorizedHosts, dispatch]);
   const selectedHostStatus = useHostConnectionStatus(selectedHostUid);
   const { databasesByHost, loggedInDatabases, haDbNamesByHost, navigatorDatabasesByHost, navigatorActiveDatabasesByHost } = useSelector((state) => state.database, shallowEqual);
   const { brokersByHost, navigatorBrokersByHost } = useSelector((state) => state.broker, shallowEqual);
@@ -1824,16 +1836,16 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
             <MenuItem
               icon="content_copy"
               label={CM.manageDatabaseMenu.copy}
-              disabled={dbContextMenu.isActive || !loggedInDatabases.includes(dbKey(selectedHostUid, dbContextMenu.db))}
-              title={dbOffReason(dbContextMenu.db, { needs: 'stopped', running: dbContextMenu.isActive })}
+              disabled={dbContextMenu.isActive || !loggedInDatabases.includes(dbKey(selectedHostUid, dbContextMenu.db)) || !mayCreateDb}
+              title={!mayCreateDb ? CM.cmsNoDbCreateAuthority : dbOffReason(dbContextMenu.db, { needs: 'stopped', running: dbContextMenu.isActive })}
               onClick={() => { dispatch(setSelectedDatabase(dbContextMenu.db)); dispatch(openCopyDatabaseModal()); setDbContextMenu(null); }}
             />
             <MenuDivider />
             <MenuItem
               icon="drive_file_rename_outline"
               label={CM.manageDatabaseMenu.rename}
-              disabled={dbContextMenu.isActive || !loggedInDatabases.includes(dbKey(selectedHostUid, dbContextMenu.db)) || isSelectedDbInHa}
-              title={dbOffReason(dbContextMenu.db, { ha: true, needs: 'stopped', running: dbContextMenu.isActive })}
+              disabled={dbContextMenu.isActive || !loggedInDatabases.includes(dbKey(selectedHostUid, dbContextMenu.db)) || isSelectedDbInHa || !mayCreateDb}
+              title={!mayCreateDb ? CM.cmsNoDbCreateAuthority : dbOffReason(dbContextMenu.db, { ha: true, needs: 'stopped', running: dbContextMenu.isActive })}
               onClick={() => { dispatch(setSelectedDatabase(dbContextMenu.db)); dispatch(openRenameDatabaseModal()); setDbContextMenu(null); }}
             />
             <MenuItem
@@ -1854,8 +1866,8 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
             <MenuItem
               icon="delete"
               label={CM.manageDatabaseMenu.delete}
-              disabled={dbContextMenu.isActive || !loggedInDatabases.includes(dbKey(selectedHostUid, dbContextMenu.db)) || isSelectedDbInHa}
-              title={dbOffReason(dbContextMenu.db, { ha: true, needs: 'stopped', running: dbContextMenu.isActive })}
+              disabled={dbContextMenu.isActive || !loggedInDatabases.includes(dbKey(selectedHostUid, dbContextMenu.db)) || isSelectedDbInHa || !mayCreateDb}
+              title={!mayCreateDb ? CM.cmsNoDbCreateAuthority : dbOffReason(dbContextMenu.db, { ha: true, needs: 'stopped', running: dbContextMenu.isActive })}
               onClick={() => { dispatch(setSelectedDatabase(dbContextMenu.db)); dispatch(openDeleteDatabaseModal(dbContextMenu.db)); setDbContextMenu(null); }}
             />
           </SubMenu>
@@ -2142,6 +2154,8 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
           <MenuItem
             icon="add_circle"
             label={CM.createDatabase}
+            disabled={!mayCreateDb}
+            title={!mayCreateDb ? CM.cmsNoDbCreateAuthority : undefined}
             onClick={() => {
               setDbRootContextMenu(null);
               dispatch(openCreateDatabaseModal());

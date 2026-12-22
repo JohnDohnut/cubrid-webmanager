@@ -2,11 +2,13 @@ import { CmsHttpsClientService } from '@cms-https-client/cms-https-client.servic
 import { BaseService, HandleCmsErrors } from '@common';
 import { HostService } from '@host';
 import { Injectable } from '@nestjs/common';
-import { assertCmsAdminHost } from './cms-admin';
+import { assertCmsAdminHost, isCmsAdminHost } from './cms-admin';
+import { ownAuthorityOf, UNKNOWN_AUTHORITY } from './cms-own-authority';
 import { addCmsUserBoth, updateCmsUserBoth } from './cms-user-save';
 import {
   AddDbmtUserClientResponse,
   AddDbmtUserRequest,
+  CmsOwnAuthorityResponse,
   DeleteDbmtUserClientResponse,
   GetDbmtUserInfoClientResponse,
   SetDbmtPasswdClientResponse,
@@ -15,6 +17,7 @@ import {
 } from '@api-interfaces';
 import {
   DeleteDbmtUserCmsRequest,
+  GetDbmtUserInfoNewCmsRequest,
   GetDbmtUserInfoCmsRequest,
   SetDbmtPasswdCmsRequest,
 } from '@type/cms-request';
@@ -82,6 +85,28 @@ export class CmsUserService extends BaseService {
       dblist: response.dblist ?? [],
       userlist: response.userlist ?? [],
     };
+  }
+
+  /**
+   * The authority of the CMS account this host is connected with, for the
+   * screen to turn off what CMS would refuse. Unknown (nothing turned off)
+   * when CMS does not answer it: an account without DBC or DBO may not read
+   * the list, and an old CMS may not have the task.
+   */
+  async getOwnAuthority(userId: string, hostUid: string): Promise<CmsOwnAuthorityResponse> {
+    const host = await this.hostService.findHostInternal(userId, hostUid);
+    if (isCmsAdminHost(host)) return { admin: true, bits: null };
+    try {
+      const response = await this.executeCmsRequest<GetDbmtUserInfoNewCmsRequest, { userlist?: unknown }>(
+        userId,
+        hostUid,
+        { task: 'getdbmtuserinfo_new' },
+        { timeoutMs: 10_000 }
+      );
+      return ownAuthorityOf(response, host.id);
+    } catch {
+      return UNKNOWN_AUTHORITY;
+    }
   }
 
   /**

@@ -320,6 +320,7 @@ export const loginToHost = createAsyncThunk(
       }
       // Logged in and saved, but the server could not read the HA details in time.
       if (response?.haInfoUnavailable) dispatch(refreshHaInfo(hostUid));
+      dispatch(fetchOwnCmsAuthority({ hostUid, again: true }));
       return { hostUid, ...response };
     } catch (err) {
       return rejectWithValue(hostLoginErrorMessage(err, CM));
@@ -421,6 +422,21 @@ export const fetchCmsUsers = createAsyncThunk(
 
 // The user's language, for an error the server reports by code.
 
+// The connection account's CMS authority, read once per connection: after a
+// login (`again`) or when a menu that needs it opens for a host not read yet.
+export const fetchOwnCmsAuthority = createAsyncThunk(
+  'host/fetchOwnCmsAuthority',
+  async ({ hostUid }) => {
+    try {
+      return { hostUid, authority: await hostApi.getOwnCmsAuthority(hostUid) };
+    } catch {
+      // Not known: nothing is turned off, CMS decides.
+      return { hostUid, authority: { admin: false, bits: null } };
+    }
+  },
+  { condition: ({ hostUid, again }, { getState }) => again || getState().host.cmsAuthority?.[hostUid] === undefined }
+);
+
 export const addCmsUser = createAsyncThunk(
   'host/addCmsUser',
   async ({ hostUid, payload }, { rejectWithValue }) => {
@@ -494,6 +510,9 @@ const initialState = {
   // or a host the user disconnected in this tab would come back as connected.
   authorizedHostsHydrated: false,
   hostEnvs: {}, // Cache of environment info (version, paths, etc) indexed by hostUid
+  // CMS authority of each connected host's account ({ admin, bits }), read
+  // once per connection; null while it is read.
+  cmsAuthority: {},
   haInfo: JSON.parse(localStorage.getItem('cubrid_ha_info') || '{}'), // Cache of HA info (isHA, currentNodeType, haNodes) indexed by hostUid
   suggestedHaNodes: [],
   suggestedHaGroupId: null,
@@ -586,6 +605,7 @@ const hostSlice = createSlice({
       // the next login reads it again.
       delete state.hostEnvs[hostUid];
       delete state.haInfo[hostUid];
+      if (state.cmsAuthority) delete state.cmsAuthority[hostUid];
       syncHaInfoStorage(state);
       if (state.hostAuthErrors[hostUid]) delete state.hostAuthErrors[hostUid];
       if (state.reconnectReasons?.[hostUid]) delete state.reconnectReasons[hostUid];
@@ -854,6 +874,15 @@ const hostSlice = createSlice({
       .addCase(addHost.rejected, (state, action) => {
         state.loading = false;
         state.error = action.payload; // AddHostModal can also show this
+      })
+      .addCase(fetchOwnCmsAuthority.pending, (state, action) => {
+        state.cmsAuthority ??= {};
+        state.cmsAuthority[action.meta.arg.hostUid] ??= null;
+      })
+      .addCase(fetchOwnCmsAuthority.fulfilled, (state, action) => {
+        // A host disconnected meanwhile (its entry dropped) keeps none.
+        if (state.cmsAuthority?.[action.payload.hostUid] === undefined) return;
+        state.cmsAuthority[action.payload.hostUid] = action.payload.authority;
       })
       .addCase(loginToHost.pending, (state, action) => {
         if (!state.isBatchHostLogin) {

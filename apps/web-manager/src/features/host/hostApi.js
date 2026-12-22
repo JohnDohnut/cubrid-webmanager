@@ -60,6 +60,9 @@ export const hostApi = {
   setHostPassword: (hostUid, payload) => {
     return apiClient.put(`/${hostUid}/cms-user/set-password`, payload);
   },
+  getOwnCmsAuthority: (hostUid) => {
+    return apiClient.get(`/${hostUid}/cms-user/own-authority`);
+  },
   getCmsUsers: (hostUid) => {
     return apiClient.get(`/${hostUid}/cms-user`);
   },
