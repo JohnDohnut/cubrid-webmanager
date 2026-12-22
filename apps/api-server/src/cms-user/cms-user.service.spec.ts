@@ -155,6 +155,17 @@ describe('CmsUserService', () => {
   });
 
   describe('getDbmtUserInfo', () => {
+    it('does not pass on the passwords older CMS versions put in the list', async () => {
+      cmsClient.postAuthenticated.mockResolvedValue({
+        status: 'success',
+        task: 'getdbmtuserinfo',
+        dblist: [],
+        userlist: [{ user: [{ '@id': 'admin', '@passwd': 'admin', casauth: 'admin' }] }],
+      });
+      const result = await service.getDbmtUserInfo(mockUserId, mockHostUid);
+      expect(result.userlist).toEqual([{ user: [{ '@id': 'admin', casauth: 'admin' }] }]);
+    });
+
     it('should send getdbmtuserinfo and return dblist and userlist', async () => {
       const mockResponse = {
         __EXEC_TIME: '0 ms',

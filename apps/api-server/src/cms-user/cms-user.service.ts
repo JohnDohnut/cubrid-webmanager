@@ -2,6 +2,7 @@ import { CmsHttpsClientService } from '@cms-https-client/cms-https-client.servic
 import { BaseService, HandleCmsErrors } from '@common';
 import { HostService } from '@host';
 import { Injectable } from '@nestjs/common';
+import { userListWithoutPasswords } from './cms-user-list';
 import { assertCmsAdminHost } from './cms-admin';
 import {
   AddDbmtUserClientResponse,
@@ -76,7 +77,7 @@ export class CmsUserService extends BaseService {
 
     return {
       dblist: response.dblist ?? [],
-      userlist: response.userlist ?? [],
+      userlist: userListWithoutPasswords(response.userlist),
     };
   }
 
@@ -96,7 +97,7 @@ export class CmsUserService extends BaseService {
 
     return {
       dblist: response.dblist ?? [],
-      userlist: response.userlist ?? [],
+      userlist: userListWithoutPasswords(response.userlist),
     };
   }
 
@@ -126,7 +127,7 @@ export class CmsUserService extends BaseService {
 
     return {
       dblist: response.dblist ?? [],
-      userlist: response.userlist ?? [],
+      userlist: userListWithoutPasswords(response.userlist),
     };
   }
 
@@ -152,7 +153,7 @@ export class CmsUserService extends BaseService {
 
     return {
       dblist: response.dblist ?? [],
-      userlist: response.userlist ?? [],
+      userlist: userListWithoutPasswords(response.userlist),
     };
   }
 

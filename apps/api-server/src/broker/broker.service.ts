@@ -7,6 +7,7 @@ import { CmsErrorCode } from '@error/cms/cms-error-code';
 import { DatabaseError } from '@error/database/database-error';
 import { HostService } from '@host';
 import { Injectable } from '@nestjs/common';
+import { userListWithoutPasswords } from '../cms-user/cms-user-list';
 import {
   AddDbmtUserClientResponse,
   AddDbmtUserRequest,
@@ -109,7 +110,7 @@ export class BrokerService extends BaseService {
 
     return {
       dblist: response.dblist ?? [],
-      userlist: response.userlist ?? [],
+      userlist: userListWithoutPasswords(response.userlist),
     };
   }
 
@@ -140,7 +141,7 @@ export class BrokerService extends BaseService {
 
     return {
       dblist: response.dblist ?? [],
-      userlist: response.userlist ?? [],
+      userlist: userListWithoutPasswords(response.userlist),
     };
   }
 
