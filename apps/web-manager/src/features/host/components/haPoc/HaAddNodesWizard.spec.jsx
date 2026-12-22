@@ -576,6 +576,10 @@ it('shows the job that holds the group when the start is refused as busy, with a
   await click(button('Get the plan'));
   expect(container.querySelector('[data-testid="ha-busy-open"]')).toBeNull();
   expect(container.querySelector('[data-testid="ha-busy"]').textContent).toContain('Wait until it ends');
+  // The kind of job is CMS's job only: task is always ha_task, so without job none is named.
+  mocks.start.mockResolvedValueOnce({ busy: true, error: 'busy', message: 'held', lock_owner: { host: 'nodeZ', uuid: 'o3', task: 'ha_task', status: 'running' } });
+  await click(button('Get the plan'));
+  expect(container.querySelector('[data-testid="ha-busy-owner"]').textContent).toBe('- · nodeZ · running');
 });
 
 it('lists the jobs CMS says hold the HA lock, with NCA\'s record for the undo, the other kind opened in its window, and another node\'s group lock', async () => {

@@ -24,8 +24,8 @@ export interface HaBusyAnswer {
 export type HaJobState = { job_status?: unknown; nodes?: unknown; lock_held?: unknown } | null | undefined;
 export type HaStatusOf = (userId: string, hostUid: string, uuid: string, kind: HaJobKind) => Promise<HaJobState>;
 
-// The states in which CMS keeps a job's lock: going on, or stopped until it is undone.
-const HOLDING = new Set(['running', 'interrupted', 'rollback_blocked']);
+// The states in which CMS keeps a job's lock: going on, or stopped until it is undone (an undo cancelled on request too).
+const HOLDING = new Set(['running', 'interrupted', 'rollback_blocked', 'rollback_cancelled']);
 // How far back this user's kept runs are looked at (after this server restarted, the runs it started are not known).
 const RECENT_MS = 12 * 60 * 60 * 1000;
 const JOB: Record<HaJobKind, string> = { 'add-nodes': 'add_nodes', restart: 'restart' };
