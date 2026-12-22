@@ -54,6 +54,14 @@ describe('createdb', () => {
     const exvol = [{ demo_x1: { type: 'data', size: 0, pagesize: 16384, volpath: '/d' } }];
     expect(failedFields(CreateDatabaseWithConfigDto, { ...base, exvol })).toContain('exvol');
   });
+
+  it('takes a Permanent (data) or Temp (temp) extra volume and refuses any other purpose', () => {
+    const vol = (type: unknown) => ({ size: 512, pagesize: 16384, volpath: '/d', type });
+    expect(failedFields(CreateDatabaseWithConfigDto, { ...base, exvol: [{ demo_data_001: vol('data'), demo_temp_001: vol('temp') }] })).toEqual([]);
+    for (const type of ['index', 'generic', 'TEMP', '', undefined]) {
+      expect(failedFields(CreateDatabaseWithConfigDto, { ...base, exvol: [{ demo_x1: vol(type) }] })).toContain('exvol');
+    }
+  });
 });
 
 describe('auto add volume', () => {
@@ -72,6 +80,14 @@ describe('auto add volume', () => {
 
 describe('addvoldb', () => {
   const base = { volname: '', purpose: 'data', path: '/v', numberofpages: '32768' };
+
+  it('takes a Permanent (data) or Temp (temp) volume and refuses any other purpose', () => {
+    const ok = { ...base, size_need_mb: '512.000(MB)' };
+    expect(failedFields(AddVolDbDto, { ...ok, purpose: 'temp' })).toEqual([]);
+    for (const purpose of ['index', 'generic', 'Data', '', undefined]) {
+      expect(failedFields(AddVolDbDto, { ...ok, purpose })).toContain('purpose');
+    }
+  });
 
   it('refuses a size of 0 or less', () => {
     expect(failedFields(AddVolDbDto, { ...base, size_need_mb: '512.000(MB)' })).toEqual([]);

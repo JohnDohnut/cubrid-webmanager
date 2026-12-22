@@ -19,6 +19,14 @@ export const DB_PAGE_SIZES = [4096, 8192, 16384] as const;
 export const LOG_VOLUME_SIZE_MIB = { min: 20, max: 4096 } as const;
 /** createdb more-volume-file NPAGES: 0 or less is refused (boot_sr.c:847-855). */
 export const EXTRA_VOLUME_PAGES_MIN = 1;
+/**
+ * Purpose of a volume the dialogs add (createdb more-volume-file PURPOSE,
+ * addvoldb --purpose): 'data' is a permanent data volume, 'temp' a volume for
+ * temp data (boot_sr.c:818-841, util_cs.c:450-476). The engine also takes
+ * 'index' and 'generic', both the same permanent purpose as 'data'.
+ */
+export const VOLUME_PURPOSES = ['data', 'temp'] as const;
+export type VolumePurpose = (typeof VOLUME_PURPOSES)[number];
 /** Auto add volume warn ratio: CMS turns above 0.5 into 0.5 (cm_autojob.cpp:605-611). */
 export const AUTO_ADD_WARN_RATIO = { min: 0, max: 0.5 } as const;
 /**
@@ -68,6 +76,13 @@ export function checkPositiveNumber(value: unknown, max: number = INT32_MAX): Pa
   const problem = checkNumberInRange(value, 0, max);
   if (problem) return problem;
   return Number(String(value).trim()) > 0 ? null : issue('POSITIVE', 'Must be greater than 0');
+}
+
+/** A volume purpose the dialogs offer: Permanent ('data') or Temp ('temp'). */
+export function checkVolumePurpose(value: unknown): ParamValueIssue | null {
+  return (VOLUME_PURPOSES as readonly unknown[]).includes(value)
+    ? null
+    : issue('NOT_ONE_OF', `Must be one of: ${VOLUME_PURPOSES.join(', ')}`, { options: [...VOLUME_PURPOSES] });
 }
 
 /** "HHMM", 00-23 and 00-59, as CMS stores a backup plan's time (cm_job_task.cpp:6766-6810). */

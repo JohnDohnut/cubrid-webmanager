@@ -16,9 +16,11 @@ import {
   LOAD_COUNT_MAX,
   checkIntInRange,
   checkPositiveNumber,
+  checkVolumePurpose,
   UNLOAD_CACHED_PAGES_MIN,
   UNLOAD_ESTIMATED_SIZE_MIN,
   checkNewDbName,
+  VolumePurpose,
 } from '@api-interfaces';
 import { PassesCheck } from './passes-check.decorator';
 
@@ -274,9 +276,9 @@ export class AddVolDbDto {
   @IsString()
   volname: string;
 
-  @IsString()
-  @IsNotEmpty()
-  purpose: string;
+  // addvoldb --purpose: Permanent ('data') or Temp ('temp').
+  @PassesCheck('volumePurpose', checkVolumePurpose)
+  purpose: VolumePurpose;
 
   @IsString()
   @IsNotEmpty()

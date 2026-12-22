@@ -19,6 +19,7 @@ import {
   ParamValueIssue,
   checkNumberInRange,
   checkNewDbName,
+  checkVolumePurpose,
 } from '@api-interfaces';
 import { MaxUtf8Bytes } from './max-utf8-bytes.decorator';
 import { PassesCheck } from './passes-check.decorator';
@@ -38,6 +39,19 @@ const checkExtraVolumes = (v: unknown, o: Record<string, unknown>): ParamValueIs
   for (const entry of v) {
     for (const info of Object.values((entry ?? {}) as Record<string, ExvolInfo>)) {
       const problem = checkNumberInRange(info?.size, Number.isFinite(minMb) && minMb > 0 ? minMb : 0);
+      if (problem) return problem;
+    }
+  }
+  return null;
+};
+
+// Each extra volume's purpose, written as its PURPOSE line (boot_sr.c PURPOSE):
+// Permanent ('data') or Temp ('temp').
+const checkExtraVolumeTypes = (v: unknown): ParamValueIssue | null => {
+  if (!Array.isArray(v)) return null;
+  for (const entry of v) {
+    for (const info of Object.values((entry ?? {}) as Record<string, ExvolInfo>)) {
+      const problem = checkVolumePurpose(info?.type);
       if (problem) return problem;
     }
   }
@@ -127,6 +141,7 @@ export class CreateDatabaseWithConfigDto {
   @IsOptional()
   @IsArray()
   @PassesCheck('extraVolumeSize', checkExtraVolumes)
+  @PassesCheck('extraVolumeType', checkExtraVolumeTypes)
   exvol?: Record<string, ExvolInfo>[];
 
   @IsString()

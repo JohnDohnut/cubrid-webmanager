@@ -1,3 +1,5 @@
+import type { VolumePurpose } from '../validation/db-op-input-limits';
+
 /**
  * Extended volume information.
  *
@@ -7,9 +9,9 @@
 
 export type ExvolInfo = {
   /**
-   * Volume type (e.g., 'data', 'index', 'temp', 'generic')
+   * Volume purpose: 'data' (Permanent) or 'temp' (Temp)
    */
-  type: 'data' | 'index' | 'temp' | 'generic';
+  type: VolumePurpose;
 
   /**
    * Volume size in MB
@@ -87,8 +89,8 @@ export type CreateDatabaseClientRequest = {
    *       pagesize: 16384,  // bytes
    *       volpath: "/path/to/dbname"
    *     },
-   *     "dbname_index_x001": {
-   *       type: "index",
+   *     "dbname_temp_x001": {
+   *       type: "temp",
    *       size: 512,  // MB
    *       pagesize: 16384,  // bytes
    *       volpath: "/path/to/dbname"

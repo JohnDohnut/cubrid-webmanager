@@ -30,6 +30,7 @@ vi.mock('../databaseSlice', () => {
 
 import { CmsJobProvider } from '../../../infrastructure/context/CmsJobContext';
 import CreateDatabaseModal from './CreateDatabaseModal';
+import { databaseJobApi } from '../databaseJobApi';
 
 let container;
 let root;
@@ -143,4 +144,26 @@ it('lets an extra volume be Temp as well as Permanent, and names it for its type
   expect(choice('temp').getAttribute('aria-checked')).toBe('true');
   expect(choice('data').getAttribute('aria-checked')).toBe('false');
   expect(name()).toBe('newdb_temp_001');
+});
+
+it('sends a Temp extra volume to the server with the type temp, next to a Permanent one with data', async () => {
+  databaseJobApi.submitCreate.mockReset();
+  databaseJobApi.submitCreate.mockRejectedValue(new Error('stop here'));
+  await render([]);
+  await typeName('newdb');
+  await act(async () => next().click());
+  const addBtn = () => [...document.body.querySelectorAll('button')].find((b) => b.textContent.trim().endsWith('Add Volume'));
+  await act(async () => addBtn().click());
+  await act(async () => addBtn().click());
+  await act(async () => document.body.querySelector('[data-testid="create-database-extra-volume-type-1-temp"]').click());
+  for (let i = 0; i < 3; i += 1) await act(async () => next().click());
+  await act(async () => document.body.querySelector('[data-testid="create-database-finish-btn"]').click());
+
+  expect(databaseJobApi.submitCreate).toHaveBeenCalledTimes(1);
+  const [hostUid, payload] = databaseJobApi.submitCreate.mock.calls[0];
+  expect(hostUid).toBe('h1');
+  expect(payload.exvol).toEqual([
+    { newdb_data_001: expect.objectContaining({ type: 'data', size: 512 }) },
+    { newdb_temp_001: expect.objectContaining({ type: 'temp', size: 512 }) },
+  ]);
 });

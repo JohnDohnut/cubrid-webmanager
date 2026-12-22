@@ -1381,7 +1381,7 @@ describe('DatabaseManagementService', () => {
   describe('addVolDb', () => {
     const mockRequest = {
       volname: '',
-      purpose: 'generic',
+      purpose: 'temp' as const,
       path: '/home/cubrid/CUBRID-11.4.4.1832-7f8f019-Linux.x86_64/databases/test',
       numberofpages: '32768',
       size_need_mb: '512.000(MB)',
@@ -1391,12 +1391,12 @@ describe('DatabaseManagementService', () => {
       __EXEC_TIME: '3345 ms',
       dbname: 'test',
       note: 'none',
-      purpose: 'generic',
+      purpose: 'temp',
       status: 'success',
       task: 'addvoldb',
     };
 
-    it('should successfully add volume to database', async () => {
+    it('should successfully add volume to database, passing its purpose to CMS as is', async () => {
       cmsClient.postAuthenticated.mockResolvedValue(mockSuccessResponse);
 
       const result = await service.addVolDb(mockUserId, mockHostUid, mockDbname, mockRequest);
@@ -1419,7 +1419,7 @@ describe('DatabaseManagementService', () => {
       );
       expect(result).toEqual({
         dbname: 'test',
-        purpose: 'generic',
+        purpose: 'temp',
       });
     });
 

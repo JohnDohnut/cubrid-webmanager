@@ -1,3 +1,4 @@
+import type { VolumePurpose } from '@api-interfaces';
 import { BaseCmsRequest } from './base-cms-request';
 
 /**
@@ -23,9 +24,9 @@ export type AddVolDbCmsRequest = BaseCmsRequest & {
   volname: string;
 
   /**
-   * Volume purpose - 'generic', 'data', 'index', 'temp'
+   * Volume purpose, passed to addvoldb --purpose: 'data' (Permanent) or 'temp' (Temp)
    */
-  purpose: string;
+  purpose: VolumePurpose;
 
   /**
    * Volume path

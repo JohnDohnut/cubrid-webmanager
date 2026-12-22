@@ -50,13 +50,13 @@ export type CreateDatabaseCmsRequest = BaseCmsRequest & {
   /**
    * Extended volumes array
    *
-   * Format: Array containing a single object with volume name as key and "type;size;path" as value
+   * Format: Array containing a single object with volume name as key and "purpose;pages;path" as value.
+   * CMS writes each into createdb's more-volume file as "NAME n PATH p PURPOSE purpose NPAGES pages".
    *
    * Example:
    * [
    *   {
    *     "dbname_data_x001": "data;32768;/path/to/dbname",
-   *     "dbname_index_x001": "index;32768;/path/to/dbname",
    *     "dbname_temp_x001": "temp;32768;/path/to/dbname"
    *   }
    * ]

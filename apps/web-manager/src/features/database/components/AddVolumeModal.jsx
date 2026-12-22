@@ -246,6 +246,7 @@ export default function AddVolumeModal() {
                   onClick={() => setPurpose(opt.value)}
                   role="radio"
                   aria-checked={isActive}
+                  data-testid={`add-volume-purpose-${opt.value}`}
                   className={`flex items-center gap-3 p-3 rounded-xl border text-left transition-colors
                     ${isActive
                       ? 'bg-amber-500/8 border-amber-500/40'

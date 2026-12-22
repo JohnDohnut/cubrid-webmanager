@@ -2218,6 +2218,43 @@ describe('DatabaseLifecycleService', () => {
     });
   });
 
+  describe('createDatabaseInternal extra volume purpose', () => {
+    it('sends each extra volume to CMS as "purpose;pages;path", Temp as well as Permanent', async () => {
+      (fileService as any).checkfileInternal = jest.fn().mockResolvedValue({
+        existfile: undefined,
+      });
+      cmsClient.postAuthenticated.mockResolvedValue({
+        __EXEC_TIME: '0 ms',
+        note: 'none',
+        status: 'success',
+        task: 'createdb',
+      });
+      const vol = (type: 'data' | 'temp') => ({ type, size: 512, pagesize: 16384, volpath: '/path/to/testdb' });
+
+      await service.createDatabaseInternal(mockUserId, mockHostUid, {
+        dbname: 'testdb',
+        numpage: '32768',
+        pagesize: '16384',
+        logsize: '512',
+        logpagesize: '16384',
+        genvolpath: '/path/to/testdb',
+        logvolpath: '/path/to/testdb',
+        charset: 'en_US.utf8',
+        overwrite_config_file: 'YES' as const,
+        exvol: [{ testdb_data_001: vol('data') }, { testdb_temp_001: vol('temp') }],
+      } as any);
+
+      expect(cmsClient.postAuthenticated).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({
+          task: 'createdb',
+          exvol: [{ testdb_data_001: 'data;32768;/path/to/testdb', testdb_temp_001: 'temp;32768;/path/to/testdb' }],
+        }),
+        expect.objectContaining({ timeoutMs: expect.any(Number) })
+      );
+    });
+  });
+
   describe('createDatabaseInternal extra volume validation message', () => {
     it('surfaces the specific volume cause instead of the generic volume message', async () => {
       (fileService as any).checkfileInternal = jest.fn().mockResolvedValue({

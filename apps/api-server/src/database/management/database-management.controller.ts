@@ -314,7 +314,7 @@ export class DatabaseManagementController {
    * @returns AddVolDbResponse Volume addition result
    * @example
    * // POST /host-uid/database/add-vol/test
-   * // Body: { "volname": "", "purpose": "generic", "path": "/path/to/vol", "numberofpages": "32768", "size_need_mb": "512.000(MB)" }
+   * // Body: { "volname": "", "purpose": "data", "path": "/path/to/vol", "numberofpages": "32768", "size_need_mb": "512.000(MB)" }
    */
   @LogAction('database.add_volume')
   @Post('add-vol/:dbname')

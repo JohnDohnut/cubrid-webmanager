@@ -1,3 +1,5 @@
+import type { VolumePurpose } from '../validation/db-op-input-limits';
+
 /**
  * Client request type for adding a volume to a database.
  *
@@ -11,9 +13,9 @@ export type AddVolDbRequest = {
   volname: string;
 
   /**
-   * Volume purpose - 'generic', 'data', 'index', 'temp'
+   * Volume purpose: 'data' (Permanent) or 'temp' (Temp)
    */
-  purpose: string;
+  purpose: VolumePurpose;
 
   /**
    * Volume path

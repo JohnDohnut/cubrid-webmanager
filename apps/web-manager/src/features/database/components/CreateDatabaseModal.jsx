@@ -144,7 +144,6 @@ export default function CreateDatabaseModal() {
     ],
     [CM]
   );
-  // Removed dynamic volume type selection. Fixed to permanent data segment.
   const steps = useMemo(
     () => [
       { id: 1, label: CM.wizardGeneral, icon: 'settings' },
