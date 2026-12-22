@@ -125,7 +125,7 @@ it("reads a running job's wait: what, where, how long, and while a DB boots its 
 });
 
 it('reads what a cancelled start command left starting, and an undo cancelled on request by its state only', () => {
-  expect(runLeftStarting({ left_starting: 'nodeA:cub_master:4101 nodeA:cub_server:4120:hadb nodeB:unknown' })).toEqual([
+  expect(runLeftStarting({ left_starting: 'nodeA:cub_master:4101;nodeA:cub_server:4120:hadb; nodeB:unknown' })).toEqual([
     { key: 'nodeA:cub_master:4101', node: 'nodeA', program: 'cub_master', pid: '4101', db: '', unknown: false },
     { key: 'nodeA:cub_server:4120:hadb', node: 'nodeA', program: 'cub_server', pid: '4120', db: 'hadb', unknown: false },
     { key: 'nodeB:unknown', node: 'nodeB', unknown: true },
@@ -134,7 +134,7 @@ it('reads what a cancelled start command left starting, and an undo cancelled on
   expect(runLeftStarting({})).toEqual([]);
   expect(rollbackCancelInfo({ job_status: 'rollback_cancelled', rollback_stopped_step: 'restore', rollback_stopped_node: 'nodeB', rollback_remaining: 'a; b' }))
     .toEqual({ step: 'restore', node: 'nodeB', remaining: ['a', 'b'], leftStarting: [] });
-  expect(rollbackCancelInfo({ job_status: 'rollback_cancelled', rollback_left_starting: 'nodeB:cub_master:77 nodeC:unknown' }).leftStarting).toEqual([
+  expect(rollbackCancelInfo({ job_status: 'rollback_cancelled', rollback_left_starting: 'nodeB:cub_master:77;nodeC:unknown' }).leftStarting).toEqual([
     { key: 'nodeB:cub_master:77', node: 'nodeB', program: 'cub_master', pid: '77', db: '', unknown: false },
     { key: 'nodeC:unknown', node: 'nodeC', unknown: true },
   ]);

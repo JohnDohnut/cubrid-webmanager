@@ -384,6 +384,9 @@ it('says what the automatic undo did, without the change list or a cancel\'s "no
   expect(await show({ job_status: 'rollback_blocked', error: 'no_response', undone: 'no', auto_rollback_result: 'rollback_blocked', auto_rollback_note: 'may still run', blocked_node: 'ns1', blocked_command: 'restoreslave' }))
     .toEqual({ undone: 'blocked', text: 'The automatic undo is on hold.may still run', changed: false });
   expect(container.querySelector('[data-testid="ha-job-blocked-where"]').textContent).toBe('ns1 · restoreslave');
+  // The automatic undo cancelled: the run's own cause stays, the undo result says it was cancelled.
+  expect(await show({ job_status: 'rollback_cancelled', error: 'ssh_failed', undone: 'partly', auto_rollback_result: 'rollback_cancelled', lock_held: 'yes' }))
+    .toEqual({ undone: 'cancelled', text: 'The automatic undo was cancelled: undo again to go on with the rest.', changed: false });
   // Left alone (a stalled old master): CMS's reason, and the change list as without an undo.
   expect(await show({ job_status: 'fail', error: 'master_start_stalled', undone: 'no', auto_rollback_result: 'not_run', auto_rollback_note: 'the old master did not become active' }))
     .toEqual({ undone: 'notRun', text: 'Not undone automatically.the old master did not become active', changed: true });
@@ -1024,19 +1027,24 @@ it('after an undo was cancelled: where it stopped, what it left, and the process
   const job = {
     uuid: 'u1', job_status: 'rollback_cancelled', phase: 'rollback', steps: [], log: '',
     rollback_stopped_step: 'Restore cubrid_ha.conf', rollback_stopped_node: 'nodeS1',
-    rollback_remaining: 'nodeS1: cubrid_ha.conf; nodeS1: databases.txt', rollback_left_starting: 'nodeS1:cub_server:4120:hadb nodeS2:unknown',
+    rollback_remaining: 'nodeS1 undo_file /c/cubrid_ha.conf;nodeS1 undo_file /c/databases.txt', rollback_left_starting: 'nodeS1:cub_server:4120:hadb;nodeS2:unknown',
   };
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM_KO.haSlavePoc} />));
   const q = (id) => container.querySelector(`[data-testid="${id}"]`);
   expect(q('ha-job-undo-cancelled-at').textContent).toBe('멈춘 곳: Restore cubrid_ha.conf · nodeS1');
-  expect(q('ha-job-undo-cancelled-remaining').textContent).toContain('nodeS1: databases.txt');
+  expect(q('ha-job-undo-cancelled-remaining').textContent).toContain('nodeS1 undo_file /c/databases.txt');
   expect([...q('ha-job-undo-cancelled-starting').querySelectorAll('span')].slice(1).map((x) => x.textContent))
     .toEqual(['nodeS1: cub_server 4120 (hadb)', CM_KO.haSlavePoc.leftStartingUnknown('nodeS2')]);
   expect(q('ha-job-cancel').disabled).toBe(true);
+  // An undo asked for and cancelled ends with error rollback_cancelled: its cause and what to do next.
+  const W = CM_KO.haAddSlave;
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...job, action: 'rollback', error: 'rollback_cancelled', lock_held: 'yes' }} setJob={() => {}} L={CM_KO.haSlavePoc} causes={W.sshCauses} sshLabels={W.sshLabels} />));
+  expect(container.textContent).toContain(W.sshCauses.rollback_cancelled.cause);
+  expect(container.textContent).toContain(W.sshCauses.rollback_cancelled.todo);
 });
 
 it('lists what a run cancelled during a start command left starting, once it ended', async () => {
-  const job = { uuid: 'u9', action: 'run', job_status: 'cancelled', phase: 'done', steps: [], log: '', left_starting: 'nodeA:cub_master:4101 nodeA:cub_server:4120:hadb nodeB:unknown' };
+  const job = { uuid: 'u9', action: 'run', job_status: 'cancelled', phase: 'done', steps: [], log: '', left_starting: 'nodeA:cub_master:4101;nodeA:cub_server:4120:hadb;nodeB:unknown' };
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} />));
   const box = container.querySelector('[data-testid="ha-job-left-starting"]');
   expect([...box.querySelectorAll('span')].map((x) => x.textContent))
