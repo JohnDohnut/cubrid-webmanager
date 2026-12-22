@@ -63,7 +63,8 @@ export interface HaJobGate {
 /** The CMS field of a gate, to spread into such a request. */
 export type HaJobGateFields = { ignore_ha_job?: string };
 const gateFields = (gate: HaJobGate): HaJobGateFields => (gate.ignoreHaJob ? { ignore_ha_job: gate.ignoreHaJob } : {});
-// CMS refused such a request because an HA job holds the node (lock_owner, lock_host, lock_task, lock_since).
+// CMS refused such a request because an HA job holds the node (lock_owner, lock_host, lock_task, lock_job, lock_since):
+// lock_task is always ha_task, the kind of job is lock_job (add_nodes, restart).
 const HA_JOB_LOCKED = 'ha_job_locked';
 /** The job that holds a node, as the refusal names it. */
 type HaJobHolder = { uuid: string; task: string; job: string; status: string; host: string };
@@ -283,7 +284,7 @@ export class HaService extends BaseService {
     if (!response || response.error !== HA_JOB_LOCKED) return undefined;
     const owner = response.lock_owner;
     const uuid = typeof owner === 'string' ? owner : str((owner as { uuid?: unknown } | undefined)?.uuid);
-    return { uuid, task: str(response.lock_task), job: str(response.lock_job ?? response.job), status: '', host: str(response.lock_host) };
+    return { uuid, task: str(response.lock_task), job: str(response.lock_job), status: '', host: str(response.lock_host) };
   }
 
   /** Whether an HA group lock line's job ended holding nothing, as its host (known here) says; false when not known. */

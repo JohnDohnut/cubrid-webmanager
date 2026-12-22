@@ -556,7 +556,7 @@ it('lists a full restart whose old master did not become active, and reaches its
   mocks.status.mockResolvedValue({ uuid: 'st1', action: 'run', job_status: 'fail', error: 'master_start_stalled', phase: 'done', steps: [], output: '' });
   await render(haDb);
   const banner = container.querySelector('[data-testid="ha-unfinished-st1"]');
-  expect(banner.textContent).toContain('The old master did not become active');
+  expect(banner.textContent).toContain('Stopped: another node tried to become master');
   await click([...banner.querySelectorAll('button')].find((b) => b.textContent === 'Open'));
   const stalled = container.querySelector('[data-testid="ha-job-stalled"]');
   expect(stalled.querySelector('[data-testid="ha-job-stalled-undo"]').disabled).toBe(true);
@@ -1025,7 +1025,7 @@ it('sends the service heartbeat choice, and runs the full restart the plan asks 
     expect(auto().querySelector('[data-testid="ha-auto-rollback-group"]').textContent).toBe('Undoing may interrupt the service once more.');
     expect(auto().querySelector('[data-testid="ha-auto-rollback-effect"]').textContent).toBe('An undo: stops every node and starts it again');
     expect(auto().querySelector('[data-testid="ha-auto-rollback-not-undone-master_start_stalled"]').textContent)
-      .toBe('The old master does not become active in the full restart: the run stops therethe old master did not become active');
+      .toBe('Another node tried to become master while the old master was starting in the full restart: the run stops therethe old master did not become active');
     expect(auto().querySelector('[data-testid="ha-auto-rollback-not-undone-rollback_blocked"]')).not.toBeNull();
     expect(auto().querySelector('[data-testid="ha-auto-rollback-not-undone-connection_gone"]').textContent)
       .toBe('The connection to a node was lost: the undo cannot log in to it again and waits for an undo with the passwordsthe job cannot log in again');

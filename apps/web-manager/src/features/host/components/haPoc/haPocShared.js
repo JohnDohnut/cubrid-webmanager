@@ -23,13 +23,14 @@ export const STATE_STYLE = {
 };
 
 // How a job ends (ha_task status job_status): done, or failed / cancelled and undone (or not
-// entirely), or stopped: its script gone mid-way (interrupted), or a command that did not answer so
-// nothing was undone on top of it (rollback_blocked); those two are undone on request. CMS itself
-// answers failure (error not_started) for a job whose script never wrote its first state.
+// entirely), or stopped: its script gone mid-way (interrupted), a command that did not answer so
+// nothing was undone on top of it (rollback_blocked), or an undo cancelled on request (rollback_cancelled);
+// those three keep the lock and are undone (again) on request. CMS itself answers failure (error
+// not_started) for a job whose script never wrote its first state.
 // The script writes running while it works (an undo too) and one of these when it ends (finish in
-// ha_add_nodes.sh); CMS adds interrupted and failure (ext_ha_add_nodes_status).
+// ha_task.sh); CMS adds interrupted and failure.
 export const TERMINAL_JOB_STATES = new Set(['success', 'fail', 'failure', 'cancelled', 'interrupted', 'rolled_back', 'rollback_failed', 'rollback_blocked', 'rollback_cancelled']);
-export const UNDO_ON_REQUEST = new Set(['interrupted', 'rollback_blocked']);
+export const UNDO_ON_REQUEST = new Set(['interrupted', 'rollback_blocked', 'rollback_cancelled']);
 // The screen stopped following the job (its state could not be read); CMS may still run it.
 export const NOT_WATCHED = 'not_watched';
 // CMS has no job of that uuid (its folder deleted, or the group made again with another CMS): the API server's
@@ -53,60 +54,74 @@ export const rollbackWarnings = (job) => (job?.rollback_result === 'rolled_back_
 
 /**
  * What a job could not tidy up at its end (CMS status): the nodes whose HA group lock line stayed
- * (lock_release_failed), those without the copy of their config files a later settings apply compares with
- * (apply_mark_failed), both space separated, the backup files left ("host:path;": backup_left) and the port test
+ * (lock_release_failed, space separated), the backup files left ("host:path;": backup_left) and the port test
  * listeners that could not be stopped ("; ": listener_left).
  */
 const nodeList = (v) => (typeof v === 'string' ? v.split(' ').filter(Boolean) : []);
 const itemList = (v, sep) => (typeof v === 'string' ? v.split(sep).map((x) => x.trim()).filter(Boolean) : []);
 export const endLeftovers = (job) => ({
   lockNodes: nodeList(job?.lock_release_failed),
-  markNodes: nodeList(job?.apply_mark_failed),
   backups: itemList(job?.backup_left, ';'),
   listeners: itemList(job?.listener_left, ';'),
 });
-export const NO_LEFTOVERS = { lockNodes: [], markNodes: [], backups: [], listeners: [] };
+export const NO_LEFTOVERS = { lockNodes: [], backups: [], listeners: [] };
 /**
- * An undo cancelled on request (CMS ha_task takes a cancel during a rollback): the step and node it stopped at, the
- * cleanup it left undone and the processes that were starting when it stopped (they may still run). null for any
- * other job. The CMS state and field names are not settled yet: they are read only here, so matching them is one
- * change. Lists are "; " separated.
+ * An undo cancelled on request (CMS ha_task takes a cancel during a rollback: rollback_cancelled): the step and node
+ * it stopped at, the cleanup it left undone and the processes that were starting when it stopped (they may still
+ * run). null for any other job. Lists are "; " separated.
  */
 export const rollbackCancelInfo = (job) => {
-  if (!(job?.job_status === 'rollback_cancelled' || (job?.rollback_cancelled === 'yes'))) return null;
+  if (job?.job_status !== 'rollback_cancelled') return null;
   return {
-    step: job.rollback_stopped_step ?? job.step ?? '',
-    node: job.rollback_stopped_node ?? job.step_node ?? '',
+    step: job.rollback_stopped_step ?? '',
+    node: job.rollback_stopped_node ?? '',
     remaining: itemList(job.rollback_remaining, ';'),
     leftStarting: itemList(job.rollback_left_starting, ';'),
   };
 };
 /**
- * What the job found on the nodes (CMS status): the nodes that started HA by themselves while a full restart had
- * the group stopped ("host:state ...": self_started, also on a job that ended well), who does not see whom in the
- * heartbeat status ("; ": nodes_not_seen) and the HA ports that did not get through ("; ": port_blocked).
+ * The processes a run cancelled while a node's HA or DB start command ran left starting (CMS left_starting, "; "
+ * separated "node process"): CMS ended the command, not what it had already started; the next undo stops them first.
  */
+export const runLeftStarting = (job) => itemList(job?.left_starting, ';');
+
 /**
- * A settings apply run held to its plan (plan_uuid) that CMS refused as plan_changed: the changed files and keys that
- * need a restart, then and now ("plan: <host> <file> <key>,...; now: ..."), each as "<host> · <file> · <key>".
+ * What a running job waits for, with no time limit (CMS waiting_for; its way out is Cancel), by our label key. The
+ * CMS names are not settled yet: this is the one place that names them.
  */
-export const planChangedLists = (job) => {
-  const m = typeof job?.plan_changed === 'string' ? /^plan:\s*(.*?);\s*now:\s*(.*)$/.exec(job.plan_changed) : null;
-  if (!m) return null;
-  const items = (text) => itemList(text, ',').map((x) => x.split(/\s+/).join(' · '));
-  return { plan: items(m[1]), now: items(m[2]) };
+export const WAITING_FOR = {
+  master_server: 'masterServer',
+  master_active: 'masterActive',
+  ha_start: 'haStart',
+  start_command: 'startCommand',
+  promoted_active: 'promotedActive',
+};
+/** The DB boot states CMS gives while it waits for a DB to start (boot_state), by our label key. */
+const BOOT_STATES = { starting: 'starting', recovering: 'recovering', recovered: 'recovered', registered: 'registered' };
+/**
+ * A running job's wait, or null: what it waits for (our label key; `other` for a name this screen does not know),
+ * the node, the minutes so far, the DB's boot state (our key) and its recovery percent (only when the node tells it).
+ */
+export const jobWait = (job) => {
+  if (!job?.waiting_for) return null;
+  const percent = Number(job.recovery_percent);
+  return {
+    what: WAITING_FOR[job.waiting_for] ?? 'other',
+    node: typeof job.waiting_node === 'string' ? job.waiting_node : '',
+    minutes: Math.floor((Number(job.waiting_sec) || 0) / 60),
+    boot: BOOT_STATES[job.boot_state] ?? null,
+    percent: job.recovery_percent !== undefined && job.recovery_percent !== '' && Number.isFinite(percent) ? Math.min(100, Math.max(0, Math.round(percent))) : null,
+  };
 };
 /**
- * The rest of CMS's notes on a job: a run with nothing to restart that only kept the copies (apply_none), a cancel
- * not taken with only the tidying steps left (cancel_ignored), the nodes whose processes besides HA changed after the
- * plan (fr_changed), the stand-alone utilities that refused the job ("; ": sa_utilities), a stalled full start (the
- * node that took over "<host> <state> <date> <time>", the nodes stopped again and those whose stop failed), and the
- * job files CMS could not read (plan_error, log_error).
+ * The rest of CMS's notes on a job: a cancel not taken with only the tidying steps left (cancel_ignored), the nodes
+ * whose processes besides HA changed after the plan (fr_changed), the stand-alone utilities that refused the job
+ * ("; ": sa_utilities), a stalled full start (the node that took over "<host> <state> <date> <time>", the nodes
+ * stopped again and those whose stop failed), and the job files CMS could not read (plan_error, log_error).
  */
 export const jobNotes = (job) => {
   const takeover = nodeList(job?.stalled_takeover);
   return {
-    applyNone: job?.apply_none === 'yes',
     cancelIgnored: job?.cancel_ignored === 'yes',
     frChanged: nodeList(job?.fr_changed),
     saUtilities: itemList(job?.sa_utilities, ';'),
@@ -116,6 +131,11 @@ export const jobNotes = (job) => {
     fileErrors: [job?.plan_error, job?.log_error].filter((e) => typeof e === 'string' && e),
   };
 };
+/**
+ * What the job found on the nodes (CMS status): the nodes that started HA by themselves while a full restart had
+ * the group stopped ("host:state ...": self_started, also on a job that ended well), who does not see whom in the
+ * heartbeat status ("; ": nodes_not_seen) and the HA ports that did not get through ("; ": port_blocked).
+ */
 export const nodeFindings = (job) => ({
   selfStarted: nodeList(job?.self_started).map((x) => {
     const at = x.indexOf(':');

@@ -7,8 +7,8 @@ const cell = 'py-1 pr-6 align-top';
 const LOST_OWNER = 'owner_unreachable';
 
 /**
- * POC (HA node add, HA settings apply): the HA group lock other jobs left on nodes (the plan's
- * stale_locks: node, holder_host, uuid, task, status): of ended jobs, or of a job whose host does not
+ * POC (HA node add, HA restart): the HA group lock other jobs left on nodes (the plan's
+ * stale_locks: node, holder_host, uuid, job, status): of ended jobs, or of a job whose host does not
  * answer (status owner_unreachable). Each kind is taken over by the run only when agreed, with the
  * confirmation the plan asks for it (`required`: clear_stale_locks, take_over_lost_owner).
  * `agreed`: the keys agreed; `onAgree(key, on)`.
@@ -40,7 +40,7 @@ export default function StaleLocks({ locks, required = [], W, agreed = [], onAgr
               <td className={`${cell} font-mono`}>{String(l.node ?? '-')}</td>
               <td className={`${cell} font-mono`}>{String(l.holder_host ?? '-')}</td>
               <td className={`${cell} font-mono`}>{String(l.uuid ?? '-')}</td>
-              <td className={cell}>{W.busyTask[l.job] ?? String(l.job ?? l.task ?? '-')}</td>
+              <td className={cell}>{W.busyTask[l.job] ?? String(l.job ?? '-')}</td>
               <td className={l.status === LOST_OWNER ? `${cell} text-rose-600 dark:text-rose-300` : cell}>{W.staleLockStatus[l.status] ?? String(l.status ?? '-')}</td>
             </tr>
           ))}

@@ -59,7 +59,7 @@ export default function FullRestartBox({ fullRestart, masterHost, W, L, agreed, 
         </table>
       )}
       <span>{W.fullRestartManager}</span>
-      <span>{W.fullRestartIdle(master, fullRestart.master_active_idle_sec ?? 60)}</span>
+      <span>{W.fullRestartIdle(master)}</span>
       {fullRestart.rollback_restarts_group && <span className="text-amber-700 dark:text-amber-300">{W.fullRestartRollback}</span>}
       {fullRestart.chosen && (
         <Checkbox label={W.fullRestartConfirm} checked={agreed} onChange={(e) => onAgree(e.target.checked)} data-testid="ha-full-restart-confirm" />

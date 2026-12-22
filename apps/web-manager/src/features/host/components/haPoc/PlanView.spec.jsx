@@ -230,7 +230,7 @@ it('shows the full restart as part of the job, with its order, and asks for its 
   expect(container.querySelector('[data-testid="ha-full-restart-node-nodeA"]').textContent).toBe('nodeArestarts-demodb');
   expect(container.querySelector('[data-testid="ha-full-restart-node-nodeB"]').textContent).toBe('nodeB-restarts-');
   expect(box.textContent).toContain('this screen stays connected');
-  expect(box.textContent).toContain('nothing changes for 60 s');
+  expect(box.textContent).toContain('with no time limit, before it starts the other nodes; Cancel ends the wait');
   expect(box.textContent).toContain('a second service interruption');
   // No choice to restart later: CMS refuses it when the names need the restart (restart_needed_for_names).
   expect(container.querySelector('[data-testid="ha-full-restart-now"]')).toBeNull();

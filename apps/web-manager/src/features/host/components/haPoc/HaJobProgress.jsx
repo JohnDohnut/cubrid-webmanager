@@ -5,7 +5,7 @@ import { hostApi } from '../../hostApi';
 import { Checkbox } from '../../../../components/ds/forms/Checkbox';
 import { Button } from '../../../../components/ds/foundation/Button';
 import { Typography } from '../../../../components/ds/foundation/Typography';
-import { ENDED_UNWELL, LATE_LOOKUP_MS, LATE_LOOKUP_STEP_MS, NOT_WATCHED, isAnswerLate, isJobGone, POC_RECOVERY, POLL_FAILURE_NOTICE, STATE_STYLE, UNDO_ON_REQUEST, NO_LEFTOVERS, endLeftovers, errorText, jobNotes, nodeFindings, planChangedLists, fullRestartPhases, otherJobNodes, spaceItems, isJobLive, isPromoteStep, notStartedMessage, refusalText, rollbackNotStarted, rollbackWarnings, rollbackCancelInfo, stepTitle } from './haPocShared';
+import { ENDED_UNWELL, LATE_LOOKUP_MS, LATE_LOOKUP_STEP_MS, NOT_WATCHED, isAnswerLate, isJobGone, POC_RECOVERY, POLL_FAILURE_NOTICE, STATE_STYLE, UNDO_ON_REQUEST, NO_LEFTOVERS, endLeftovers, errorText, jobNotes, nodeFindings, fullRestartPhases, otherJobNodes, spaceItems, isJobLive, isPromoteStep, notStartedMessage, refusalText, rollbackNotStarted, rollbackWarnings, rollbackCancelInfo, runLeftStarting, jobWait, stepTitle } from './haPocShared';
 import FailureSummary from './FailureSummary';
 import { useHaJobPolling } from './useHaJobPolling';
 import StageSteps from './StageSteps';
@@ -314,7 +314,8 @@ export default function HaJobProgress({
   const leftovers = live ? NO_LEFTOVERS : endLeftovers(job);
   const findings = nodeFindings(job);
   const notes = jobNotes(job);
-  const planChanged = planChangedLists(job);
+  const leftStarting = live ? [] : runLeftStarting(job);
+  const wait = live ? jobWait(job) : null;
   const box = 'flex flex-col gap-1 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10 text-13';
   return (
     <div className="flex flex-col gap-3">
@@ -357,6 +358,13 @@ export default function HaJobProgress({
               {undoCancelled.leftStarting.map((r) => <span key={r} className="font-mono break-all">{r}</span>)}
             </div>
           )}
+        </div>
+      )}
+      {/* A run cancelled while a node's HA or DB start command ran: what that command had started (CMS left_starting). */}
+      {leftStarting.length > 0 && (
+        <div className="flex flex-col gap-0.5 p-3 rounded border border-rose-300 bg-rose-50 dark:bg-rose-500/10 text-13 text-rose-700 dark:text-rose-300" data-testid="ha-job-left-starting">
+          <span className="font-semibold">{L.leftStartingTitle}</span>
+          {leftStarting.map((r) => <span key={r} className="font-mono break-all">{r}</span>)}
         </div>
       )}
       {changedFiles.length > 0 && (
@@ -409,20 +417,6 @@ export default function HaJobProgress({
           {warnings.map((w) => <span key={w} className="break-words">{w}</span>)}
         </div>
       )}
-      {planChanged && (
-        <div className={box} data-testid="ha-job-plan-changed">
-          <Typography variant="label">{L.planChangedTitle}</Typography>
-          {[['plan', L.planChangedPlan], ['now', L.planChangedNow]].map(([k, title]) => (
-            <div key={k} className="flex flex-col gap-0.5" data-testid={`ha-job-plan-changed-${k}`}>
-              <span className="font-medium">{title}</span>
-              {planChanged[k].length > 0
-                ? planChanged[k].map((x) => <span key={x} className="font-mono break-all">{x}</span>)
-                : <span className="text-slate-500">-</span>}
-            </div>
-          ))}
-        </div>
-      )}
-      {notes.applyNone && <span className="text-13" data-testid="ha-job-apply-none">{L.applyNone}</span>}
       {notes.cancelIgnored && <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-job-cancel-ignored">{L.cancelIgnored}</span>}
       {notes.frChanged.length > 0 && <span className="text-13" data-testid="ha-job-fr-changed">{L.frChanged(notes.frChanged.join(', '))}</span>}
       {notes.stalledTakeover && (
@@ -444,14 +438,11 @@ export default function HaJobProgress({
             {items.map((x) => <span key={x} className="font-mono break-all">{x}</span>)}
           </div>
         ))}
-      {(leftovers.lockNodes.length > 0 || leftovers.markNodes.length > 0 || leftovers.backups.length > 0 || leftovers.listeners.length > 0) && (
+      {(leftovers.lockNodes.length > 0 || leftovers.backups.length > 0 || leftovers.listeners.length > 0) && (
         <div className="flex flex-col gap-1 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10 text-13" data-testid="ha-job-end-left">
           <Typography variant="label">{L.endLeftTitle}</Typography>
           {leftovers.lockNodes.length > 0 && (
             <span data-testid="ha-job-lock-release-failed">{L.lockReleaseFailed}: <span className="font-mono">{leftovers.lockNodes.join(', ')}</span></span>
-          )}
-          {leftovers.markNodes.length > 0 && (
-            <span data-testid="ha-job-apply-mark-failed">{L.applyMarkFailed}: <span className="font-mono">{leftovers.markNodes.join(', ')}</span></span>
           )}
           {leftovers.backups.length > 0 && (
             <span data-testid="ha-job-backup-left">
@@ -493,10 +484,13 @@ export default function HaJobProgress({
           {L.stepOf(job.step_no, job.step_count)}, {promoting && isPromoteStep(current) ? `${L.promoteGroup} · ` : ''}{currentTitle}{where ? ` (${where})` : ''}
         </span>
       ) : null}
-      {/* What a running job waits for, with no time limit (CMS waiting_for, waiting_sec): its way out is Cancel. */}
-      {live && L.waitingFor[job.waiting_for] && (
+      {/* What a running job waits for, with no time limit (CMS waiting_for): its way out is Cancel. The node, the
+          minutes so far, and while a DB boots its state and recovery percent (jobWait). */}
+      {wait && (
         <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-job-waiting">
-          {L.waitingFor[job.waiting_for](Math.floor((Number(job.waiting_sec) || 0) / 60))}
+          {L.waitingFor[wait.what](wait.node, wait.minutes)}
+          {wait.boot && <span data-testid="ha-job-waiting-boot"> · {L.bootState[wait.boot]}{wait.percent !== null ? ` ${wait.percent}%` : ''}</span>}
+          {!wait.boot && wait.percent !== null && <span data-testid="ha-job-waiting-boot"> · {L.recoveryPercent(wait.percent)}</span>}
         </span>
       )}
       {phases.length > 0 && (
