@@ -52,14 +52,18 @@ it('names the node and database of each step, and lists what could not be undone
     .toBe('Not undone (check these by hand)nodeS1 · config · /home/cubrid/CUBRID/conf/cubrid_ha.conf');
 });
 
-it('says what a running job waits for and for how long, and nothing once it ended', async () => {
-  const job = { uuid: 'u1', job_status: 'running', phase: 'run', step_no: 5, step_count: 9, waiting_for: 'master_db_start', waiting_sec: 754, steps: [], log: '' };
+it('says what a running job waits for, on which node and for how long, the DB boot while it boots, and nothing once it ended', async () => {
+  const waiting = () => container.querySelector('[data-testid="ha-job-waiting"]');
+  const job = { uuid: 'u1', job_status: 'running', phase: 'run', step_no: 5, step_count: 9, waiting_for: 'master_active', waiting_node: 'nodeA', waiting_sec: 754, steps: [], log: '' };
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM_KO.haSlavePoc} />));
-  expect(container.querySelector('[data-testid="ha-job-waiting"]').textContent).toBe('Master DB 시작 대기 중(경과 12분)');
+  expect(waiting().textContent).toBe('nodeA가 active가 되기를 대기 중(경과 12분)');
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...job, waiting_for: 'start_command', boot_state: 'recovering', recovery_percent: '37' }} setJob={() => {}} L={CM.haSlavePoc} />));
+  expect(waiting().textContent).toBe('Waiting for the HA and DB start command to end on nodeA (12 min so far) · DB recovering 37%');
+  // A wait this screen has no name for still shows, as a wait.
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...job, waiting_for: 'new_wait' }} setJob={() => {}} L={CM.haSlavePoc} />));
+  expect(waiting().textContent).toBe('Waiting on nodeA (12 min so far)');
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...job, job_status: 'cancelled' }} setJob={() => {}} L={CM.haSlavePoc} />));
-  expect(container.querySelector('[data-testid="ha-job-waiting"]')).toBeNull();
-  await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...job, waiting_for: 'other' }} setJob={() => {}} L={CM.haSlavePoc} />));
-  expect(container.querySelector('[data-testid="ha-job-waiting"]')).toBeNull();
+  expect(waiting()).toBeNull();
 });
 
 it('tags the promotion steps on a single server, and leaves them out on an HA host', async () => {
@@ -642,24 +646,13 @@ it('leaves out a node whose name does not resolve on the CMS host only once the 
   expect(container.querySelector('[data-testid="ha-job-abandon-unchecked"]')).toBeNull();
 });
 
-it('shows CMS\'s notes on a job: the plan that changed, nothing to restart, a cancel not taken, a stalled start, the utilities that refused it, the files not read', async () => {
+it('shows CMS\'s notes on a job: a cancel not taken, a stalled start, the utilities that refused it, the files not read', async () => {
   const q = (id) => container.querySelector(`[data-testid="${id}"]`);
-  const changed = {
-    uuid: 'a1', action: 'run', job_status: 'fail', phase: 'done', steps: [], log: '', error: 'plan_changed',
-    plan_changed: 'plan: ; now: hamaster cubrid_ha.conf ha_apply_max_mem_size,haslave cubrid_ha.conf ha_copy_sync_mode',
-  };
-  await act(async () => root.render(<HaJobProgress hostUid="h1" job={changed} setJob={() => {}} L={CM.haSlavePoc} />));
-  expect(q('ha-job-plan-changed').textContent).toContain('The changed settings that need a restart differ since the plan');
-  expect([...q('ha-job-plan-changed-plan').querySelectorAll('span')].map((x) => x.textContent)).toEqual(['In the plan', '-']);
-  expect([...q('ha-job-plan-changed-now').querySelectorAll('span')].map((x) => x.textContent))
-    .toEqual(['Now', 'hamaster · cubrid_ha.conf · ha_apply_max_mem_size', 'haslave · cubrid_ha.conf · ha_copy_sync_mode']);
   const ended = {
-    uuid: 'a2', action: 'run', job_status: 'success', phase: 'done', steps: [], log: '', plan_changed: '',
-    apply_none: 'yes', cancel_ignored: 'yes', fr_changed: 'haslave harep', plan_error: '', log_error: 'the log cannot be read: Permission denied',
+    uuid: 'a2', action: 'run', job_status: 'success', phase: 'done', steps: [], log: '',
+    cancel_ignored: 'yes', fr_changed: 'haslave harep', plan_error: '', log_error: 'the log cannot be read: Permission denied',
   };
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={ended} setJob={() => {}} L={CM.haSlavePoc} />));
-  expect(q('ha-job-plan-changed')).toBeNull();
-  expect(q('ha-job-apply-none').textContent).toBe('Nothing needed a restart: only the copies of the applied settings were kept.');
   expect(q('ha-job-cancel-ignored')).not.toBeNull();
   expect(q('ha-job-fr-changed').textContent).toBe('What runs besides HA changed after the plan on: haslave, harep');
   expect([...q('ha-job-file-errors').querySelectorAll('span')].map((x) => x.textContent)).toEqual(['CMS could not read the job\'s files:', 'the log cannot be read: Permission denied']);
@@ -676,7 +669,7 @@ it('shows CMS\'s notes on a job: the plan that changed, nothing to restart, a ca
     .toEqual(['harep: hadb (pid 42: loaddb -S hadb)', 'haslave: hadb (pid 7: csql -S hadb)']);
   // None of it: nothing shown.
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ uuid: 'a4', action: 'run', job_status: 'success', phase: 'done', steps: [], log: '', stalled_takeover: '', sa_utilities: '' }} setJob={() => {}} L={CM.haSlavePoc} />));
-  for (const id of ['ha-job-stalled-takeover', 'ha-job-sa-utilities', 'ha-job-apply-none', 'ha-job-file-errors', 'ha-job-fr-changed']) expect(q(id)).toBeNull();
+  for (const id of ['ha-job-stalled-takeover', 'ha-job-sa-utilities', 'ha-job-file-errors', 'ha-job-fr-changed']) expect(q(id)).toBeNull();
 });
 
 it('warns that the group is not started again when the old master is left out', async () => {
@@ -885,7 +878,7 @@ it('keeps a running job as it was when CMS could not send it the cancel (cancel_
   expect(job.requestError).toBe('The cancel could not be sent to the job: Check the job\'s state again. (the cancel could not be sent to the job: Operation not permitted)');
 });
 
-it('warns of what an ended job could not tidy up: the nodes keeping its group lock line or without their config copy, and the backups left', async () => {
+it('warns of what an ended job could not tidy up: the nodes keeping its group lock line, and the backups left', async () => {
   const done = { uuid: 'u1', action: 'run', job_status: 'success', phase: 'done', steps: [], log: '', lock_release_failed: '', backup_left: 'hamaster:/home/cubrid/bk/ha_add_nodes_u1;hanew:/home/cubrid/rbk/ha_add_nodes_u1;' };
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={done} setJob={() => {}} L={CM.haSlavePoc} />));
   const q = (id) => container.querySelector(`[data-testid="${id}"]`);
@@ -893,11 +886,6 @@ it('warns of what an ended job could not tidy up: the nodes keeping its group lo
   expect([...q('ha-job-backup-left').querySelectorAll('span')].map((x) => x.textContent))
     .toEqual(['hamaster:/home/cubrid/bk/ha_add_nodes_u1', 'hanew:/home/cubrid/rbk/ha_add_nodes_u1']);
   expect(q('ha-job-lock-release-failed')).toBeNull();
-  expect(q('ha-job-apply-mark-failed')).toBeNull();
-  // A success whose config copies were not kept on some nodes: that line only.
-  await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...done, backup_left: '', apply_mark_failed: 'hanew haslave' }} setJob={() => {}} L={CM.haSlavePoc} />));
-  expect(q('ha-job-apply-mark-failed').textContent).toBe('Config file copy not kept on: hanew, haslave');
-  expect(q('ha-job-backup-left')).toBeNull();
   const failed = { uuid: 'u2', action: 'run', job_status: 'fail', phase: 'done', steps: [], log: '', error: 'ssh_failed', lock_release_failed: 'haslave harep', backup_left: '' };
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={failed} setJob={() => {}} L={CM.haSlavePoc} />));
   expect(q('ha-job-lock-release-failed').textContent).toBe('HA group lock not released on: haslave, harep');
@@ -1013,4 +1001,57 @@ it('says when a job\'s lock was let go by force and from which state, as CMS\'s 
   // A CMS without the two: no parentheses.
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...job, force_unlocked_from: undefined, force_unlocked_at: undefined }} setJob={() => {}} L={CM.haSlavePoc} />));
   expect(container.querySelector('[data-testid="ha-job-force-unlocked"]').textContent).toMatch(/^The lock was let go by force\. /);
+});
+
+it('takes a cancel during the undo, after asking again, and can be kept undoing', async () => {
+  mocks.cancel.mockReset().mockResolvedValue({ phase: 'rollback' });
+  const job = { uuid: 'u1', job_status: 'running', phase: 'rollback', step_no: 2, step_count: 5, steps: [], log: '' };
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} />));
+  const q = (id) => container.querySelector(`[data-testid="${id}"]`);
+  expect(q('ha-job-cancel').disabled).toBe(false);
+
+  await act(async () => q('ha-job-cancel').click());
+  expect(q('ha-job-cancel-undo-ask').textContent).toContain(CM.haSlavePoc.cancelUndoAsk);
+  expect(mocks.cancel).not.toHaveBeenCalled();
+  await act(async () => q('ha-job-cancel-undo-keep').click());
+  expect(q('ha-job-cancel-undo-ask')).toBeNull();
+  expect(mocks.cancel).not.toHaveBeenCalled();
+
+  await act(async () => q('ha-job-cancel').click());
+  await act(async () => q('ha-job-cancel-undo-go').click());
+  expect(mocks.cancel).toHaveBeenCalledWith('h1', 'u1');
+  expect(q('ha-job-cancel-undo-ask')).toBeNull();
+});
+
+it('cancels a run (not an undo) at once, as before', async () => {
+  mocks.cancel.mockReset().mockResolvedValue({ phase: 'run' });
+  const job = { uuid: 'u1', job_status: 'running', phase: 'run', step_no: 2, step_count: 5, steps: [], log: '' };
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} />));
+  await act(async () => container.querySelector('[data-testid="ha-job-cancel"]').click());
+  expect(mocks.cancel).toHaveBeenCalledWith('h1', 'u1');
+  expect(container.querySelector('[data-testid="ha-job-cancel-undo-ask"]')).toBeNull();
+});
+
+it('after an undo was cancelled: where it stopped, what it left, and the processes that were starting', async () => {
+  const job = {
+    uuid: 'u1', job_status: 'rollback_cancelled', phase: 'rollback', steps: [], log: '',
+    rollback_stopped_step: 'Restore cubrid_ha.conf', rollback_stopped_node: 'nodeS1',
+    rollback_remaining: 'nodeS1: cubrid_ha.conf; nodeS1: databases.txt', rollback_left_starting: 'nodeS1: cub_server hadb',
+  };
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM_KO.haSlavePoc} />));
+  const q = (id) => container.querySelector(`[data-testid="${id}"]`);
+  expect(q('ha-job-undo-cancelled-at').textContent).toBe('멈춘 곳: Restore cubrid_ha.conf · nodeS1');
+  expect(q('ha-job-undo-cancelled-remaining').textContent).toContain('nodeS1: databases.txt');
+  expect(q('ha-job-undo-cancelled-starting').textContent).toContain('nodeS1: cub_server hadb');
+  expect(q('ha-job-cancel').disabled).toBe(true);
+});
+
+it('lists what a run cancelled during a start command left starting, once it ended', async () => {
+  const job = { uuid: 'u9', action: 'run', job_status: 'cancelled', phase: 'done', steps: [], log: '', left_starting: 'nodeA cub_server hadb; nodeA cub_master' };
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} />));
+  const box = container.querySelector('[data-testid="ha-job-left-starting"]');
+  expect([...box.querySelectorAll('span')].map((x) => x.textContent))
+    .toEqual([CM.haSlavePoc.leftStartingTitle, 'nodeA cub_server hadb', 'nodeA cub_master']);
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...job, job_status: 'running', phase: 'run' }} setJob={() => {}} L={CM.haSlavePoc} />));
+  expect(container.querySelector('[data-testid="ha-job-left-starting"]')).toBeNull();
 });

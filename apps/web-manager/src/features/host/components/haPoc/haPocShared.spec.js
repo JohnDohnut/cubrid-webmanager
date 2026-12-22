@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { causeOnlyText, jobNotes, planChangedLists, endedAtMs, fullRestartPhases, isIpv4, isRecentEndedJob, newSshNode, nodeIpOk, notStartedMessage, pathProblems, rollbackNotStarted, sshTarget } from './haPocShared';
+import { causeOnlyText, jobNotes, jobWait, runLeftStarting, rollbackCancelInfo, endedAtMs, fullRestartPhases, isIpv4, isRecentEndedJob, newSshNode, nodeIpOk, notStartedMessage, pathProblems, rollbackNotStarted, sshTarget } from './haPocShared';
 
 it('splits a plan check failure by path, and leaves other texts alone', () => {
   expect(pathProblems('haslave cannot write: /d/ha_add_nodes_backup (/d is not writable) /d/hadb (/d is not writable) ')).toEqual([
@@ -100,19 +100,31 @@ it('gives CMS\'s text alone for a line that already says what failed, and the re
   expect(causeOnlyText(new Error('Network Error'))).toBe('Network Error');
 });
 
-it('reads a plan_changed list of the changed files and keys, then and now', () => {
-  expect(planChangedLists({ plan_changed: 'plan: hamaster cubrid_ha.conf ha_apply_max_mem_size; now: hamaster cubrid_ha.conf ha_apply_max_mem_size,haslave databases.txt *' }))
-    .toEqual({ plan: ['hamaster · cubrid_ha.conf · ha_apply_max_mem_size'], now: ['hamaster · cubrid_ha.conf · ha_apply_max_mem_size', 'haslave · databases.txt · *'] });
-  expect(planChangedLists({ plan_changed: 'plan: ; now: hamaster cubrid_ha.conf ha_mode' })).toEqual({ plan: [], now: ['hamaster · cubrid_ha.conf · ha_mode'] });
-  expect(planChangedLists({ plan_changed: '' })).toBeNull();
-  expect(planChangedLists({})).toBeNull();
-});
-
 it('reads CMS\'s notes on a job, empty fields as none', () => {
-  expect(jobNotes({ apply_none: 'yes', cancel_ignored: '', fr_changed: 'a b', sa_utilities: 'a: db (pid 1: x); b: db (pid 2: y)', stalled_takeover: 'a master 2026-12-14 10:00:00', stalled_stopped_nodes: '', stalled_unstopped: 'b', plan_error: 'p', log_error: '' }))
+  expect(jobNotes({ cancel_ignored: '', fr_changed: 'a b', sa_utilities: 'a: db (pid 1: x); b: db (pid 2: y)', stalled_takeover: 'a master 2026-12-14 10:00:00', stalled_stopped_nodes: '', stalled_unstopped: 'b', plan_error: 'p', log_error: '' }))
     .toEqual({
-      applyNone: true, cancelIgnored: false, frChanged: ['a', 'b'], saUtilities: ['a: db (pid 1: x)', 'b: db (pid 2: y)'],
+      cancelIgnored: false, frChanged: ['a', 'b'], saUtilities: ['a: db (pid 1: x)', 'b: db (pid 2: y)'],
       stalledTakeover: { host: 'a', state: 'master', at: '2026-12-14 10:00:00' }, stalledStopped: [], stalledUnstopped: ['b'], fileErrors: ['p'],
     });
   expect(jobNotes(null).stalledTakeover).toBeNull();
+});
+
+it("reads a running job's wait: what, where, how long, and while a DB boots its state and recovery", () => {
+  expect(jobWait({ waiting_for: 'master_active', waiting_node: 'nodeA', waiting_sec: '754' }))
+    .toEqual({ what: 'masterActive', node: 'nodeA', minutes: 12, boot: null, percent: null });
+  expect(jobWait({ waiting_for: 'start_command', waiting_node: 'nodeB', waiting_sec: 60, boot_state: 'recovering', recovery_percent: '37' }))
+    .toEqual({ what: 'startCommand', node: 'nodeB', minutes: 1, boot: 'recovering', percent: 37 });
+  // A name not known here still shows as a wait; a boot state not known, none; a percent past 100, 100.
+  expect(jobWait({ waiting_for: 'new_wait', boot_state: 'odd', recovery_percent: 140 }))
+    .toEqual({ what: 'other', node: '', minutes: 0, boot: null, percent: 100 });
+  expect(jobWait({ waiting_for: '' })).toBeNull();
+  expect(jobWait(null)).toBeNull();
+});
+
+it('reads what a cancelled start command left starting, and an undo cancelled on request by its state only', () => {
+  expect(runLeftStarting({ left_starting: 'nodeA cub_server hadb; nodeA cub_master' })).toEqual(['nodeA cub_server hadb', 'nodeA cub_master']);
+  expect(runLeftStarting({})).toEqual([]);
+  expect(rollbackCancelInfo({ job_status: 'rollback_cancelled', rollback_stopped_step: 'restore', rollback_stopped_node: 'nodeB', rollback_remaining: 'a; b' }))
+    .toEqual({ step: 'restore', node: 'nodeB', remaining: ['a', 'b'], leftStarting: [] });
+  expect(rollbackCancelInfo({ job_status: 'rolled_back', rollback_cancelled: 'yes' })).toBeNull();
 });
