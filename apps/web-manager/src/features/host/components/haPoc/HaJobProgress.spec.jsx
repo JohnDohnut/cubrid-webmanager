@@ -363,6 +363,47 @@ it('says where a cancelled run stopped, and that nothing changed', async () => {
   expect(container.querySelector('[data-testid="ha-failure-running"]')).toBeNull();
 });
 
+it('names a cancelled run as cancelled after its automatic undo was blocked, failed or cancelled, with what is left to do', async () => {
+  const changes = [{ node: 'ns1', stage: 'S4', kind: 'file', step: 'conf', path: '/c/cubrid_ha.conf' }];
+  const base = { uuid: 'u1', action: 'run', phase: 'done', steps: [], log: '', auto_rollback: 'yes', error: 'cancelled', changes, lock_held: true };
+  const action = 'The connection to ns1 is gone: check the network and the node, then roll this job back with the passwords';
+  const show = async (job, labels = CM_KO) => {
+    const W = labels.haAddSlave;
+    await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...base, ...job }} setJob={() => {}} L={labels.haSlavePoc} causes={W.sshCauses} sshLabels={W.sshLabels} />));
+    const q = (id) => container.querySelector(`[data-testid="${id}"]`);
+    return { title: q('ha-failure').querySelector('h4').textContent, cause: q('ha-failure-cause').textContent, changed: Boolean(q('ha-failure-changed')) };
+  };
+  const KO = CM_KO.haAddSlave.sshCauses.cancelled;
+  // Blocked after undoing some: cancelled, not failed; no "nothing was undone, see the list" (the list is not shown):
+  // CMS's line as the detail.
+  let r = await show({ job_status: 'rollback_blocked', undone: 'partly', auto_rollback_result: 'rollback_blocked', blocked_reason: 'connection_gone', blocked_node: 'ns1', error_action: action });
+  expect(r.title).toBe(CM_KO.haSlavePoc.stoppedTitle);
+  expect(r.cause).not.toContain(KO.todo);
+  expect(r.cause).toContain(action);
+  expect(r.changed).toBe(false);
+  // Blocked before its first undo (undone no): nothing was undone, so the list and the cancel's to-do hold.
+  r = await show({ job_status: 'rollback_blocked', undone: 'no', auto_rollback_result: 'rollback_blocked', blocked_node: 'ns1', error_action: action });
+  expect(r.title).toBe(CM_KO.haSlavePoc.stoppedTitle);
+  expect(r.cause).toContain(KO.todo);
+  expect(r.changed).toBe(true);
+  expect(container.querySelector('[data-testid="ha-failure-changed-ns1"]')).not.toBeNull();
+  // The automatic undo failed or was cancelled after undoing some: cancelled too; in English CMS's line is the to-do.
+  r = await show({ job_status: 'rollback_failed', undone: 'partly', auto_rollback_result: 'rollback_failed', rollback_failed_node: 'ns1', error_action: action }, CM);
+  expect(r.title).toBe(CM.haSlavePoc.stoppedTitle);
+  expect(r.cause).toContain(`${CM.haAddSlave.sshLabels.todo}: ${action}`);
+  expect(r.cause).not.toContain(CM.haAddSlave.sshCauses.cancelled.todo);
+  expect(r.changed).toBe(false);
+  r = await show({ job_status: 'rollback_cancelled', undone: 'partly', auto_rollback_result: 'rollback_cancelled', error_action: action });
+  expect(r.title).toBe(CM_KO.haSlavePoc.stoppedTitle);
+  expect(r.cause).not.toContain(KO.todo);
+  expect(r.changed).toBe(false);
+  r = await show({ job_status: 'rollback_cancelled', undone: 'no', auto_rollback_result: 'rollback_cancelled', error_action: action });
+  expect(r.changed).toBe(true);
+  // A run that failed (not cancelled) and whose undo was blocked stays "failed".
+  r = await show({ job_status: 'rollback_blocked', error: 'no_response', undone: 'no', auto_rollback_result: 'rollback_blocked', blocked_node: 'ns1' });
+  expect(r.title).toBe(CM_KO.haSlavePoc.failedTitle);
+});
+
 it('says what the automatic undo did, without the change list or a cancel\'s "nothing was undone" once it ran', async () => {
   const W = CM.haAddSlave;
   const base = { uuid: 'u1', action: 'run', phase: 'done', steps: [], changes: [], log: '', auto_rollback: 'yes', error_action: 'Nothing was undone; see the changes so far' };
