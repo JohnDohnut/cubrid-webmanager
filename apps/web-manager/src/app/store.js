@@ -8,7 +8,7 @@ import databaseUIReducer from '../features/database/databaseUISlice';
 import databaseConfigurationReducer from '../features/database/databaseConfigurationSlice';
 import brokerReducer from '../features/broker/brokerSlice';
 import hostReducer from '../features/host/hostSlice';
-import userReducer from '../features/user/userSlice';
+import userReducer, { userStateAfterHostRevoke } from '../features/user/userSlice';
 import authReducer from '../features/auth/authSlice';
 
 import appBarReducer from '../features/layout/appBarSlice';
@@ -41,9 +41,10 @@ const rootReducer = (state, action) => {
     // SELECTIVE RESET: When disconnecting from a server, clear resource data 
     // but preserve the host list, UI layout, and system session.
     if (state) {
-      const { auth, host, layout, appBar } = state;
-      // All other resource slices (database, broker, user, monitoring, etc.) will be reset
-      state = { auth, host, layout, appBar };
+      const { auth, host, layout, appBar, user } = state;
+      // All other resource slices (database, broker, monitoring, etc.) will be reset; of the user slice only the
+      // account's preferences stay (userStateAfterHostRevoke).
+      state = { auth, host, layout, appBar, user: userStateAfterHostRevoke(user) };
     }
   }
   return combinedReducer(state, action);

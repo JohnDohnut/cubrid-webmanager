@@ -333,4 +333,14 @@ export const {
   setUiLocale,
 } = userSlice.actions;
 
+/**
+ * The user state after one host's login is revoked (host/revokeHostLogin): everything read from hosts starts anew,
+ * but the account's own preferences (intervals, language) stay: they come from the app server, not from a host,
+ * and nothing reads them again after a disconnect.
+ */
+export const userStateAfterHostRevoke = (user) => ({
+  ...buildInitialState(),
+  ...(user?.preferences ? { preferences: user.preferences } : {}),
+});
+
 export default userSlice.reducer;
