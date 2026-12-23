@@ -78,7 +78,7 @@ it('locks and shows again a run kept in this browser that still goes on, and for
   localStorage.setItem(HA_RESTART_HINT_KEY, JSON.stringify({ hostUid: 'h1', uuid: 'a7' }));
   mocks.status.mockResolvedValue({ uuid: 'a7', job_status: 'running' });
   await mount();
-  expect(mocks.status).toHaveBeenCalledWith('h1', 'a7', Number.MAX_SAFE_INTEGER);
+  expect(mocks.status).toHaveBeenCalledWith('h1', 'a7', Number.MAX_SAFE_INTEGER, { signal: expect.any(AbortSignal) });
   expect(document.querySelector('[data-testid="panel"]').textContent).toContain('resume a7');
   expect(haRunLock()).toEqual({ hostUid: 'h1', uuid: 'a7' });
 

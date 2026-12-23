@@ -24,7 +24,9 @@ export const hostApi = {
   // The full restart of the HA group (every node stops, the old Master starts first): its plan checks every node.
   haRestartStart: (hostUid, body) => apiClient.post(`/${hostUid}/ha/restart/start`, body),
   haRestartJobs: (hostUid) => apiClient.post(`/${hostUid}/ha/restart/jobs`, {}),
-  haRestartStatus: (hostUid, uuid, offset) => apiClient.post(`/${hostUid}/ha/restart/status`, { uuid, offset }),
+  haRestartStatus: (hostUid, uuid, offset, { signal } = {}) => (signal
+    ? apiClient.post(`/${hostUid}/ha/restart/status`, { uuid, offset }, { signal })
+    : apiClient.post(`/${hostUid}/ha/restart/status`, { uuid, offset })),
   haRestartCancel: (hostUid, uuid) => apiClient.post(`/${hostUid}/ha/restart/cancel`, { uuid }),
   // A restart changes no file, so its undo (starting again the nodes it stopped) has nothing to overwrite.
   haRestartRollback: (hostUid, uuid, nodes, abandonNodes = [], { takeOverLostOwner = false, confirmAbandonUnchecked = false } = {}) => apiClient.post(`/${hostUid}/ha/restart/rollback`, {
