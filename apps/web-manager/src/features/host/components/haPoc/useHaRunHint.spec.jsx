@@ -87,3 +87,24 @@ it('ends an ask still waiting when the next one is sent, and when the page close
   expect(signals[1].aborted).toBe(true);
   root = createRoot(container);
 });
+
+it('keeps showing the check while the next ask waits, after the one it ended settles; frees it once the run is gone', async () => {
+  localStorage.setItem(KEY, JSON.stringify({ hostUid: 'h1', uuid: 'u1' }));
+  // As the API client does: an ended request is turned down.
+  const fetchStatus = vi.fn((hostUid, uuid, offset, { signal }) => new Promise((resolve, reject) => {
+    signal.addEventListener('abort', () => reject(new Error('canceled')));
+  }));
+  await mount({ fetchStatus, onLive: vi.fn() });
+  await flush();
+  expect(latest.checking).toBe(true);
+  await act(async () => { await vi.advanceTimersByTimeAsync(HINT_WATCH_MS); });
+  await flush();
+  expect(fetchStatus).toHaveBeenCalledTimes(2);
+  expect(latest.checking).toBe(true);
+  // The tab that ran it forgot it: nothing is asked any more.
+  localStorage.removeItem(KEY);
+  await act(async () => window.dispatchEvent(new StorageEvent('storage', { key: KEY })));
+  await flush();
+  expect(latest.pending).toBeNull();
+  expect(latest.checking).toBe(false);
+});
