@@ -18,7 +18,7 @@ import EditorLoadBoundary from '../../../components/domain/EditorLoadBoundary';
 import { useLatestRef } from '../../../infrastructure/hooks/useLatestRef';
 import HaSavedNotice from './HaSavedNotice';
 import HaCommonCompare from './HaCommonCompare';
-import { commonKeysDiffering, haPeersToCompare, heartbeatNodes } from '../haCommonCompare';
+import { commonKeysDiffering, haPeersToCompare, heartbeatNodes, ownNodeName } from '../haCommonCompare';
 import { haSaveChanges } from '../haSaveChanges';
 
 // The editor (CodeMirror) is loaded only when a conf file is opened.
@@ -79,11 +79,13 @@ export default function CubridConfigEditor({ hostUid, confname }) {
       // The nodes from login below.
     }
     if (version !== compareVersion.current) return;
-    const peers = haPeersToCompare({
-      hostUid, hosts: allHosts, authorizedHosts: connected ?? [],
+    const which = {
+      hostUid, hosts: allHosts,
       haNodes: fresh.nodes.length > 0 ? fresh.nodes : nodes,
       currentNode: fresh.nodes.length > 0 ? fresh.current : null,
-    });
+    };
+    const peers = haPeersToCompare({ ...which, authorizedHosts: connected ?? [] });
+    const ownNode = ownNodeName(which);
     const rowOf = (peer, status, keys) => ({ name: peer.name, status, keys });
     setCompareRows(peers.map((p) => rowOf(p, p.status === 'compare' ? 'reading' : p.status)));
     const rows = await Promise.all(peers.map(async (p) => {
@@ -91,7 +93,7 @@ export default function CubridConfigEditor({ hostUid, confname }) {
       try {
         const lines = (await hostApi.getHostConfig(p.hostUid, 'haconf'))?.conflist?.[0]?.confdata;
         if (!Array.isArray(lines)) return rowOf(p, 'readFailed');
-        const keys = commonKeysDiffering(ownText, lines.join('\n'));
+        const keys = commonKeysDiffering(ownText, lines.join('\n'), { ownNode, otherNode: p.node.hostname || null });
         return rowOf(p, keys.length > 0 ? 'different' : 'same', keys);
       } catch {
         return rowOf(p, 'readFailed');

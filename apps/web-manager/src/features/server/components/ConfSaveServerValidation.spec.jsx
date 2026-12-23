@@ -363,6 +363,12 @@ describe('cubrid_ha.conf compared with the other HA nodes', () => {
     expect(q('ha-common-compare').textContent).toContain(CM.haCommonCompare.allSame);
   });
 
+  it('compares what each node reads: a node\'s own host section counts over [common]', async () => {
+    files({ host: '[common]\nha_port_id=59901', hb: '[common]\nha_port_id=59901\n[%b|*]\nha_port_id=59902' });
+    await open([node('a', '10.0.0.1'), node('b', '10.0.0.2')]);
+    expect(row('b').textContent).toBe(`b: ${CM.haCommonCompare.different('ha_port_id')}`);
+  });
+
   it('says when a node\'s file could not be read', async () => {
     files({ host: '[common]\nha_port_id=59901', hb: new Error('down') });
     await open([node('a', '10.0.0.1'), node('b', '10.0.0.2')]);
