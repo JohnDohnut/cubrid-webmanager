@@ -451,6 +451,11 @@ describe('HaService HA node add POC', () => {
     const res = await service.addNodes('user', 'h1', { action: 'run', newNodes: [{ ...node('nx1'), role: 'slave' }], existingNodes: [node('hasl1')] });
     expect(res).toMatchObject({ uuid: 'u1', job_status: 'running', record_error: 'ENOSPC: no space left on device' });
     expect(guard.started).toHaveBeenCalledWith('user', 'h1', 'add-nodes', 'u1', ['nx1', 'hasl1']);
+    // A restart run too.
+    registry.add.mockRejectedValueOnce(new Error('EACCES: permission denied'));
+    expect(await service.restartGroup('user', 'h1', { action: 'run', existingNodes: [node('hasl1')] }))
+      .toMatchObject({ uuid: 'u1', record_error: 'EACCES: permission denied' });
+    expect(guard.started).toHaveBeenLastCalledWith('user', 'h1', 'restart', 'u1', ['hasl1']);
   });
 
   it('keeps no record of a plan', async () => {

@@ -667,14 +667,14 @@ export class HaService extends BaseService {
     // A run is kept (without passwords) so it can be found again after the browser closed, apart from node add runs.
     const uuid = (res as { uuid?: unknown })?.uuid;
     if (run && typeof uuid === 'string' && uuid) {
-      await this.jobRegistry.add(userId, hostUid, {
+      this.groupGuard.started(userId, hostUid, 'restart', uuid, nodeNames);
+      return this.withRecord(res as Record<string, unknown>, uuid, () => this.jobRegistry.add(userId, hostUid, {
         uuid,
         action: 'run',
         startedAt: new Date().toISOString(),
         newNodes: [],
         existingNodes: request.existingNodes.map((n) => ({ host: n.host, sshPort: n.sshPort, osUser: n.osUser, hostKeyFingerprint: n.hostKeyFingerprint, ...(n.ip ? { ip: n.ip } : {}) })),
-      }, 'restart');
-      this.groupGuard.started(userId, hostUid, 'restart', uuid, nodeNames);
+      }, 'restart'));
     }
     return res;
   }
