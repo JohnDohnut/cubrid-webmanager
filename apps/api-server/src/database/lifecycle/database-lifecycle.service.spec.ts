@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { DatabaseLifecycleService, HA_NODE_STEP, HA_NODE_STOP_POLL_MS, HA_NODE_STOP_WAIT_MS, STANDALONE_RETRY_DELAY_MS } from './database-lifecycle.service';
+import { DatabaseLifecycleService, HA_NODE_STEP, STANDALONE_RETRY_DELAY_MS } from './database-lifecycle.service';
 import { busyDatabase } from './database-action-lock';
+import { HA_NODE_STOP_POLL_MS, HA_NODE_STOP_WAIT_MS } from './database-lifecycle.service';
 import { HostService } from '@host';
 import { CmsHttpsClientService } from '@cms-https-client/cms-https-client.service';
 import { UserRepositoryService } from '@repository';
