@@ -103,13 +103,14 @@ it('keeps the window of the same host as it is when opened again, and starts ane
 });
 
 it('locks while another tab runs a restart, offers it in a bar, and releases when that tab forgets it', async () => {
+  mocks.status.mockResolvedValue({ uuid: 'a9', job_status: 'running' });
   await mount();
   localStorage.setItem(HA_RESTART_HINT_KEY, JSON.stringify({ hostUid: 'h1', uuid: 'a9' }));
   await act(async () => window.dispatchEvent(new StorageEvent('storage', { key: HA_RESTART_HINT_KEY, newValue: localStorage.getItem(HA_RESTART_HINT_KEY) })));
   expect(haRunLock()).toEqual({ hostUid: 'h1', uuid: 'a9' });
+  // Asked about once, to keep the lock only: not opened here.
   expect(modal()).toBeNull();
-  expect(mocks.status).not.toHaveBeenCalled();
-  mocks.status.mockResolvedValue({ uuid: 'a9', job_status: 'running' });
+  expect(mocks.status).toHaveBeenCalledTimes(1);
   await click(document.querySelector('[data-testid="ha-restart-pending-check"]'));
   expect(document.querySelector('[data-testid="panel"]').textContent).toContain('resume a9');
   localStorage.removeItem(HA_RESTART_HINT_KEY);
