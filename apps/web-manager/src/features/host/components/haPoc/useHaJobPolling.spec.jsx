@@ -1,4 +1,4 @@
-import React, { act, useState } from 'react';
+import React, { act, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
@@ -19,7 +19,7 @@ let latest;
 function Harness({ initial }) {
   const [job, setJob] = useState(initial);
   useHaJobPolling('h1', job, setJob);
-  latest = job;
+  useEffect(() => { latest = job; });
   return null;
 }
 

@@ -1,4 +1,4 @@
-import React, { act, StrictMode } from 'react';
+import React, { act, StrictMode, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Provider } from 'react-redux';
 import { configureStore } from '@reduxjs/toolkit';
@@ -15,7 +15,8 @@ const store = () => configureStore({
 });
 
 function Harness({ fetchStatus, onLive }) {
-  latest = useHaRunHint({ key: KEY, running: null, fetchStatus, onLive });
+  const hint = useHaRunHint({ key: KEY, running: null, fetchStatus, onLive });
+  useEffect(() => { latest = hint; });
   return null;
 }
 
