@@ -142,6 +142,8 @@ export const jobNotes = (job) => {
     stalledStopped: nodeList(job?.stalled_stopped_nodes),
     stalledUnstopped: nodeList(job?.stalled_unstopped),
     fileErrors: [job?.plan_error, job?.log_error].filter((e) => typeof e === 'string' && e),
+    // What the run took as done although a command said otherwise ("; "), also on a job that ended well.
+    runWarnings: itemList(job?.run_warnings, '; '),
   };
 };
 /**

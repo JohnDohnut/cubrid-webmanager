@@ -449,7 +449,7 @@ export default function HaJobProgress({
         </div>
       )}
       {[['ha-job-stalled-unstopped', L.stalledUnstopped, notes.stalledUnstopped], ['ha-job-stalled-stopped', L.stalledStopped, notes.stalledStopped],
-        ['ha-job-sa-utilities', L.saUtilitiesTitle, notes.saUtilities],
+        ['ha-job-sa-utilities', L.saUtilitiesTitle, notes.saUtilities], ['ha-job-run-warnings', L.runWarningsTitle, notes.runWarnings],
         ['ha-job-nodes-not-seen', L.nodesNotSeenTitle, findings.notSeen], ['ha-job-port-blocked', L.portBlockedTitle, findings.blocked], ['ha-job-self-started', L.selfStartedTitle, findings.selfStarted]]
         .filter(([, , items]) => items.length > 0)
         .map(([testId, title, items]) => (
