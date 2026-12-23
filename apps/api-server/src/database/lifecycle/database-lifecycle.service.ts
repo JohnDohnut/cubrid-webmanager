@@ -1224,7 +1224,7 @@ export class DatabaseLifecycleService extends BaseService {
   /**
    * Restart HA on one node: the node-wide `ha_stop` (`cubrid heartbeat stop`), a wait until none of its
    * `ha_db_list` databases runs (HA_NODE_STOP_WAIT_MS at most, read every HA_NODE_STOP_POLL_MS), then the node-wide
-   * `ha_start`, each judged as runHaNodeAction does. cub_master is not restarted, so keys it reads only when it
+   * `ha_start`, each judged as runHaNodeAction does (the stop done once the wait sees the databases down). cub_master is not restarted, so keys it reads only when it
    * starts (HA_MASTER_START_KEYS) do not take effect. On the Master this is a failover: another node becomes Master
    * and this one comes back as Slave; on any node but a Slave or a Replica it is done only with
    * `agreeMasterFailover`, the role being read now, not taken from the client. The start is not sent when the wait ends with HA databases still running. Refused while a job
@@ -1244,9 +1244,20 @@ export class DatabaseLifecycleService extends BaseService {
     return this.holdingDatabases(userId, hostUid, [...haNode.haDbNames], 'restartHaNode', async () => {
       const stop: BulkDatabaseActionResult = { succeeded: [], failed: [], skipped: [] };
       await this.runHaNodeAction(userId, hostUid, haNode, 'stop', stop);
-      // The stop step failed (or was not sent, an HA job holding the node): nothing is started.
-      if (!stop.succeeded.includes(HA_NODE_STEP) && !(await this.haDatabasesDown(userId, hostUid, haNode.haDbNames))) {
+      // The start is sent only once the HA databases are seen down, even after a stop step that succeeded: one whose
+      // running-list read failed is not confirmed. Not seen down (or not sent, an HA job holding the node): nothing is
+      // started, and such a stop is reported as not checked.
+      if (!(await this.haDatabasesDown(userId, hostUid, haNode.haDbNames))) {
+        if (stop.succeeded.includes(HA_NODE_STEP)) {
+          stop.succeeded = stop.succeeded.filter((step) => step !== HA_NODE_STEP);
+          stop.failed.push({ dbname: HA_NODE_STEP, ...haResultCode('HA_STOP_NOT_CHECKED'), error: 'Could not check that the HA databases stopped' });
+        }
         return { role: role ?? 'unknown', stop, start: null, stopNotFinished: true as const, roleAfter: await this.readHaRole(userId, hostUid) };
+      }
+      // Seen down after the wait: the stop is done, whatever its first read found.
+      if (haNode.haDbNames.size > 0 && !stop.succeeded.includes(HA_NODE_STEP)) {
+        stop.failed = stop.failed.filter((f) => f.dbname !== HA_NODE_STEP);
+        stop.succeeded.push(HA_NODE_STEP);
       }
       const start: BulkDatabaseActionResult = { succeeded: [], failed: [], skipped: [] };
       await this.runHaNodeAction(userId, hostUid, haNode, 'start', start);

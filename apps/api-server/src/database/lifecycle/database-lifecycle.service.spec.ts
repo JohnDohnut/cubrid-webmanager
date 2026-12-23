@@ -1170,7 +1170,29 @@ describe('DatabaseLifecycleService', () => {
         stillRunningReads = 3;
         const result = await service.restartHaNode(mockUserId, mockHostUid, false);
         expect(haTasks().map((c) => c.task)).toEqual(['ha_stop', 'ha_start']);
-        expect(result).toMatchObject({ start: { succeeded: [HA_NODE_STEP] } });
+        // Seen down after the wait: the first read's "still running" is not left as a failure.
+        expect(result).toMatchObject({ stop: { succeeded: [HA_NODE_STEP], failed: [] }, start: { succeeded: [HA_NODE_STEP] } });
+      });
+
+      it('does not start when the running list cannot be read after the stop, and says the stop was not checked', async () => {
+        const startInfo = (databaseInfoService.startInfo as jest.Mock).getMockImplementation()!;
+        (databaseInfoService.startInfo as jest.Mock).mockImplementation(async (...args: unknown[]) => {
+          if (haTasks().some((c) => c.task === 'ha_stop')) throw new Error('startinfo failed');
+          return startInfo(...args);
+        });
+        let now = 1_000_000;
+        const clock = jest.spyOn(Date, 'now').mockImplementation(() => now);
+        jest.spyOn(service as any, 'pause').mockImplementation(async () => { now += HA_NODE_STOP_POLL_MS; });
+        try {
+          const result = await service.restartHaNode(mockUserId, mockHostUid, false);
+          expect(haTasks().map((c) => c.task)).toEqual(['ha_stop']);
+          expect(result).toMatchObject({
+            start: null, stopNotFinished: true,
+            stop: { succeeded: [], failed: [expect.objectContaining({ dbname: HA_NODE_STEP, code: 'HA_STOP_NOT_CHECKED' })] },
+          });
+        } finally {
+          clock.mockRestore();
+        }
       });
 
       it('does not start when the HA databases still run after the wait', async () => {
