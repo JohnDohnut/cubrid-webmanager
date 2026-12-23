@@ -53,8 +53,8 @@ export default function HaReplicationSection({ hostUid, isTabActive, intervalSec
     if (!isTabActive || askRef.current.dbNames.length === 0) return undefined;
     let stopped = false;
     let timer = null;
-    // A reading still waiting (up to 300 s) when this one stops is ended, so two do not run at once; its answer,
-    // should it still come, is not used (stopped).
+    // A reading still waiting (up to 300 s) when this one stops is ended, so two do not run at once in the browser
+    // (the server still waits for the CMS answer); its answer, should it still come, is not used (stopped).
     const controller = new AbortController();
     async function read() {
       if (stopped) return;
