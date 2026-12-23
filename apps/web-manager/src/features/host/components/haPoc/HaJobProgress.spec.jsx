@@ -625,6 +625,30 @@ it('says what to do by the code in Korean, keeping CMS\'s own line below as its 
   expect(container.querySelector('[data-testid="nl-n1"]').textContent).toBe('n1 · 원인: new_code할 일: Do this');
 });
 
+it('shows an existing node lost while the run watched it (CMS cf7ba03: blocked_command watch) as unreachable, and asks for its password again', async () => {
+  mocks.rollback.mockReset();
+  const job = {
+    uuid: 'u8', action: 'run', job_status: 'rollback_blocked', phase: 'done', steps: [], log: '',
+    error: 'connection_lost', blocked_node: 'harep', blocked_command: 'watch', blocked_reason: 'connection_gone', lost_nodes: ['harep'],
+    auto_rollback: 'yes', auto_rollback_result: 'rollback_blocked', auto_rollback_note: 'harep cannot be logged in to again; nothing was undone', undone: 'no',
+    nodes: [{ host: 'hamaster', role: 'master' }, { host: 'harep', role: 'replica' }, { host: 'haxn', role: 'slave', new: true }],
+  };
+  const nodes = { newNodes: [{ role: 'slave', host: 'haxn', osPassword: 'n' }], existingNodes: [{ host: 'hamaster', osPassword: 'm' }, { host: 'harep', osPassword: 'r' }] };
+  const { Provider } = await import('react-redux');
+  const { configureStore } = await import('@reduxjs/toolkit');
+  const store = configureStore({ reducer: { user: () => ({ preferences: { uiLocale: 'en' } }) } });
+  await act(async () => root.render(<Provider store={store}><HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} causes={CM.haAddSlave.sshCauses} rollbackNodes={nodes} /></Provider>));
+  const box = container.querySelector('[data-testid="ha-job-blocked"]');
+  expect(box.querySelector('h4').textContent).toBe('The undo stopped: the node cannot be reached');
+  expect(container.querySelector('[data-testid="ha-job-blocked-where"]').textContent).toBe('harep · watch');
+  await act(async () => container.querySelector('[data-testid="ha-job-blocked-undo"]').click());
+  const dialog = document.querySelector('[data-testid="ha-relog-modal"]');
+  expect(dialog.textContent).toContain('harep OS password');
+  expect(dialog.textContent).not.toContain('hamaster OS password');
+  expect(mocks.rollback).not.toHaveBeenCalled();
+  await act(async () => [...dialog.querySelectorAll('button')].find((b) => b.textContent === 'Cancel').click());
+});
+
 it('offers to leave a node gone for good out of an undo that stopped, asks first, leaves its password out, and lists what was left', async () => {
   let job = {
     uuid: 'u1', action: 'rollback', job_status: 'rollback_blocked', phase: 'done', steps: [], log: '',
