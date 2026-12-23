@@ -9,7 +9,7 @@ import {
   MENU_ACTIONS,
 } from '../../layout/menuActions';
 import { isAnyModalOpen, useAnyModalOpen } from '../../../infrastructure/hooks/useAnyModalOpen';
-import { haRunLock } from '../../../infrastructure/haRunLock';
+import { haRunLock, selectHaJobRunning } from '../../../infrastructure/haRunLock';
 import { useLatestRef } from '../../../infrastructure/hooks/useLatestRef';
 
 // Stable fallback for a store without the list, so the selector stays equal.
@@ -48,8 +48,8 @@ export function useDesktopMenuActions() {
 
   const dirtyTabs = useSelector((state) => state.layout?.dirtyTabs ?? NO_TABS, shallowEqual);
   const anyModalOpen = useAnyModalOpen();
-  // An HA node add run (its window may be put aside): leaving the dashboard would drop its wizard.
-  const haRunning = useSelector((state) => Boolean(state.haAddNodes?.running));
+  // An HA node add or group restart run (its window may be put aside): leaving the dashboard would drop it.
+  const haRunning = useSelector(selectHaJobRunning);
 
   const { pathname } = useLocation();
   const isDashboardShown = isAuthenticated

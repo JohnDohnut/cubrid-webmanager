@@ -53,6 +53,9 @@ it('turns User Administration off with the reason while an HA node add runs', as
   await render('admin', {}, { auth: { user: { id: 'root', isAdmin: true } }, haAddNodes: { running: true } });
   expect(userAdministration().disabled).toBe(true);
   expect(userAdministration().title).toBe(KO.haAddSlave.runLocked);
+  // An HA group restart too.
+  await render('admin', {}, { auth: { user: { id: 'root', isAdmin: true } }, haRestart: { running: { hostUid: 'h1', uuid: 'r1' } } });
+  expect(userAdministration().disabled).toBe(true);
 });
 
 it('turns CMS Account Management off with the reason on a host connected with another account', async () => {

@@ -37,6 +37,12 @@ export const setHaRunLock = (running, kind = 'addNodes') => {
 /** A run that goes on (the first one when both kinds do), or null. */
 export const haRunLock = () => active()[0] ?? null;
 
+/**
+ * Redux selector: an HA node add or group restart runs in this tab (its window may be put aside). Its window
+ * lives in the dashboard: leaving the dashboard would drop it with its polling.
+ */
+export const selectHaJobRunning = (state) => Boolean(state.haAddNodes?.running || state.haRestart?.running);
+
 const HOST = '[^/]+';
 const ALLOWED_WHILE_RUNNING = [
   // The app's own session and settings.

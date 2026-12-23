@@ -8,7 +8,7 @@ import { useCM } from '../../../constants/useCM';
 import { isDesktopApp } from '../../desktop/isDesktopApp';
 import { isAnyModalOpen } from '../../../infrastructure/hooks/useAnyModalOpen';
 import { useOpenUserAdministration } from '../useOpenUserAdministration';
-import { haRunLock } from '../../../infrastructure/haRunLock';
+import { haRunLock, selectHaJobRunning } from '../../../infrastructure/haRunLock';
 
 const NO_TABS = [];
 
@@ -35,8 +35,8 @@ export default function HeaderMenu({ folded = false }) {
   // Web Manager account control: administrators in a browser only (the
   // desktop app has no app accounts), so not one of the shared MENU_ACTIONS.
   const isAdmin = useSelector((state) => state.auth?.user?.isAdmin === true);
-  // Off while an HA node add runs: leaving the dashboard would drop its wizard.
-  const haRunning = useSelector((state) => Boolean(state.haAddNodes?.running));
+  // Off while an HA node add or group restart runs: leaving the dashboard would drop its window.
+  const haRunning = useSelector(selectHaJobRunning);
   const offWhileRunning = haRunning ? { disabled: true, title: CM.haAddSlave.runLocked } : {};
 
   const enabled = getMenuActionEnabled({ selectedHostUid, highlightedHostUid, authorizedHosts, reconnectQueue, hosts });
