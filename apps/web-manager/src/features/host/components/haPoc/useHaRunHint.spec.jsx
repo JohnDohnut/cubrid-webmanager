@@ -70,3 +70,20 @@ it('asks about a run another tab keeps when it appears and then now and then, an
   expect(latest.pending).toBeNull();
   expect(localStorage.getItem(KEY)).toBeNull();
 });
+
+it('ends an ask still waiting when the next one is sent, and when the page closes', async () => {
+  localStorage.setItem(KEY, JSON.stringify({ hostUid: 'h1', uuid: 'u1' }));
+  const signals = [];
+  // CMS does not answer (a status ask can wait long).
+  const fetchStatus = vi.fn((hostUid, uuid, offset, { signal }) => { signals.push(signal); return new Promise(() => {}); });
+  await mount({ fetchStatus, onLive: vi.fn() });
+  await flush();
+  expect(fetchStatus).toHaveBeenCalledTimes(1);
+  expect(fetchStatus).toHaveBeenCalledWith('h1', 'u1', Number.MAX_SAFE_INTEGER, { signal: expect.any(AbortSignal) });
+  await act(async () => { await vi.advanceTimersByTimeAsync(HINT_WATCH_MS); });
+  expect(fetchStatus).toHaveBeenCalledTimes(2);
+  expect(signals.map((s) => s.aborted)).toEqual([true, false]);
+  act(() => root.unmount());
+  expect(signals[1].aborted).toBe(true);
+  root = createRoot(container);
+});

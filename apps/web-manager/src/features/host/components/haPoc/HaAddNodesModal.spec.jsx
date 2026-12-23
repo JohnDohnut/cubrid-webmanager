@@ -121,7 +121,7 @@ it('when the app opens, locks and shows again a run kept in this browser that is
   localStorage.setItem(HA_RUN_HINT_KEY, JSON.stringify({ hostUid: 'h1', uuid: 'r7' }));
   mocks.status.mockResolvedValue({ uuid: 'r7', job_status: 'running', phase: 'run' });
   await mount();
-  expect(mocks.status).toHaveBeenCalledWith('h1', 'r7', Number.MAX_SAFE_INTEGER);
+  expect(mocks.status).toHaveBeenCalledWith('h1', 'r7', Number.MAX_SAFE_INTEGER, { signal: expect.any(AbortSignal) });
   expect(haRunLock()).toEqual({ hostUid: 'h1', uuid: 'r7' });
   expect(document.querySelector('[data-testid="wizard"]').textContent).toContain('h1 resume r7');
   expect(closeButton()).toBeNull();
@@ -186,7 +186,7 @@ it('keeps the lock on stop watching, with a bar that looks again: shown while CM
 
   mocks.status.mockResolvedValue({ uuid: 'r1', job_status: 'running', phase: 'run' });
   await click(pendingCheck());
-  expect(mocks.status).toHaveBeenCalledWith('h1', 'r1', Number.MAX_SAFE_INTEGER);
+  expect(mocks.status).toHaveBeenCalledWith('h1', 'r1', Number.MAX_SAFE_INTEGER, { signal: expect.any(AbortSignal) });
   expect(document.querySelector('[data-testid="wizard"]').textContent).toContain('h1 resume r1');
   expect(pendingBar()).toBeNull();
 
@@ -239,7 +239,7 @@ it('locks while another tab runs one, without opening it here, and releases when
   expect(haRunLock()).toEqual({ hostUid: 'h1', uuid: 'r3' });
   // Asked about once, to keep the lock only: not opened here.
   expect(mocks.status).toHaveBeenCalledTimes(1);
-  expect(mocks.status).toHaveBeenCalledWith('h1', 'r3', Number.MAX_SAFE_INTEGER);
+  expect(mocks.status).toHaveBeenCalledWith('h1', 'r3', Number.MAX_SAFE_INTEGER, { signal: expect.any(AbortSignal) });
   expect(modal()).toBeNull();
   expect(pendingBar()).not.toBeNull();
 
