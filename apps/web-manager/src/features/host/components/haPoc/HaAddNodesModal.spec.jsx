@@ -231,12 +231,15 @@ it('when the app opens, locks a kept run before its host is connected, and keeps
 });
 
 it('locks while another tab runs one, without opening it here, and releases when that tab forgets it', async () => {
+  mocks.status.mockResolvedValue({ uuid: 'r3', job_status: 'running', phase: 'run' });
   await mount();
   expect(haRunLock()).toBeNull();
   localStorage.setItem(HA_RUN_HINT_KEY, JSON.stringify({ hostUid: 'h1', uuid: 'r3' }));
   await act(async () => window.dispatchEvent(new StorageEvent('storage', { key: HA_RUN_HINT_KEY, newValue: localStorage.getItem(HA_RUN_HINT_KEY) })));
   expect(haRunLock()).toEqual({ hostUid: 'h1', uuid: 'r3' });
-  expect(mocks.status).not.toHaveBeenCalled();
+  // Asked about once, to keep the lock only: not opened here.
+  expect(mocks.status).toHaveBeenCalledTimes(1);
+  expect(mocks.status).toHaveBeenCalledWith('h1', 'r3', Number.MAX_SAFE_INTEGER);
   expect(modal()).toBeNull();
   expect(pendingBar()).not.toBeNull();
 

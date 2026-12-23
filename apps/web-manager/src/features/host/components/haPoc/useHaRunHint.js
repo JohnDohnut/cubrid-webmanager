@@ -4,6 +4,8 @@ import { isJobGone, isJobLive } from './haPocShared';
 
 // The waits between the automatic re-asks after a status that could not be read (then only on request).
 export const HINT_RETRY_MS = [5000, 15000, 30000];
+// How often a run kept by another tab (or a closed one) is asked about while this tab is locked by it.
+export const HINT_WATCH_MS = 30000;
 
 const readHint = (key) => {
   try {
@@ -30,7 +32,9 @@ const writeHint = (key, hint) => {
  * A status that cannot be read is asked again a few times (HINT_RETRY_MS), then only on request; the
  * lock stays meanwhile. A run kept by another tab is locked and offered (the bar), not opened by itself.
  * A run CMS no longer has (gone) is dropped like an ended one and told once (`onGone`, here only: the
- * other tabs drop it with the storage event).
+ * other tabs drop it with the storage event). A run another tab keeps is asked about when it appears and
+ * then every HINT_WATCH_MS while the page is in view, so the lock goes once it ended even when that tab
+ * was closed. An ask dropped before its answer came (an effect run again, as StrictMode does) is sent again.
  */
 export function useHaRunHint({ key, running, fetchStatus, onLive, onGone }) {
   const hosts = useSelector((state) => state.host.hosts);
@@ -54,6 +58,8 @@ export function useHaRunHint({ key, running, fetchStatus, onLive, onGone }) {
       if (e.key !== key && e.key !== null) return;
       setHint(readHint(key));
       setFailed(0);
+      // Asked about at once (only to keep or drop the lock; not opened here).
+      setAsk((prev) => ({ seq: prev.seq + 1, open: false }));
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
@@ -78,14 +84,17 @@ export function useHaRunHint({ key, running, fetchStatus, onLive, onGone }) {
 
   useEffect(() => {
     if (!pending || !connected || asked.current === ask.seq) return undefined;
+    const before = asked.current;
     asked.current = ask.seq;
     let cancelled = false;
+    let answered = false;
     setChecking(true);
     const { hostUid, uuid } = pending;
     const open = ask.open;
     fetchStatus(hostUid, uuid, Number.MAX_SAFE_INTEGER)
       .then((status) => {
         if (cancelled) return;
+        answered = true;
         setFailed(0);
         if (isJobGone(status) && toldGone.current !== uuid) {
           toldGone.current = uuid;
@@ -96,12 +105,27 @@ export function useHaRunHint({ key, running, fetchStatus, onLive, onGone }) {
       })
       .catch(() => {
         if (cancelled) return;
+        answered = true;
         setFailed((n) => n + 1);
       })
       // Also when this ask was overtaken (the run shown, the hint gone): the button is free again.
       .finally(() => setChecking(false));
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      // Its answer is dropped: the same ask is sent again when the effect runs next.
+      if (!answered && asked.current === ask.seq) asked.current = before;
+    };
   }, [pending, connected, ask, fetchStatus, onLive, remember]);
+
+  // While locked by a run kept here and not watched: asked about now and then (only while the page is in
+  // view), until it ends; not after the re-asks of an unreadable status ran out (then only on request).
+  useEffect(() => {
+    if (!pending || !connected || failed) return undefined;
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') setAsk((prev) => ({ seq: prev.seq + 1, open: false }));
+    }, HINT_WATCH_MS);
+    return () => clearInterval(timer);
+  }, [pending, connected, failed]);
 
   // A status that could not be read: asked again after a while, a few times (the lock stays).
   useEffect(() => {
