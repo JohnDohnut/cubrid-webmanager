@@ -31,6 +31,37 @@ describe('HaGroupGuard', () => {
     expect(again).not.toHaveBeenCalled();
   });
 
+  it('asks the states of all the jobs at once, so a host that does not answer delays a start by one wait only', async () => {
+    guard.started('u1', 'hA', 'add-nodes', 'r1', []);
+    guard.started('u1', 'hB', 'add-nodes', 'r2', ['nodeS']);
+    let answerFirst: (v: unknown) => void = () => undefined;
+    const statusOf = jest.fn((_u: string, host: string) => (host === 'hA'
+      ? new Promise((r) => { answerFirst = r; })
+      : Promise.resolve({ job_status: 'running', nodes: [] })));
+    const checking = guard.check('u1', 'hC', ['nodeS'], statusOf as never);
+    await new Promise((r) => setImmediate(r));
+    expect(statusOf).toHaveBeenCalledTimes(2);
+    answerFirst({ job_status: 'success' });
+    expect(await checking).toMatchObject({ lock_owner: { uuid: 'r2' } });
+  });
+
+  it('lets go of a job started here whose state still cannot be read after 12 hours', async () => {
+    const now = jest.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    try {
+      guard.started('u1', 'hA', 'add-nodes', 'r1', []);
+      const down = jest.fn().mockRejectedValue(new Error('down'));
+      now.mockReturnValue(1_000_000 + 11 * 60 * 60 * 1000);
+      await guard.check('u1', 'hX', [], down);
+      now.mockReturnValue(1_000_000 + 13 * 60 * 60 * 1000);
+      await guard.check('u1', 'hX', [], down);
+      expect(down).toHaveBeenCalledTimes(2);
+      await guard.check('u1', 'hX', [], down);
+      expect(down).toHaveBeenCalledTimes(2);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
   it('forgets a job CMS no longer has: gone, or forgotten when its status said so', async () => {
     guard.started('u1', 'hA', 'add-nodes', 'r1', []);
     expect(await guard.check('u1', 'hA', [], jest.fn().mockResolvedValue({ job_status: 'gone' }))).toBeNull();

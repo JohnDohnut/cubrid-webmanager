@@ -39,7 +39,7 @@ export const holdsLock = (state: HaJobState) => {
   return HOLDING.has(status) || state?.lock_held === true;
 };
 
-type Run = { userId: string; hostUid: string; kind: HaJobKind; nodes: string[] };
+type Run = { userId: string; hostUid: string; kind: HaJobKind; nodes: string[]; startedAt?: number };
 const hostsOf = (record: HaJobRecord) => [...(record.newNodes ?? []), ...(record.existingNodes ?? [])].map((n) => n?.host).filter(Boolean);
 
 /**
@@ -49,7 +49,8 @@ const hostsOf = (record: HaJobRecord) => [...(record.newNodes ?? []), ...(record
  * it goes to the same host or names one of those nodes. A job counts while CMS says it holds its lock.
  * It knows the runs this server started (any user) and, after a restart, this user's runs kept in the
  * registry; a job whose state cannot be read is not counted (best effort: CMS's own lock still guards
- * its host).
+ * its host), and one started here whose state still cannot be read after RECENT_MS is let go. The states
+ * are asked for all at once, so a host that does not answer delays a start by one wait only.
  */
 @Injectable()
 export class HaGroupGuard {
@@ -71,7 +72,7 @@ export class HaGroupGuard {
   }
 
   started(userId: string, hostUid: string, kind: HaJobKind, uuid: string, nodes: string[]) {
-    this.runs.set(uuid, { userId, hostUid, kind, nodes: nodes.filter(Boolean) });
+    this.runs.set(uuid, { userId, hostUid, kind, nodes: nodes.filter(Boolean), startedAt: Date.now() });
   }
 
   async check(userId: string, hostUid: string, nodeNames: string[], statusOf: HaStatusOf): Promise<HaBusyAnswer | null> {
@@ -82,13 +83,19 @@ export class HaGroupGuard {
       }
     }
     const asked = new Set(nodeNames.filter(Boolean));
-    for (const [uuid, run] of candidates) {
-      let state: HaJobState;
+    const now = Date.now();
+    const states = await Promise.all([...candidates].map(async ([uuid, run]) => {
       try {
-        state = await statusOf(run.userId, run.hostUid, uuid, run.kind);
+        return { uuid, run, state: await statusOf(run.userId, run.hostUid, uuid, run.kind) };
       } catch {
-        continue;
+        // Not answered: looked at again next time, until RECENT_MS after it started here.
+        if (run.startedAt !== undefined && now - run.startedAt > RECENT_MS) this.runs.delete(uuid);
+        return null;
       }
+    }));
+    for (const read of states) {
+      if (!read) continue;
+      const { uuid, run, state } = read;
       const status = typeof state?.job_status === 'string' ? state.job_status : '';
       // CMS says itself whether a stopped job keeps the lock (lock_held: changes not undone, the group stopped).
       if (!holdsLock(state)) {
