@@ -7,7 +7,10 @@ export const hostApi = {
   haAddNodesJobs: (hostUid) => apiClient.post(`/${hostUid}/ha/add-nodes/jobs`, {}),
   // The jobs of the host's CMS that hold the HA lock (either kind) and its HA group lock (CMS action jobs).
   haHeldJobs: (hostUid) => apiClient.post(`/${hostUid}/ha/add-nodes/held`, {}),
-  haAddNodesStatus: (hostUid, uuid, offset) => apiClient.post(`/${hostUid}/ha/add-nodes/status`, { uuid, offset }),
+  // signal: ends the browser's request (an ask overtaken by the next one); the request itself is the same.
+  haAddNodesStatus: (hostUid, uuid, offset, { signal } = {}) => (signal
+    ? apiClient.post(`/${hostUid}/ha/add-nodes/status`, { uuid, offset }, { signal })
+    : apiClient.post(`/${hostUid}/ha/add-nodes/status`, { uuid, offset })),
   haAddNodesCancel: (hostUid, uuid) => apiClient.post(`/${hostUid}/ha/add-nodes/cancel`, { uuid }),
   // abandonNodes: nodes gone for good, left out of the undo (their undo lines stay, listed as abandoned).
   // overwriteChanged: undo also over the files changed again after the job (CMS keeps each as a copy first).

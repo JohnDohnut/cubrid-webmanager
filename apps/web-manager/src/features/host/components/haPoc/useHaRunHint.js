@@ -35,6 +35,7 @@ const writeHint = (key, hint) => {
  * other tabs drop it with the storage event). A run another tab keeps is asked about when it appears and
  * then every HINT_WATCH_MS while the page is in view, so the lock goes once it ended even when that tab
  * was closed. An ask dropped before its answer came (an effect run again, as StrictMode does) is sent again.
+ * An ask still waiting when the next one is sent, or when the page closes, is ended: two never wait at once.
  */
 export function useHaRunHint({ key, running, fetchStatus, onLive, onGone }) {
   const hosts = useSelector((state) => state.host.hosts);
@@ -88,10 +89,11 @@ export function useHaRunHint({ key, running, fetchStatus, onLive, onGone }) {
     asked.current = ask.seq;
     let cancelled = false;
     let answered = false;
+    const controller = new AbortController();
     setChecking(true);
     const { hostUid, uuid } = pending;
     const open = ask.open;
-    fetchStatus(hostUid, uuid, Number.MAX_SAFE_INTEGER)
+    fetchStatus(hostUid, uuid, Number.MAX_SAFE_INTEGER, { signal: controller.signal })
       .then((status) => {
         if (cancelled) return;
         answered = true;
@@ -112,6 +114,7 @@ export function useHaRunHint({ key, running, fetchStatus, onLive, onGone }) {
       .finally(() => setChecking(false));
     return () => {
       cancelled = true;
+      controller.abort();
       // Its answer is dropped: the same ask is sent again when the effect runs next.
       if (!answered && asked.current === ask.seq) asked.current = before;
     };
