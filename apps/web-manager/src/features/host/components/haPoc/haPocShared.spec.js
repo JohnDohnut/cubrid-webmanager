@@ -104,8 +104,10 @@ it('reads CMS\'s notes on a job, empty fields as none', () => {
   expect(jobNotes({ cancel_ignored: '', fr_changed: 'a b', sa_utilities: 'a: db (pid 1: x); b: db (pid 2: y)', stalled_takeover: 'a master 2026-12-14 10:00:00', stalled_stopped_nodes: '', stalled_unstopped: 'b', plan_error: 'p', log_error: '' }))
     .toEqual({
       cancelIgnored: false, frChanged: ['a', 'b'], saUtilities: ['a: db (pid 1: x)', 'b: db (pid 2: y)'],
-      stalledTakeover: { host: 'a', state: 'master', at: '2026-12-14 10:00:00' }, stalledStopped: [], stalledUnstopped: ['b'], fileErrors: ['p'],
+      stalledTakeover: { host: 'a', state: 'master', at: '2026-12-14 10:00:00' }, stalledStopped: [], stalledUnstopped: ['b'], fileErrors: ['p'], runWarnings: [],
     });
+  expect(jobNotes({ run_warnings: 'a: its cubrid heartbeat start ended with an error (x), but its databases are active: taken as started; b: y' }).runWarnings)
+    .toEqual(['a: its cubrid heartbeat start ended with an error (x), but its databases are active: taken as started', 'b: y']);
   expect(jobNotes(null).stalledTakeover).toBeNull();
 });
 

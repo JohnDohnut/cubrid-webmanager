@@ -2152,6 +2152,7 @@ export const CM_KO = {
     stalledStopped: '다시 중지한 노드',
     stalledUnstopped: 'HA를 중지하지 못한 노드(HA가 아직 실행 중일 수 있음)',
     saUtilitiesTitle: '단독 모드로 실행 중인 유틸리티',
+    runWarningsTitle: '실행 중 경고',
     jobFilesUnread: 'CMS가 작업 파일을 읽지 못함:',
     abandonUncheckedConfirm: (nodes) => `${nodes}이(가) 없어진 것을 다른 곳에서 확인함`,
     // CMS's step titles by id (ours when there is one; CMS's English otherwise).

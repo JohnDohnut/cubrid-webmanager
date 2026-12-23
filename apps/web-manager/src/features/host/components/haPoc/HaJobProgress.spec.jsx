@@ -978,6 +978,19 @@ it('lists what the job found on the nodes: who does not see whom, the HA ports b
   expect(q('ha-job-end-left')).toBeNull();
 });
 
+it('shows the run\'s warnings on a job that ended well, as CMS wrote them', async () => {
+  const q = (id) => container.querySelector(`[data-testid="${id}"]`);
+  const warned = { uuid: 'u4', action: 'restart', job_status: 'success', phase: 'done', steps: [], log: '',
+    run_warnings: 'hamaster: its cubrid heartbeat start ended with an error (exit 1), but its databases are active: taken as started; haslave: x' };
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={warned} setJob={() => {}} L={CM.haSlavePoc} />));
+  expect(q('ha-job-run-warnings').textContent).toContain(CM.haSlavePoc.runWarningsTitle);
+  expect([...q('ha-job-run-warnings').querySelectorAll('span')].map((x) => x.textContent))
+    .toEqual(['hamaster: its cubrid heartbeat start ended with an error (exit 1), but its databases are active: taken as started', 'haslave: x']);
+  // Always there, empty when there is none: no box.
+  await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...warned, run_warnings: '' }} setJob={() => {}} L={CM.haSlavePoc} />));
+  expect(q('ha-job-run-warnings')).toBeNull();
+});
+
 it('keeps the lock shown held after an automatic undo whose HA check failed, with the undo and the force unlock', async () => {
   const job = {
     uuid: 'u1', action: 'run', job_status: 'rollback_failed', phase: 'done', steps: [], log: '', error: 'restart_failed',

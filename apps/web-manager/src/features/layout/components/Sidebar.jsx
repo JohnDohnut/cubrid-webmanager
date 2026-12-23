@@ -1418,30 +1418,6 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
             }}
           />
           <MenuDivider />
-          <MenuItem icon="add_box" label={CM.addHost} onClick={() => { onAddHost(); setContextMenu(null); }} />
-          <MenuItem icon="edit" label={CM.editHost} onClick={() => { dispatch(openEditHostModal(contextMenu.hostUid)); setContextMenu(null); }} />
-          <MenuItem icon="delete" label={CM.deleteHost} onClick={() => { dispatch(openDeleteHostModal({ hostUid: contextMenu.hostUid, alias: contextMenu.alias })); setContextMenu(null); }} />
-          <MenuDivider />
-          <MenuItem 
-            icon="lock" 
-            label={CM.changePassword} 
-            disabled={!authorizedHosts.includes(contextMenu.hostUid)}
-            title={hostOffReason(contextMenu.hostUid)}
-            onClick={() => { dispatch(openChangePasswordModal(contextMenu.hostUid)); setContextMenu(null); }} 
-          />
-          {/* Only for the CMS admin account, as in CA (isCmsAdminHost). */}
-          <MenuItem
-            icon="supervisor_account"
-            label={CM.userManagement}
-            disabled={!authorizedHosts.includes(contextMenu.hostUid) || !isCmsAdminHost(hosts, contextMenu.hostUid)}
-            title={menuOffReason(CM, {
-              hostConnected: authorizedHosts.includes(contextMenu.hostUid),
-              cmsAdmin: isCmsAdminHost(hosts, contextMenu.hostUid),
-            })}
-            onClick={() => { dispatch(openCmsUserManagementModal(contextMenu.hostUid)); setContextMenu(null); }}
-          />
-          <MenuItem icon="info" label={CM.serverVersion} disabled={!authorizedHosts.includes(contextMenu.hostUid) || reconnectQueue.includes(contextMenu.hostUid)} onClick={() => { dispatch(openServerVersionModal(contextMenu.hostUid)); setContextMenu(null); }} />
-          <MenuDivider />
           {/* POC (HA node add): new slaves and replicas, from the HA master's or a slave's host, or a single server's. */}
           <MenuItem
             icon="content_copy"
@@ -1478,6 +1454,30 @@ export default function Sidebar({ isCollapsed, onAddHost }) {
               dispatch(openHaNodeRestart({ hostUid }));
             }}
           />
+          <MenuDivider />
+          <MenuItem icon="add_box" label={CM.addHost} onClick={() => { onAddHost(); setContextMenu(null); }} />
+          <MenuItem icon="edit" label={CM.editHost} onClick={() => { dispatch(openEditHostModal(contextMenu.hostUid)); setContextMenu(null); }} />
+          <MenuItem icon="delete" label={CM.deleteHost} onClick={() => { dispatch(openDeleteHostModal({ hostUid: contextMenu.hostUid, alias: contextMenu.alias })); setContextMenu(null); }} />
+          <MenuDivider />
+          <MenuItem 
+            icon="lock" 
+            label={CM.changePassword} 
+            disabled={!authorizedHosts.includes(contextMenu.hostUid)}
+            title={hostOffReason(contextMenu.hostUid)}
+            onClick={() => { dispatch(openChangePasswordModal(contextMenu.hostUid)); setContextMenu(null); }} 
+          />
+          {/* Only for the CMS admin account, as in CA (isCmsAdminHost). */}
+          <MenuItem
+            icon="supervisor_account"
+            label={CM.userManagement}
+            disabled={!authorizedHosts.includes(contextMenu.hostUid) || !isCmsAdminHost(hosts, contextMenu.hostUid)}
+            title={menuOffReason(CM, {
+              hostConnected: authorizedHosts.includes(contextMenu.hostUid),
+              cmsAdmin: isCmsAdminHost(hosts, contextMenu.hostUid),
+            })}
+            onClick={() => { dispatch(openCmsUserManagementModal(contextMenu.hostUid)); setContextMenu(null); }}
+          />
+          <MenuItem icon="info" label={CM.serverVersion} disabled={!authorizedHosts.includes(contextMenu.hostUid) || reconnectQueue.includes(contextMenu.hostUid)} onClick={() => { dispatch(openServerVersionModal(contextMenu.hostUid)); setContextMenu(null); }} />
         </ContextMenuWrapper>
       )}
 

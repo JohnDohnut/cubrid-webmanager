@@ -2081,6 +2081,7 @@ export const CM = {
     stalledStopped: 'Nodes stopped again',
     stalledUnstopped: 'Nodes whose HA could not be stopped (HA may still run there)',
     saUtilitiesTitle: 'Utilities running in stand-alone mode',
+    runWarningsTitle: 'Warnings from the run',
     jobFilesUnread: 'CMS could not read the job\'s files:',
     abandonUncheckedConfirm: (nodes) => `I checked from another machine that ${nodes} is gone for good`,
     // CMS's step titles by id (ours when there is one; CMS's English otherwise).
