@@ -207,6 +207,29 @@ it('stops Replica, Slave and Master in that order and starts the old Master firs
   }
 });
 
+it('shows the order of the checked plan, not the roles read when the window opened', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    // Opened while nodeA was the Master; it has failed over to nodeB since.
+    mocks.heartbeat.mockResolvedValue(beat);
+    mocks.check.mockImplementation(okCheck);
+    await render();
+    await confirmPeer();
+    mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
+    mocks.status.mockResolvedValue({ uuid: 'p1', job_status: 'success', phase: 'done', steps: [], output: '', checks: checksWith(), plan: {
+      confirm_required: ['confirm_full_restart'], master_host: 'nodeB',
+      full_restart: { stop_order: ['nodeA', 'nodeB'], start_order: ['nodeB', 'nodeA'], nodes: [{ host: 'nodeB', role: 'master' }, { host: 'nodeA', role: 'slave' }] },
+    } });
+    await click(button('Check'));
+    await poll();
+    expect(q('ha-restart-stop-order').textContent).toBe('Stop order: nodeA (Slave) → nodeB (Master)');
+    expect(q('ha-restart-start-order').textContent).toBe('Start order: nodeB (Master) → nodeA (Slave)');
+    expect(q('ha-restart-order').textContent).toContain('nodeB (the old Master) starts first; the other nodes start once it is active.');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('takes a lost host\'s group lock over only with its own agreement', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {

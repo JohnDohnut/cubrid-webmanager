@@ -402,6 +402,7 @@ export default function HaRestartPanel({ hostUid, onRunChange, resumeUuid }) {
           {planOk && (
             <RestartAgreements
               self={{ name: ha.self, role: ha.selfRole }}
+              fullRestart={plan.full_restart}
               peers={ha.nodes}
               staleLocks={plan.stale_locks}
               lockKeys={lockKeys}
