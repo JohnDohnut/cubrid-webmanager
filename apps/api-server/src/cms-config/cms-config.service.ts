@@ -45,7 +45,6 @@ import {
   isBlockingConfTextProblem,
   validateConfText,
   cubridConfSetsHaReplicaList,
-  ValidateConfTextOptions,
 } from '@api-interfaces';
 
 /** The confnames the raw text editor may save (see setSystemParamFromRawEdit). */
@@ -617,10 +616,9 @@ export class CmsConfigService extends BaseService implements OnModuleInit, OnMod
     schema: ParamSchemaEntry[],
     lines: string[],
     kind: ConfFileKind,
-    knownKeys: EngineKnownKeys,
-    options?: ValidateConfTextOptions
+    knownKeys: EngineKnownKeys
   ): ConfTextProblem[] {
-    const problems = validateConfText(schema, lines, kind, knownKeys, options);
+    const problems = validateConfText(schema, lines, kind, knownKeys);
     const blocking = problems.filter(isBlockingConfTextProblem);
     if (blocking.length > 0) {
       throw ValidationError.InvalidFieldFormat('confdata', undefined, {
