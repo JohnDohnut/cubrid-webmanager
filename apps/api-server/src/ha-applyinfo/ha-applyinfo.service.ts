@@ -3,12 +3,42 @@ import { CmsHttpsClientService } from '@cms-https-client/cms-https-client.servic
 import { BaseService, HandleCmsErrors } from '@common';
 import { HostService } from '@host';
 import { DatabaseUserService } from '@database/user/database-user.service';
-import { HaApplyInfoAllDto, HaApplyInfoOneDto } from './ha-applyinfo.dto';
+import { HaApplyInfoAllDto } from './ha-applyinfo.dto';
 
-// CMS runs the pairs in parallel within 40 s (design 5.3); the browser waits 60 s.
-const APPLYINFO_TIMEOUT_MS = 55_000;
+// CMS gethaapplyinfo all=yes runs the pairs 4 at a time, 60 s a pair, 300 s in all (pairs not started by then:
+// not_run), within the manager's 360 s; the browser waits a little longer than this.
+export const APPLYINFO_TIMEOUT_MS = 330_000;
+
+/**
+ * The databases to read, in the request (gethaapplyinfo all=yes): only those logged in to. The one place that
+ * names CMS's key and its form.
+ */
+export const applyInfoDbList = (dbNames: string[]) => ({ dblist: dbNames.join(',') });
 
 type CmsRequest = { task: string } & Record<string, unknown>;
+type Row = Record<string, unknown>;
+type Database = { dbname: string; server_state: unknown; peers: Row[] };
+
+/**
+ * CMS's pairs (one per database and peer node: dbname, remotehostname, copylogpath, server_state and the run's
+ * fields) by database, in the order asked for, each peer with its node and copy_log_path: the shape the dashboard
+ * reads. A database CMS gave no pair for (no peer) comes with none.
+ */
+export function pairsByDatabase(pairs: unknown, dbNames: string[]): Database[] {
+  const byName = new Map<string, Database>(dbNames.map((dbname) => [dbname, { dbname, server_state: null, peers: [] }]));
+  for (const pair of Array.isArray(pairs) ? (pairs as Row[]) : []) {
+    if (!pair || typeof pair.dbname !== 'string') continue;
+    const { dbname, remotehostname, copylogpath, server_state, ...run } = pair;
+    let db = byName.get(dbname as string);
+    if (!db) {
+      db = { dbname: dbname as string, server_state: null, peers: [] };
+      byName.set(db.dbname, db);
+    }
+    if (server_state !== undefined && server_state !== null) db.server_state = server_state;
+    db.peers.push({ ...run, node: remotehostname, copy_log_path: copylogpath });
+  }
+  return [...byName.values()];
+}
 
 /**
  * POC (HA applyinfo): HA copy and apply state (cubrid applyinfo -v) of this
@@ -37,25 +67,23 @@ export class HaApplyInfoService extends BaseService {
     return this.extractDomainData(response as { __EXEC_TIME?: unknown; note?: unknown; status?: unknown; task?: unknown });
   }
 
-  /** Every peer of each database the user is logged in to (CMS ha_applyinfo_all). */
+  /**
+   * Every peer of each database the user is logged in to, in one request (CMS gethaapplyinfo all=yes with the
+   * databases listed; detail=yes for the parsed applyinfo -v, raw=yes for its output), by database.
+   */
   @HandleCmsErrors()
   async applyInfoAll(userId: string, hostUid: string, request: HaApplyInfoAllDto) {
     const { live, notLoggedIn } = await this.splitByLogin(userId, hostUid, request.dbNames);
     if (live.length === 0) return { databases: [], not_logged_in: notLoggedIn };
-    const data = await this.call(userId, hostUid, {
-      task: 'ha_applyinfo_all',
-      dblist: live.join(','),
+    const data = (await this.call(userId, hostUid, {
+      task: 'gethaapplyinfo',
+      all: 'yes',
+      ...applyInfoDbList(live),
       include_replica_peers: request.includeReplicaPeers ? 'yes' : 'no',
+      detail: 'yes',
       raw: 'yes',
-    });
-    return { ...(data as Record<string, unknown>), not_logged_in: notLoggedIn };
-  }
-
-  /** One database against one peer (CMS ha_applyinfo); only when logged in to that database. */
-  @HandleCmsErrors()
-  async applyInfoOne(userId: string, hostUid: string, request: HaApplyInfoOneDto) {
-    const { live } = await this.splitByLogin(userId, hostUid, [request.dbName]);
-    if (live.length === 0) return { not_logged_in: [request.dbName] };
-    return this.call(userId, hostUid, { task: 'ha_applyinfo', dbname: request.dbName, node: request.node, raw: 'yes' });
+    })) as Row;
+    const { pairs, ...rest } = data ?? {};
+    return { ...rest, databases: pairsByDatabase(pairs, live), not_logged_in: notLoggedIn };
   }
 }

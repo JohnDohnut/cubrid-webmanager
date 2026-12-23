@@ -10,7 +10,7 @@ import { delayLevel, estimateDelays, lsaPage, pairKey, sectionRows } from './app
 
 // POC (HA applyinfo): a section of the host dashboard with the HA copy and
 // apply state of this host's HA databases against each peer node (cubrid
-// applyinfo -v, through CMS ha_applyinfo_all), in two tables: apply
+// applyinfo -v, through CMS gethaapplyinfo all), in two tables: apply
 // (applyinfo) and copy (copyinfo). Only the databases logged in to are asked
 // for; the others show "log in first". It reads at the dashboard's interval,
 // only while the dashboard is in view, the next request after the last one ends.

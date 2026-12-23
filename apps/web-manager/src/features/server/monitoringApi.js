@@ -1,5 +1,8 @@
 import apiClient from '../../api/apiClient';
 
+// POC (HA applyinfo): the browser's wait for one reading of every pair (the server's is 330 s).
+export const HA_APPLYINFO_TIMEOUT_MS = 340_000;
+
 /**
  * Monitoring API for server resource and broker status
  */
@@ -36,9 +39,10 @@ export const monitoringApi = {
   getHaHeartbeatList: (hostUid, { nodesOnly = false } = {}) =>
     // 'n' skips CMS's `cubrid changemode` run per database: nodes only, no hadbinfolist.
     apiClient.post(`/${hostUid}/ha/heartbeat-list`, { dbmodeall: nodesOnly ? 'n' : 'y' }),
-  // POC (HA applyinfo): copy and apply state of the HA databases logged in to, against every peer.
+  // POC (HA applyinfo): copy and apply state of the HA databases logged in to, against every peer. CMS takes up to
+  // 300 s for all the pairs and the server waits 330 s for it: this waits a little longer still.
   haApplyInfoAll: (hostUid, { dbNames, includeReplicaPeers = false }) =>
-    apiClient.post(`/${hostUid}/ha/applyinfo/all`, { dbNames, includeReplicaPeers }),
+    apiClient.post(`/${hostUid}/ha/applyinfo/all`, { dbNames, includeReplicaPeers }, { timeout: HA_APPLYINFO_TIMEOUT_MS }),
 };
 
 export default monitoringApi;

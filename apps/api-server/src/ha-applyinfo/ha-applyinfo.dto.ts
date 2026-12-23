@@ -1,4 +1,4 @@
-import { ArrayMaxSize, IsArray, IsBoolean, IsNotEmpty, IsOptional, IsString, Matches } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsOptional, IsString, Matches } from 'class-validator';
 
 // The names CMS takes (design 6.1): a database or a node name.
 const NAME = /^[A-Za-z0-9_.-]+$/;
@@ -14,17 +14,4 @@ export class HaApplyInfoAllDto {
   @IsOptional()
   @IsBoolean()
   includeReplicaPeers?: boolean;
-}
-
-/** POC (HA applyinfo): one database and one peer node. */
-export class HaApplyInfoOneDto {
-  @IsString()
-  @IsNotEmpty()
-  @Matches(NAME)
-  dbName: string;
-
-  @IsString()
-  @IsNotEmpty()
-  @Matches(NAME)
-  node: string;
 }
