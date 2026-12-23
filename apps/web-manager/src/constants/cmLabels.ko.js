@@ -1294,6 +1294,8 @@ export const CM_KO = {
     noHaDb: '이 호스트에 HA 데이터베이스가 없음.',
     noPeers: '상대 노드 없음',
     loginFirst: '로그인 필요 — 로그인한 데이터베이스만 조회함',
+    notHaDb: '이 호스트의 HA 데이터베이스가 아니어서 조회하지 않음',
+    notRead: (why) => `조회하지 않음: ${why}`,
     colDb: '데이터베이스',
     colPeer: '상대 노드',
     colResult: '결과',

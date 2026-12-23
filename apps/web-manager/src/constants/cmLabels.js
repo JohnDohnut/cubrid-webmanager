@@ -1223,6 +1223,8 @@ export const CM = {
     noHaDb: 'No HA database on this host.',
     noPeers: 'No peer node',
     loginFirst: 'Log in first — only databases logged in to are read',
+    notHaDb: 'Not an HA database of this host: not read',
+    notRead: (why) => `Not read: ${why}`,
     colDb: 'Database',
     colPeer: 'Peer node',
     colResult: 'Result',

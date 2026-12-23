@@ -30,7 +30,7 @@ describe('HaApplyInfoService (POC)', () => {
   it('asks CMS once (gethaapplyinfo all) for the databases logged in to only, and names the others', async () => {
     const res = await service.applyInfoAll('u', 'h1', { dbNames: ['hadb', 'hadb2'] });
     expect(post).toHaveBeenCalledTimes(1);
-    expect(post.mock.calls[0][1]).toMatchObject({ task: 'gethaapplyinfo', all: 'yes', dblist: 'hadb', include_replica_peers: 'no', detail: 'yes', raw: 'yes' });
+    expect(post.mock.calls[0][1]).toMatchObject({ task: 'gethaapplyinfo', all: 'yes', db_names: ['hadb'], include_replica_peers: 'no', detail: 'yes', raw: 'yes' });
     expect(post.mock.calls[0][1]).not.toHaveProperty('dbname');
     // Longer than CMS's 300 s for all the pairs.
     expect(APPLYINFO_TIMEOUT_MS).toBeGreaterThanOrEqual(310_000);
@@ -44,7 +44,21 @@ describe('HaApplyInfoService (POC)', () => {
   it('lists every database logged in to, and asks for replica peers when told', async () => {
     isDbLoginActive.mockReturnValue(true);
     await service.applyInfoAll('u', 'h1', { dbNames: ['hadb', 'hadb2'], includeReplicaPeers: true });
-    expect(post.mock.calls[0][1]).toMatchObject({ dblist: 'hadb,hadb2', include_replica_peers: 'yes' });
+    expect(post.mock.calls[0][1]).toMatchObject({ db_names: ['hadb', 'hadb2'], include_replica_peers: 'yes' });
+  });
+
+  it('marks a database CMS did not read (skipped, not an HA database of the host) on its own entry', async () => {
+    isDbLoginActive.mockReturnValue(true);
+    post.mockResolvedValueOnce({
+      status: 'success', task: 'gethaapplyinfo', pairs: [],
+      skipped: [{ dbname: 'hadb2', reason: 'not_ha_db', message: 'not in ha_db_list' }, { dbname: 'other', reason: 'not_ha_db' }],
+    });
+    const res = await service.applyInfoAll('u', 'h1', { dbNames: ['hadb', 'hadb2'] });
+    expect(res.databases).toEqual([
+      { dbname: 'hadb', server_state: null, peers: [] },
+      { dbname: 'hadb2', server_state: null, peers: [], skipped: { reason: 'not_ha_db', message: 'not in ha_db_list' } },
+    ]);
+    expect(res).not.toHaveProperty('skipped');
   });
 
   it('does not call CMS when no database is logged in to', async () => {
@@ -66,5 +80,15 @@ describe('HaApplyInfoService (POC)', () => {
       { dbname: 'c', server_state: null, peers: [] },
     ]);
     expect(pairsByDatabase(undefined, ['a'])).toEqual([{ dbname: 'a', server_state: null, peers: [] }]);
+  });
+
+  it('drops the pairs of a database not asked for', () => {
+    const pairs = [
+      { dbname: 'a', remotehostname: 'n1', copylogpath: '/l/a_n1', server_state: 'active', result: 'ok' },
+      { dbname: 'notlogged', remotehostname: 'n1', copylogpath: '/l/x_n1', server_state: 'active', result: 'ok' },
+    ];
+    expect(pairsByDatabase(pairs, ['a'])).toEqual([
+      { dbname: 'a', server_state: 'active', peers: [{ node: 'n1', copy_log_path: '/l/a_n1', result: 'ok' }] },
+    ]);
   });
 });

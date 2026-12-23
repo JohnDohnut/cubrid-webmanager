@@ -107,6 +107,17 @@ export default function HaReplicationSection({ hostUid, isTabActive, intervalSec
       );
     }
     const db = byDb[dbname];
+    // Not read by CMS: not an HA database of this host (any longer), with CMS's reason otherwise.
+    if (db?.skipped) {
+      return (
+        <tr key={dbname} className="border-t border-slate-200 dark:border-white/10" data-testid={`ha-repl-${kind}-db-${dbname}`}>
+          <td className={`${cell} font-mono font-bold`}>{dbname}</td>
+          <td className={`${cell} text-amber-700 dark:text-amber-300`} colSpan={columns}>
+            {db.skipped.reason === 'not_ha_db' ? W.notHaDb : W.notRead(db.skipped.message || db.skipped.reason || '-')}
+          </td>
+        </tr>
+      );
+    }
     const peers = db?.peers ?? [];
     if (peers.length === 0) {
       return (

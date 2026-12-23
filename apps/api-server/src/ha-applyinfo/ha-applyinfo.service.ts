@@ -10,34 +10,48 @@ import { HaApplyInfoAllDto } from './ha-applyinfo.dto';
 export const APPLYINFO_TIMEOUT_MS = 330_000;
 
 /**
- * The databases to read, in the request (gethaapplyinfo all=yes): only those logged in to. The one place that
+ * The databases to read, in the request (gethaapplyinfo all=yes): only those logged in to, as a JSON array (CMS
+ * requires it with all=yes and refuses an empty one, so it is not called without a database). The one place that
  * names CMS's key and its form.
  */
-export const applyInfoDbList = (dbNames: string[]) => ({ dblist: dbNames.join(',') });
+export const applyInfoDbList = (dbNames: string[]) => ({ db_names: dbNames });
 
 type CmsRequest = { task: string } & Record<string, unknown>;
 type Row = Record<string, unknown>;
-type Database = { dbname: string; server_state: unknown; peers: Row[] };
+type Database = { dbname: string; server_state: unknown; peers: Row[]; skipped?: { reason: unknown; message: unknown } };
 
 /**
  * CMS's pairs (one per database and peer node: dbname, remotehostname, copylogpath, server_state and the run's
  * fields) by database, in the order asked for, each peer with its node and copy_log_path: the shape the dashboard
- * reads. A database CMS gave no pair for (no peer) comes with none.
+ * reads. A database CMS gave no pair for (no peer) comes with none; a pair of a database not asked for is dropped.
  */
 export function pairsByDatabase(pairs: unknown, dbNames: string[]): Database[] {
   const byName = new Map<string, Database>(dbNames.map((dbname) => [dbname, { dbname, server_state: null, peers: [] }]));
   for (const pair of Array.isArray(pairs) ? (pairs as Row[]) : []) {
     if (!pair || typeof pair.dbname !== 'string') continue;
     const { dbname, remotehostname, copylogpath, server_state, ...run } = pair;
-    let db = byName.get(dbname as string);
-    if (!db) {
-      db = { dbname: dbname as string, server_state: null, peers: [] };
-      byName.set(db.dbname, db);
-    }
+    const db = byName.get(dbname as string);
+    // A database not asked for (one not logged in to, should CMS read more than the list) is left out.
+    if (!db) continue;
     if (server_state !== undefined && server_state !== null) db.server_state = server_state;
     db.peers.push({ ...run, node: remotehostname, copy_log_path: copylogpath });
   }
   return [...byName.values()];
+}
+
+/**
+ * The databases with what CMS said of the ones it did not read (its skipped[]: {dbname, reason, message}, reason
+ * not_ha_db for a database that is not an HA database of the host), each as `skipped` on its own entry.
+ */
+export function withSkipped(databases: Database[], skipped: unknown): Database[] {
+  const byName = new Map<string, Row>();
+  for (const s of Array.isArray(skipped) ? (skipped as Row[]) : []) {
+    if (s && typeof s.dbname === 'string') byName.set(s.dbname, s);
+  }
+  return databases.map((db) => {
+    const s = byName.get(db.dbname);
+    return s ? { ...db, skipped: { reason: s.reason ?? null, message: s.message ?? null } } : db;
+  });
 }
 
 /**
@@ -83,7 +97,7 @@ export class HaApplyInfoService extends BaseService {
       detail: 'yes',
       raw: 'yes',
     })) as Row;
-    const { pairs, ...rest } = data ?? {};
-    return { ...rest, databases: pairsByDatabase(pairs, live), not_logged_in: notLoggedIn };
+    const { pairs, skipped, ...rest } = data ?? {};
+    return { ...rest, databases: withSkipped(pairsByDatabase(pairs, live), skipped), not_logged_in: notLoggedIn };
   }
 }

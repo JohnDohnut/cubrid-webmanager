@@ -105,3 +105,18 @@ it('names the first error at once in the result', async () => {
   await render();
   expect(q('ha-repl-copy-result-hadb|hamaster').textContent).toBe("partial (1)Cannot reach the peer's database server");
 });
+
+it('says a database CMS did not read is not an HA database of this host, and gives another reason as CMS wrote it', async () => {
+  mocks.all.mockResolvedValue({
+    collected_at: '100', elapsed_ms: 10, host: {},
+    databases: [
+      { dbname: 'hadb', server_state: null, peers: [], skipped: { reason: 'not_ha_db', message: 'not in ha_db_list' } },
+      { dbname: 'hadb2', server_state: null, peers: [], skipped: { reason: 'other', message: 'some reason' } },
+    ],
+    not_logged_in: [],
+  });
+  await render({ loggedIn: ['h1:hadb', 'h1:hadb2'] });
+  expect(q('ha-repl-apply-db-hadb').textContent).toBe('hadbNot an HA database of this host: not read');
+  expect(q('ha-repl-copy-db-hadb').textContent).toBe('hadbNot an HA database of this host: not read');
+  expect(q('ha-repl-apply-db-hadb2').textContent).toBe('hadb2Not read: some reason');
+});
