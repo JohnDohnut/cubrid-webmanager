@@ -63,7 +63,7 @@ const answer = (t, copied, behind) => ({
 it('shows an apply table and a copy table for the databases logged in to, and works out the delay on the next read', async () => {
   mocks.all.mockResolvedValueOnce(answer(100, 100, 20)).mockResolvedValueOnce(answer(110, 120, 20));
   await render();
-  expect(mocks.all).toHaveBeenCalledWith('h1', { dbNames: ['hadb'], includeReplicaPeers: false });
+  expect(mocks.all).toHaveBeenCalledWith('h1', { dbNames: ['hadb'], includeReplicaPeers: false }, { signal: expect.any(AbortSignal) });
   expect(q('ha-repl-apply-db-hadb2').textContent).toContain('Log in first');
   expect(q('ha-repl-copy-db-hadb2').textContent).toContain('Log in first');
   expect(q('ha-repl-apply-hadb|hamaster').textContent).toContain('10/2/0/12/0');
@@ -119,4 +119,32 @@ it('says a database CMS did not read is not an HA database of this host, and giv
   expect(q('ha-repl-apply-db-hadb').textContent).toBe('hadbNot an HA database of this host: not read');
   expect(q('ha-repl-copy-db-hadb').textContent).toBe('hadbNot an HA database of this host: not read');
   expect(q('ha-repl-apply-db-hadb2').textContent).toBe('hadb2Not read: some reason');
+});
+
+it('ends the reading still waiting when the databases change, and does not show its late answer over the new one', async () => {
+  // The first reading waits; the second (another database logged in) answers at once.
+  let lateAnswer;
+  let firstSignal;
+  mocks.all
+    .mockImplementationOnce((_h, _ask, { signal }) => { firstSignal = signal; return new Promise((resolve) => { lateAnswer = resolve; }); })
+    .mockResolvedValueOnce(answer(200, 300, 7));
+  await render();
+  expect(firstSignal.aborted).toBe(false);
+  await render({ loggedIn: ['h1:hadb', 'h1:hadb2'] });
+  expect(firstSignal.aborted).toBe(true);
+  expect(mocks.all).toHaveBeenLastCalledWith('h1', { dbNames: ['hadb', 'hadb2'], includeReplicaPeers: false }, { signal: expect.any(AbortSignal) });
+  expect(q('ha-repl-copy-delay-hadb|hamaster').textContent).toContain('7 pages');
+  // The first reading's answer comes late: not shown.
+  await act(async () => lateAnswer(answer(100, 111, 99)));
+  expect(q('ha-repl-copy-delay-hadb|hamaster').textContent).toContain('7 pages');
+  expect(q('ha-repl-copy-delay-hadb|hamaster').textContent).not.toContain('99 pages');
+});
+
+it('ends the reading still waiting when the section closes', async () => {
+  let firstSignal;
+  mocks.all.mockImplementationOnce((_h, _ask, { signal }) => { firstSignal = signal; return new Promise(() => undefined); });
+  await render();
+  await act(async () => root.unmount());
+  expect(firstSignal.aborted).toBe(true);
+  root = createRoot(container);
 });

@@ -41,8 +41,9 @@ export const monitoringApi = {
     apiClient.post(`/${hostUid}/ha/heartbeat-list`, { dbmodeall: nodesOnly ? 'n' : 'y' }),
   // POC (HA applyinfo): copy and apply state of the HA databases logged in to, against every peer. CMS takes up to
   // 300 s for all the pairs and the server waits 330 s for it: this waits a little longer still.
-  haApplyInfoAll: (hostUid, { dbNames, includeReplicaPeers = false }) =>
-    apiClient.post(`/${hostUid}/ha/applyinfo/all`, { dbNames, includeReplicaPeers }, { timeout: HA_APPLYINFO_TIMEOUT_MS }),
+  // `signal`: ends the wait in the browser (the reading started again with other databases, or the section closed).
+  haApplyInfoAll: (hostUid, { dbNames, includeReplicaPeers = false }, { signal } = {}) =>
+    apiClient.post(`/${hostUid}/ha/applyinfo/all`, { dbNames, includeReplicaPeers }, { timeout: HA_APPLYINFO_TIMEOUT_MS, ...(signal ? { signal } : {}) }),
 };
 
 export default monitoringApi;

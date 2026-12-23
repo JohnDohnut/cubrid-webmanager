@@ -53,12 +53,15 @@ export default function HaReplicationSection({ hostUid, isTabActive, intervalSec
     if (!isTabActive || askRef.current.dbNames.length === 0) return undefined;
     let stopped = false;
     let timer = null;
+    // A reading still waiting (up to 300 s) when this one stops is ended, so two do not run at once; its answer,
+    // should it still come, is not used (stopped).
+    const controller = new AbortController();
     async function read() {
       if (stopped) return;
       if (document.visibilityState !== 'visible') { again(); return; }
       setLoading(true);
       try {
-        const res = await monitoringApi.haApplyInfoAll(hostUid, askRef.current);
+        const res = await monitoringApi.haApplyInfoAll(hostUid, askRef.current, { signal: controller.signal });
         if (stopped) return;
         const prev = prevRef.current;
         const seconds = prev ? Number(res?.collected_at) - Number(prev.collected_at) : 0;
@@ -87,6 +90,7 @@ export default function HaReplicationSection({ hostUid, isTabActive, intervalSec
     return () => {
       stopped = true;
       clearTimeout(timer);
+      controller.abort();
     };
   }, [hostUid, isTabActive, intervalSec, askKey, askRef]);
 
