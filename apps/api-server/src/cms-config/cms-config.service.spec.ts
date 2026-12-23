@@ -57,23 +57,6 @@ describe('CmsConfigService — raw conf text parsing whitespace & tab format rob
 
   afterEach(() => jest.clearAllMocks());
 
-  describe('setSystemParam while an HA job holds the node', () => {
-    it('sends cubrid.conf (and the files an HA job edits) through the HA job check, with its field; cm.conf without it', async () => {
-      const withHaJobLock = jest.fn((_u: string, _h: string, send: (f: object) => unknown) => send({ ignore_ha_job: 'g1' }));
-      (service as unknown as { haService: { withHaJobLock: unknown } }).haService.withHaJobLock = withHaJobLock;
-      postAuthenticated.mockImplementation(async (_url, body) => cmsResponseFor(body.task));
-      for (const confname of ['cubridconf', 'haconf', 'databases']) await service.setSystemParam(mockUserId, mockHostUid, confname, ['[common]']);
-      expect(withHaJobLock).toHaveBeenCalledTimes(3);
-      expect(postAuthenticated.mock.calls.map(([, b]) => [b.confname, b.ignore_ha_job])).toEqual([
-        ['cubridconf', 'g1'], ['haconf', 'g1'], ['databases', 'g1'],
-      ]);
-      postAuthenticated.mockClear();
-      await service.setSystemParam(mockUserId, mockHostUid, 'cmconf', ['[cm]']);
-      expect(withHaJobLock).toHaveBeenCalledTimes(3);
-      expect(postAuthenticated.mock.calls[0][1]).not.toHaveProperty('ignore_ha_job');
-    });
-  });
-
   describe('setSystemParamFromRawEdit (cubridconf) — assertValidConfText parses tab/space-formatted raw text correctly', () => {
     it('accepts a valid value even when padded with tabs/spaces around the key and "="', async () => {
       postAuthenticated.mockImplementation((_url, req) => Promise.resolve(cmsResponseFor(req.task)));
@@ -399,6 +382,23 @@ describe('CmsConfigService — raw conf text parsing whitespace & tab format rob
     it('asks for server parameters only by default', async () => {
       await service.getParamDump(mockUserId, mockHostUid, 'demodb');
       expect(paramdumpRequest()).toMatchObject({ both: 'n' });
+    });
+  });
+
+  describe('setSystemParam while an HA job holds the node', () => {
+    it('sends cubrid.conf (and the files an HA job edits) through the HA job check, with its field; cm.conf without it', async () => {
+      const withHaJobLock = jest.fn((_u: string, _h: string, send: (f: object) => unknown) => send({ ignore_ha_job: 'g1' }));
+      (service as unknown as { haService: { withHaJobLock: unknown } }).haService.withHaJobLock = withHaJobLock;
+      postAuthenticated.mockImplementation(async (_url, body) => cmsResponseFor(body.task));
+      for (const confname of ['cubridconf', 'haconf', 'databases']) await service.setSystemParam(mockUserId, mockHostUid, confname, ['[common]']);
+      expect(withHaJobLock).toHaveBeenCalledTimes(3);
+      expect(postAuthenticated.mock.calls.map(([, b]) => [b.confname, b.ignore_ha_job])).toEqual([
+        ['cubridconf', 'g1'], ['haconf', 'g1'], ['databases', 'g1'],
+      ]);
+      postAuthenticated.mockClear();
+      await service.setSystemParam(mockUserId, mockHostUid, 'cmconf', ['[cm]']);
+      expect(withHaJobLock).toHaveBeenCalledTimes(3);
+      expect(postAuthenticated.mock.calls[0][1]).not.toHaveProperty('ignore_ha_job');
     });
   });
 
