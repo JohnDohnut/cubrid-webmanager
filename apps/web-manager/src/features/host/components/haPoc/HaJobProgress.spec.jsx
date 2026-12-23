@@ -402,6 +402,13 @@ it('names a cancelled run as cancelled after its automatic undo was blocked, fai
   // A run that failed (not cancelled) and whose undo was blocked stays "failed".
   r = await show({ job_status: 'rollback_blocked', error: 'no_response', undone: 'no', auto_rollback_result: 'rollback_blocked', blocked_node: 'ns1' });
   expect(r.title).toBe(CM_KO.haSlavePoc.failedTitle);
+  // It undid nothing and CMS wrote its changes: the list is shown, as after a cancel that undid nothing.
+  expect(r.changed).toBe(true);
+  expect(container.querySelector('[data-testid="ha-failure-changed-ns1"]')).not.toBeNull();
+  r = await show({ job_status: 'rollback_failed', error: 'ssh_failed', undone: 'no', auto_rollback_result: 'rollback_failed', rollback_failed_node: 'ns1' });
+  expect(r.title).toBe(CM_KO.haSlavePoc.failedTitle);
+  expect(r.changed).toBe(true);
+  expect(container.querySelector('[data-testid="ha-failure-changed-ns1"]')).not.toBeNull();
 });
 
 it('says what the automatic undo did, without the change list or a cancel\'s "nothing was undone" once it ran', async () => {
