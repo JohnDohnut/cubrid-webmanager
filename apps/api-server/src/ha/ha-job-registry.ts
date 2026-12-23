@@ -37,6 +37,24 @@ const KEEP = 20;
  */
 @Injectable()
 export class HaJobRegistry {
+  // The records of each file as last read, by path, with the file's change time and size then: recent() is called
+  // on every status poll after a restart, and reads a file again only when it changed.
+  private readonly cache = new Map<string, { mtimeMs: number; size: number; records: unknown }>();
+
+  private async readCached(file: string): Promise<unknown> {
+    const st = await fs.stat(file);
+    const hit = this.cache.get(file);
+    if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) return hit.records;
+    const records = JSON.parse(await fs.readFile(file, 'utf8'));
+    this.cache.set(file, { mtimeMs: st.mtimeMs, size: st.size, records });
+    return records;
+  }
+
+  private async write(file: string, records: HaJobRecord[]): Promise<void> {
+    this.cache.delete(file);
+    await fs.writeFile(file, JSON.stringify(records), { encoding: 'utf8', mode: 0o600 });
+  }
+
   private file(userId: string, hostUid: string): string {
     const user = createHash('sha256').update(userId).digest('hex');
     return path.join(getStoragePath(), 'ha-poc-jobs', user, `${encodeURIComponent(hostUid)}.json`);
@@ -68,22 +86,19 @@ export class HaJobRegistry {
     }
     const found: { hostUid: string; kind: 'add-nodes' | 'restart'; record: HaJobRecord }[] = [];
     // A file of the settings apply runs (removed) is not read: its runs are not of any kind kept now.
-    for (const name of names.filter((n) => n.endsWith('.json') && !n.endsWith('.apply-config.json'))) {
+    const files = names.filter((n) => n.endsWith('.json') && !n.endsWith('.apply-config.json'));
+    const read = await Promise.all(files.map((name) => this.readCached(path.join(dir, name)).catch(() => null)));
+    files.forEach((name, i) => {
+      const records = read[i];
       const restart = name.endsWith('.restart.json');
       const hostUid = decodeURIComponent(name.slice(0, -(restart ? '.restart.json' : '.json').length));
-      let records: unknown;
-      try {
-        records = JSON.parse(await fs.readFile(path.join(dir, name), 'utf8'));
-      } catch {
-        continue;
-      }
       for (const record of Array.isArray(records) ? records : []) {
         const started = Date.parse(record?.startedAt);
         if (typeof record?.uuid === 'string' && !record.gone && Number.isFinite(started) && started >= sinceMs) {
           found.push({ hostUid, kind: restart ? 'restart' : 'add-nodes', record });
         }
       }
-    }
+    });
     return found;
   }
 
@@ -91,7 +106,7 @@ export class HaJobRegistry {
     const file = this.file(userId, hostUid);
     const records = [record, ...(await this.list(userId, hostUid)).filter((r) => r.uuid !== record.uuid)].slice(0, KEEP);
     await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
-    await fs.writeFile(file, JSON.stringify(records), { encoding: 'utf8', mode: 0o600 });
+    await this.write(file, records);
   }
 
   /** Marks a run CMS no longer has (no such job): kept in the list as such, no longer asked about. */
@@ -100,7 +115,7 @@ export class HaJobRegistry {
     const record = records.find((r) => r.uuid === uuid);
     if (!record || record.gone) return false;
     record.gone = new Date().toISOString();
-    await fs.writeFile(this.file(userId, hostUid), JSON.stringify(records), { encoding: 'utf8', mode: 0o600 });
+    await this.write(this.file(userId, hostUid), records);
     return true;
   }
 }

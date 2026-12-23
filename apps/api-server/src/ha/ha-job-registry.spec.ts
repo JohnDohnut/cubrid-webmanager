@@ -1,10 +1,16 @@
 import * as fs from 'fs';
+import * as fsp from 'fs/promises';
 import * as os from 'os';
 import * as path from 'path';
 import { HaJobRegistry } from './ha-job-registry';
 
 let mockDir = '';
 jest.mock('@util', () => ({ getStoragePath: () => mockDir }));
+// The registry's reads, counted.
+jest.mock('fs/promises', () => {
+  const actual = jest.requireActual('fs/promises');
+  return { ...actual, readFile: jest.fn((...args: unknown[]) => actual.readFile(...args)) };
+});
 
 describe('HaJobRegistry', () => {
   beforeEach(() => {
@@ -25,6 +31,28 @@ describe('HaJobRegistry', () => {
     expect(list[0].uuid).toBe('j21');
     expect(await reg.list('u', 'other')).toEqual([]);
     expect(await reg.list('v', 'h')).toEqual([]);
+  });
+
+  it('reads a file for the recent runs again only when it changed', async () => {
+    const reg = new HaJobRegistry();
+    const now = new Date().toISOString();
+    await reg.add('u', 'h1', { ...record('j1'), startedAt: now });
+    await reg.add('u', 'h2', { ...record('j2'), startedAt: now });
+    const reads = fsp.readFile as unknown as jest.Mock;
+    reads.mockClear();
+    expect((await reg.recent('u', 0)).map((k) => k.record.uuid).sort()).toEqual(['j1', 'j2']);
+    expect(reads).toHaveBeenCalledTimes(2);
+    await reg.recent('u', 0);
+    expect(reads).toHaveBeenCalledTimes(2);
+    // Written through the registry: read again.
+    await reg.add('u', 'h1', { ...record('j3'), startedAt: now });
+    reads.mockClear();
+    expect((await reg.recent('u', 0)).map((k) => k.record.uuid).sort()).toEqual(['j1', 'j2', 'j3']);
+    expect(reads.mock.calls.filter(([f]) => String(f).endsWith('h1.json'))).toHaveLength(1);
+    // Changed by another hand (another server process): read again too.
+    const file = path.join(mockDir, 'ha-poc-jobs', fs.readdirSync(path.join(mockDir, 'ha-poc-jobs'))[0], 'h2.json');
+    fs.writeFileSync(file, JSON.stringify([{ ...record('j2'), startedAt: now }, { ...record('j4'), startedAt: now }]));
+    expect((await reg.recent('u', 0)).map((k) => k.record.uuid).sort()).toEqual(['j1', 'j2', 'j3', 'j4']);
   });
 
   it('marks a run CMS no longer has, keeps it listed, and leaves it out of the recent runs', async () => {
