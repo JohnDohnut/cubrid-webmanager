@@ -110,11 +110,13 @@ export function useHaRunHint({ key, running, fetchStatus, onLive, onGone }) {
         answered = true;
         setFailed((n) => n + 1);
       })
-      // Also when this ask was overtaken (the run shown, the hint gone): the button is free again.
-      .finally(() => setChecking(false));
+      .finally(() => { if (!cancelled) setChecking(false); });
     return () => {
       cancelled = true;
       controller.abort();
+      // Overtaken (the run shown, the hint gone): the button is free again, unless a next ask is sent at once
+      // (it shows the check again); the ended ask's own end does not touch it.
+      setChecking(false);
       // Its answer is dropped: the same ask is sent again when the effect runs next.
       if (!answered && asked.current === ask.seq) asked.current = before;
     };
