@@ -446,6 +446,13 @@ describe('HaService HA node add POC', () => {
     expect(JSON.parse(JSON.stringify(sent()))).not.toHaveProperty('take_over_lost_owner');
   });
 
+  it('gives a started run back with its uuid when its record cannot be kept, and tells the guard of it', async () => {
+    registry.add.mockRejectedValueOnce(new Error('ENOSPC: no space left on device'));
+    const res = await service.addNodes('user', 'h1', { action: 'run', newNodes: [{ ...node('nx1'), role: 'slave' }], existingNodes: [node('hasl1')] });
+    expect(res).toMatchObject({ uuid: 'u1', job_status: 'running', record_error: 'ENOSPC: no space left on device' });
+    expect(guard.started).toHaveBeenCalledWith('user', 'h1', 'add-nodes', 'u1', ['nx1', 'hasl1']);
+  });
+
   it('keeps no record of a plan', async () => {
     await service.addNodes('user', 'h1', { action: 'plan', newNodes: [{ ...node('nx1'), role: 'slave' }], existingNodes: [] });
     expect(registry.add).not.toHaveBeenCalled();

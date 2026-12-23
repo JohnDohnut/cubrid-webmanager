@@ -499,16 +499,32 @@ export class HaService extends BaseService {
     const uuid = (res as { uuid?: unknown })?.uuid;
     if (run && typeof uuid === 'string' && uuid) {
       const reach = (n: HaSshNodeDto): HaJobNode => ({ host: n.host, sshPort: n.sshPort, osUser: n.osUser, hostKeyFingerprint: n.hostKeyFingerprint, ...(n.ip ? { ip: n.ip } : {}) });
-      await this.jobRegistry.add(userId, hostUid, {
+      this.groupGuard.started(userId, hostUid, 'add-nodes', uuid, nodeNames);
+      return this.withRecord(res as Record<string, unknown>, uuid, () => this.jobRegistry.add(userId, hostUid, {
         uuid,
         action: 'run',
         startedAt: new Date().toISOString(),
         newNodes: request.newNodes.map((n) => ({ role: n.role, ...reach(n) })),
         existingNodes: request.existingNodes.map(reach),
-      });
-      this.groupGuard.started(userId, hostUid, 'add-nodes', uuid, nodeNames);
+      }));
     }
     return res;
+  }
+
+  /**
+   * The answer of a run CMS started, once its record is kept (`keep`). A record that could not be written (disk full,
+   * no write permission, an unreadable records file) does not turn the started run into an error: the answer keeps its
+   * uuid, with `record_error` saying the run will not be found again after the browser closes.
+   */
+  private async withRecord(res: Record<string, unknown>, uuid: string, keep: () => Promise<void>) {
+    try {
+      await keep();
+      return res;
+    } catch (err: unknown) {
+      const why = err instanceof Error ? err.message : String(err);
+      this.logger.warn(`HA job ${uuid} started, but its record could not be kept: ${why}`);
+      return { ...res, record_error: why };
+    }
   }
 
   /** POC: the runs started on this host (newest first), each with its nodes' logins but no password. */
