@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { causeOnlyText, jobNotes, planChangedLists, endedAtMs, fullRestartPhases, isIpv4, isRecentEndedJob, newSshNode, nodeIpOk, notStartedMessage, pathProblems, rollbackNotStarted, sshTarget } from './haPocShared';
+import { causeOnlyText, jobNotes, endedAtMs, fullRestartPhases, isIpv4, isRecentEndedJob, newSshNode, nodeIpOk, notStartedMessage, pathProblems, rollbackNotStarted, sshTarget } from './haPocShared';
 
 it('splits a plan check failure by path, and leaves other texts alone', () => {
   expect(pathProblems('haslave cannot write: /d/ha_add_nodes_backup (/d is not writable) /d/hadb (/d is not writable) ')).toEqual([
@@ -10,7 +10,7 @@ it('splits a plan check failure by path, and leaves other texts alone', () => {
   expect(pathProblems('')).toBeNull();
 });
 
-it('counts a job as going on only while CMS says running, so no other state holds the lock', async () => {
+it('counts a job as going on only while CMS says running', async () => {
   const { isJobLive } = await import('./haPocShared');
   expect(isJobLive({ uuid: 'u', job_status: 'running' })).toBe(true);
   expect(isJobLive({ uuid: 'u', job_status: 'running', phase: 'rollback' })).toBe(true);
@@ -64,18 +64,25 @@ it('names a step by its id in Korean, and keeps CMS\'s title for an id it does n
   expect(stepTitle({ id: 'x' }, undefined)).toBe('x');
 });
 
-it('lists a run that keeps the HA lock among the unfinished ones', async () => {
-  const { isUnfinishedJob } = await import('./haPocShared');
-  expect(isUnfinishedJob({ job_status: 'fail', lock_held: true })).toBe(true);
-  expect(isUnfinishedJob({ job_status: 'fail', lock_held: false })).toBe(false);
-  // Its lock let go by force (CMS answers lock_held false): nothing to look at from the list.
-  expect(isUnfinishedJob({ job_status: 'force_unlocked', lock_held: false })).toBe(false);
+it('lists a run that ended with what it changed left among the unfinished ones', async () => {
+  const { isUnfinishedJob, hasUndoLeft } = await import('./haPocShared');
+  const changes = [{ node: 'hasl1', kind: 'file', path: '/c/cubrid_ha.conf' }];
+  // CMS lists only the jobs that run: what an ended one left says an undo is still to do.
+  expect(isUnfinishedJob({ job_status: 'fail', undone: 'no', changes })).toBe(true);
+  expect(isUnfinishedJob({ job_status: 'cancelled', undone: 'no', changes })).toBe(true);
+  expect(isUnfinishedJob({ job_status: 'fail', changes: [], group_down: true })).toBe(true);
+  for (const job_status of ['interrupted', 'rollback_blocked', 'rollback_cancelled', 'rollback_failed']) expect(hasUndoLeft({ job_status })).toBe(true);
+  // Nothing changed, all of it undone, or still running: none.
+  expect(isUnfinishedJob({ job_status: 'fail', undone: 'no', changes: [] })).toBe(false);
+  expect(isUnfinishedJob({ job_status: 'fail', undone: 'yes', changes })).toBe(false);
+  expect(hasUndoLeft({ job_status: 'rolled_back', undone: 'partly', changes })).toBe(false);
+  expect(hasUndoLeft({ job_status: 'running', undone: 'no', changes })).toBe(false);
   expect(isUnfinishedJob({ job_status: 'fail', error: 'master_start_stalled' })).toBe(true);
 });
 
 it('reads why a rollback did not start from CMS\'s field, else from the message of its held jobs list', () => {
-  expect(rollbackNotStarted({ rollback_not_started: 'busy', message: 'the rollback did not start (lock_owner_unreachable: x)' })).toBe('busy');
-  expect(rollbackNotStarted({ message: 'stopped; the rollback did not start (lock_owner_unreachable: nodeZ does not answer)' })).toBe('lock_owner_unreachable');
+  expect(rollbackNotStarted({ rollback_not_started: 'busy', message: 'the rollback did not start (changed_after_job: x)' })).toBe('busy');
+  expect(rollbackNotStarted({ message: 'stopped; the rollback did not start (changed_after_job: /c/cubrid_ha.conf)' })).toBe('changed_after_job');
   expect(rollbackNotStarted({ message: 'stopped' })).toBe('');
   expect(rollbackNotStarted(null)).toBe('');
   expect(notStartedMessage({ message: 'a; the rollback did not start (busy: b)' })).toBe('the rollback did not start (busy: b)');
@@ -84,11 +91,9 @@ it('reads why a rollback did not start from CMS\'s field, else from the message 
   expect(notStartedMessage({ rollback_not_started_message: 'nodeB holds it', message: 'a; the rollback did not start (busy: nodeB holds it)' })).toBe('nodeB holds it');
 });
 
-it('takes a job whose lock was forced off or that was undone with warnings as recently ended, by when it ended', () => {
-  expect(isRecentEndedJob({ job_status: 'force_unlocked' })).toBe(true);
+it('takes a job that was undone with warnings as recently ended, by when it ended', () => {
   expect(isRecentEndedJob({ job_status: 'rolled_back', rollback_result: 'rolled_back_with_warnings' })).toBe(true);
   expect(isRecentEndedJob({ job_status: 'rolled_back', rollback_result: 'rolled_back' })).toBe(false);
-  expect(endedAtMs({ force_unlocked_at: 20, ended_at: 10 })).toBe(20000);
   expect(endedAtMs({ ended_at: 10 })).toBe(10000);
   expect(endedAtMs({})).toBeNull();
 });
@@ -100,18 +105,10 @@ it('gives CMS\'s text alone for a line that already says what failed, and the re
   expect(causeOnlyText(new Error('Network Error'))).toBe('Network Error');
 });
 
-it('reads a plan_changed list of the changed files and keys, then and now', () => {
-  expect(planChangedLists({ plan_changed: 'plan: hamaster cubrid_ha.conf ha_apply_max_mem_size; now: hamaster cubrid_ha.conf ha_apply_max_mem_size,haslave databases.txt *' }))
-    .toEqual({ plan: ['hamaster · cubrid_ha.conf · ha_apply_max_mem_size'], now: ['hamaster · cubrid_ha.conf · ha_apply_max_mem_size', 'haslave · databases.txt · *'] });
-  expect(planChangedLists({ plan_changed: 'plan: ; now: hamaster cubrid_ha.conf ha_mode' })).toEqual({ plan: [], now: ['hamaster · cubrid_ha.conf · ha_mode'] });
-  expect(planChangedLists({ plan_changed: '' })).toBeNull();
-  expect(planChangedLists({})).toBeNull();
-});
-
 it('reads CMS\'s notes on a job, empty fields as none', () => {
-  expect(jobNotes({ apply_none: 'yes', cancel_ignored: '', fr_changed: 'a b', sa_utilities: 'a: db (pid 1: x); b: db (pid 2: y)', stalled_takeover: 'a master 2026-12-14 10:00:00', stalled_stopped_nodes: '', stalled_unstopped: 'b', plan_error: 'p', log_error: '' }))
+  expect(jobNotes({ cancel_ignored: '', fr_changed: 'a b', sa_utilities: 'a: db (pid 1: x); b: db (pid 2: y)', stalled_takeover: 'a master 2026-12-14 10:00:00', stalled_stopped_nodes: '', stalled_unstopped: 'b', plan_error: 'p', log_error: '' }))
     .toEqual({
-      applyNone: true, cancelIgnored: false, frChanged: ['a', 'b'], saUtilities: ['a: db (pid 1: x)', 'b: db (pid 2: y)'],
+      cancelIgnored: false, frChanged: ['a', 'b'], saUtilities: ['a: db (pid 1: x)', 'b: db (pid 2: y)'],
       stalledTakeover: { host: 'a', state: 'master', at: '2026-12-14 10:00:00' }, stalledStopped: [], stalledUnstopped: ['b'], fileErrors: ['p'],
     });
   expect(jobNotes(null).stalledTakeover).toBeNull();
@@ -130,11 +127,11 @@ it('reads a restart job\'s nodes from its plan, where its status has none, and l
 it('takes a CMS answer in place of the last one and keeps only the screen\'s own fields', async () => {
   const { takeCmsAnswer } = await import('./haPocShared');
   const prev = {
-    uuid: 'u1', log: 'L', offset: 1, steps: [{ no: 1 }], pollFailures: 2, pollError: 'p', requestError: 'r', registryError: 'g', forceUnlockLines: [],
-    job_status: 'rollback_failed', waiting_for: 'ha_start', rollback_not_started: 'busy', rollback_lock_owner: {}, failure: {}, rollback_failed_node: 'n',
+    uuid: 'u1', log: 'L', offset: 1, steps: [{ no: 1 }], pollFailures: 2, pollError: 'p', requestError: 'r', registryError: 'g',
+    job_status: 'rollback_failed', waiting_for: 'ha_start', rollback_not_started: 'busy', failure: {}, rollback_failed_node: 'n',
   };
   expect(takeCmsAnswer(prev, { job_status: 'rolled_back', phase: 'done' })).toEqual({
-    uuid: 'u1', log: 'L', offset: 1, steps: [{ no: 1 }], pollFailures: 2, pollError: 'p', requestError: 'r', registryError: 'g', forceUnlockLines: [],
+    uuid: 'u1', log: 'L', offset: 1, steps: [{ no: 1 }], pollFailures: 2, pollError: 'p', requestError: 'r', registryError: 'g',
     job_status: 'rolled_back', phase: 'done',
   });
   expect(takeCmsAnswer(prev, { uuid: 'u1', steps: [{ no: 2 }] }).steps).toEqual([{ no: 2 }]);
