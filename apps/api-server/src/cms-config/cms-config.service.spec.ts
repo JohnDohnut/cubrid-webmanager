@@ -220,7 +220,7 @@ describe('CmsConfigService — raw conf text parsing whitespace & tab format rob
         .setSystemParamFromRawEdit(mockUserId, mockHostUid, 'cmconf', ['[cm]', 'cm_port=8001', 'auto_job_timeout=abc', 'cm_prot=8001', 'max_log_files=0'], []);
       expect(result.warningProblems).toEqual([
         { lineNo: 3, key: 'auto_job_timeout', code: 'NOT_INT32', message: expect.stringContaining('32-bit integer') },
-        { lineNo: 4, key: 'cm_prot', code: 'CM_UNKNOWN_KEY', message: expect.stringContaining('not a cm.conf parameter') },
+        { lineNo: 4, key: 'cm_prot', code: 'CM_UNKNOWN_KEY', severity: 'warning', message: expect.stringContaining('not a cm.conf parameter') },
         expect.objectContaining({ lineNo: 5, key: 'max_log_files', code: 'MIN' }),
       ]);
       expect(result.warnings).toHaveLength(3);
@@ -241,6 +241,12 @@ describe('CmsConfigService — raw conf text parsing whitespace & tab format rob
       await expect(
         service.setSystemParamFromRawEdit(mockUserId, mockHostUid, 'cmconf', ['MonitorInterval=10', 'HTTPTIMEOUT=60'], [])
       ).resolves.toEqual({ success: true });
+    });
+
+    it('saves a file with a key CMS does not know (CMS ignores it), with a warning', async () => {
+      const result = await service.setSystemParamFromRawEdit(mockUserId, mockHostUid, 'cmconf', ['cm_port=8001', 'cm_prot=8001'], []);
+      expect(result).toMatchObject({ success: true, warnings: [expect.stringContaining('not a cm.conf parameter')] });
+      expect(writes()).toHaveLength(1);
     });
 
     it('only warns for the develop-only async keys (not in any released engine pin)', async () => {
