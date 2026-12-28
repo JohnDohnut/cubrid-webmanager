@@ -115,14 +115,6 @@ Desktop.ini
 *.xlsx
 ~$*.xlsx
 docs/
-local-e2e/.env
-local-e2e/playwright-report/
-local-e2e/test-results/
-e2e/.env
-e2e/artifacts/
-local-e2e-electron/playwright-report/
-local-e2e-electron/test-results/
-playwright-report/
 test-results/
 allure-results/
 allure-report/
