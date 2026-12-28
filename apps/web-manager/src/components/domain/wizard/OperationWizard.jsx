@@ -17,7 +17,9 @@ import { WizardStepTrack } from './WizardStepTrack';
  * per phase ({ input, running, success, error }); `iconVariant` (one value or
  * per phase) overrides the phase's own, e.g. 'warning' for a success with
  * warnings, 'danger' for a delete. `runVariant`: the run button's variant.
- * `closable` false hides the window's X (e.g. while a login runs).
+ * `closable` (one value or per phase) false hides the window's X (e.g. while
+ * a login runs). A step's (or the review's) `blockedReason` shows at the
+ * footer's left while it is the current step.
  *
  * The step is the wizard's own unless the caller holds it: `index` (0 = the
  * first input step, steps.length = the review) with `onIndexChange(next)`.
@@ -69,6 +71,8 @@ export function OperationWizard({
 
   const perPhase = (v) => (v && typeof v === 'object' ? v[phase] ?? v.input : v);
   const variantOf = iconVariant && typeof iconVariant === 'object' ? iconVariant[phase] : iconVariant;
+  const closableNow = closable && typeof closable === 'object' ? closable[phase] ?? true : closable;
+  const blockedReason = (atReview ? review : current)?.blockedReason;
   const trackIndex = phase === 'running' ? last + 1 : phase === 'success' || phase === 'error' ? last + 2 : Math.min(index, last);
   const track = [
     ...steps.map((s) => ({ key: s.key, label: s.label, icon: s.icon })),
@@ -88,6 +92,7 @@ export function OperationWizard({
   if (phase === 'input') {
     footer = (
       <div className="flex w-full items-center justify-end gap-2">
+        {blockedReason && <div className="mr-auto min-w-0 text-13 text-rose-600 dark:text-rose-400">{blockedReason}</div>}
         <Button data-testid={cancelTestId ?? (testId ? `${testId}-cancel-btn` : undefined)} variant="ghost" onClick={onClose}>{CM.cancel}</Button>
         {index > 0 && (
           <Button data-testid={backTestId ?? (testId ? `${testId}-wizard-back` : undefined)} variant="outline" onClick={back}>{CM.back}</Button>
@@ -133,7 +138,7 @@ export function OperationWizard({
       title={perPhase(title)}
       subtitle={phase === 'input' ? subtitle : undefined}
       icon={perPhase(icon)}
-      showCloseButton={closable}
+      showCloseButton={closableNow}
       iconVariant={variantOf ?? (phase === 'success' ? 'success' : phase === 'error' ? 'danger' : 'primary')}
       maxWidth={maxWidth}
       testId={testId}
