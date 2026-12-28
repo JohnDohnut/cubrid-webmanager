@@ -58,18 +58,30 @@ const type = (element, value) => act(async () => {
   element.dispatchEvent(new Event('input', { bubbles: true }));
 });
 
+const next = () => click(byTestId('unload-database-wizard-next'));
+const nextBtn = () => byTestId('unload-database-wizard-next');
+const stepState = key => byTestId(`unload-database-wizard-steps-${key}`).dataset.state;
+
 describe('why the unload cannot run', () => {
-  it('shows no reason while it can run', async () => {
+  it('shows no reason on any step while it can run', async () => {
     await render();
+    for (const key of ['config', 'target', 'options']) {
+      expect(stepState(key)).toBe('current');
+      expect(nextBtn().disabled).toBe(false);
+      expect(byTestId('unload-database-blocked-reason')).toBeNull();
+      await next();
+    }
+    expect(stepState('review')).toBe('current');
     expect(byTestId('unload-database-run-btn').disabled).toBe(false);
     expect(byTestId('unload-database-blocked-reason')).toBeNull();
   });
 
-  it('shows the first reason next to the disabled run button', async () => {
+  it('shows the reason next to the disabled Next button of the step it belongs to', async () => {
     await render();
+    await next();
     await pick(radio('schemaScope', 'none'));
     await pick(radio('dataScope', 'none'));
-    expect(byTestId('unload-database-run-btn').disabled).toBe(true);
+    expect(nextBtn().disabled).toBe(true);
     expect(byTestId('unload-database-blocked-reason').textContent).toBe(CM.unloadNeedsScope);
 
     await pick(radio('dataScope', 'selected'));
@@ -77,7 +89,7 @@ describe('why the unload cannot run', () => {
     const selectAll = [...container.querySelectorAll('label')]
       .find(label => label.textContent.trim() === CM.selectAll).querySelector('input[type="checkbox"]');
     await pick(selectAll);
-    expect(byTestId('unload-database-run-btn').disabled).toBe(true);
+    expect(nextBtn().disabled).toBe(true);
     expect(byTestId('unload-database-blocked-reason').textContent).toBe(CM.unloadNeedsTables);
   });
 
@@ -85,43 +97,79 @@ describe('why the unload cannot run', () => {
     let answer;
     mocks.getClassInfo.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
     await render();
+    // Not the first step's business: it can be left.
+    expect(byTestId('unload-database-blocked-reason')).toBeNull();
+    await next();
     const reason = byTestId('unload-database-blocked-reason');
     expect(reason.textContent).toBe(CM.unloadTablesLoading);
     expect(reason.parentElement.className).not.toContain('text-rose');
-    expect(byTestId('unload-database-run-btn').disabled).toBe(true);
+    expect(nextBtn().disabled).toBe(true);
     await act(async () => answer(classInfo('t1')));
     expect(byTestId('unload-database-blocked-reason')).toBeNull();
+    expect(nextBtn().disabled).toBe(false);
   });
 
   it('says there is no table to choose when the database has none', async () => {
     mocks.getClassInfo.mockResolvedValue(classInfo());
     await render();
+    await next();
     expect(byTestId('unload-database-blocked-reason').textContent).toBe(CM.unloadNoTables);
-    expect(byTestId('unload-database-run-btn').disabled).toBe(true);
+    expect(nextBtn().disabled).toBe(true);
   });
 
   it('says the table list could not be read, not that there is no table, when the read fails', async () => {
     mocks.getClassInfo.mockRejectedValue(new Error('CMS is not reachable'));
     await render();
+    await next();
     expect(byTestId('unload-database-blocked-reason').textContent).toBe(CM.tableListLoadFailed);
-    expect(byTestId('unload-database-run-btn').disabled).toBe(true);
+    expect(nextBtn().disabled).toBe(true);
   });
 
-  it('names a missing target directory', async () => {
+  it('names a missing target directory on the first step', async () => {
     await render();
     await type(container.querySelector('input[name="targetDirectory"]'), '');
-    expect(byTestId('unload-database-run-btn').disabled).toBe(true);
+    expect(stepState('config')).toBe('current');
+    expect(nextBtn().disabled).toBe(true);
     expect(byTestId('unload-database-blocked-reason').textContent).toBe(CM.unloadNeedsTargetDirectory);
   });
 });
 
+describe('the unload steps', () => {
+  it('reviews what was chosen before it runs, and sends the same', async () => {
+    await render();
+    await next();
+    await next();
+    await next();
+    expect(byTestId('unload-database-review-directory').textContent).toBe('/db/testdb');
+    expect(byTestId('unload-database-review-schema').textContent).toBe(CM.all);
+    expect(byTestId('unload-database-review-data').textContent).toBe(CM.selectedTables);
+    expect(byTestId('unload-database-review-tables').textContent).toBe('t1, t2');
+    expect(container.querySelector('input[type="password"]')).toBeNull();
+    // Back to the options, and on again.
+    await click(byTestId('unload-database-wizard-back'));
+    expect(stepState('options')).toBe('current');
+    await next();
+    await click(byTestId('unload-database-run-btn'));
+    expect(mocks.submitUnload).toHaveBeenCalledWith('host-1', 'testdb', expect.objectContaining({
+      targetdir: '/db/testdb', isSchemaIncluded: true, isDataIncluded: true, class: [], ref: 'no', classonly: 'no',
+    }));
+  });
+});
+
 describe('a failed unload', () => {
-  it('shows the error CMS gave instead of a fixed checklist', async () => {
+  it('shows the error CMS gave instead of a fixed checklist, and goes back to the first step with the values kept', async () => {
     mocks.submitUnload.mockRejectedValue(Object.assign(new Error('Permission denied: /out'), { jobTerminalFailure: true }));
     await render();
+    await type(container.querySelector('input[name="targetDirectory"]'), '/out');
+    await next();
+    await next();
+    await next();
     await click(byTestId('unload-database-run-btn'));
     expect(container.textContent).toContain('Permission denied: /out');
     expect(container.textContent).not.toContain(CM.thingsToCheck);
     expect(byTestId('modal-status-retry-btn')).not.toBeNull();
+    await click(byTestId('unload-database-wizard-back-to-input'));
+    expect(stepState('config')).toBe('current');
+    expect(container.querySelector('input[name="targetDirectory"]').value).toBe('/out');
   });
 });

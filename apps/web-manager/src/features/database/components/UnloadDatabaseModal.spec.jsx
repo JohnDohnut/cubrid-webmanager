@@ -48,11 +48,14 @@ const render = async ({ dbdir = '/db/testdb', active = {} } = {}) => {
 };
 const click = element => act(async () => element.click());
 const byTestId = id => container.querySelector(`[data-testid="${id}"]`);
+// The table list is on the second step (what to unload).
+const toTargetStep = () => click(byTestId('unload-database-wizard-next'));
 
 describe('the unload table list', () => {
   it('shows the error and a retry button when the list could not be read, not "no tables"', async () => {
     mocks.getClassInfo.mockRejectedValueOnce(new Error('CMS is not reachable'));
     await render();
+    await toTargetStep();
     expect(byTestId('unload-tables-error').textContent).toContain(CM.tableListLoadFailed);
     expect(byTestId('unload-tables-error').textContent).toContain('CMS is not reachable');
     expect(container.textContent).not.toContain(CM.noTablesAvailableMsg);
@@ -72,6 +75,7 @@ describe('the unload table list', () => {
     await render();
     // The database starts while the first read is still waiting: the list is read again.
     await render({ active: { 'host-1': ['testdb'] } });
+    await toTargetStep();
     expect(mocks.getClassInfo).toHaveBeenCalledTimes(2);
     await act(async () => failFirst(new Error('CMS is not reachable')));
     expect(byTestId('unload-tables-error')).toBeNull();
@@ -82,6 +86,7 @@ describe('the unload table list', () => {
   it('says "no tables" only when the list was read and is empty', async () => {
     mocks.getClassInfo.mockResolvedValue(classInfo());
     await render();
+    await toTargetStep();
     expect(byTestId('unload-tables-error')).toBeNull();
     expect(container.textContent).toContain(CM.noTablesAvailableMsg);
   });

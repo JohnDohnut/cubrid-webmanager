@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { checkIntInRange } from '@api-interfaces';
-import { unloadBlockedReason } from './unloadBlockedReason';
+import { unloadBlockedReason, unloadStepBlockedReasons } from './unloadBlockedReason';
 import { CM } from '../../../../constants/cmLabels';
 import { CM_KO } from '../../../../constants/cmLabels.ko';
 
@@ -30,6 +30,16 @@ describe('unloadBlockedReason', () => {
     expect(unloadBlockedReason(noneChosen, noIssues, CM, { tablesFailed: true, noTables: true })).toBe(CM.tableListLoadFailed);
     expect(unloadBlockedReason(noneChosen, noIssues, CM)).toBe(CM.unloadNeedsTables);
     expect(unloadBlockedReason(ready, noIssues, CM, { tablesLoading: true })).toBeNull();
+  });
+
+  it('gives each input step its own reason, whatever the other steps lack', () => {
+    const cachedPages = checkIntInRange('0', 1);
+    expect(unloadStepBlockedReasons(ready, noIssues, CM)).toEqual({ config: null, target: null, options: null });
+    // Nothing is right: every step says its own.
+    const reasons = unloadStepBlockedReasons({ ...ready, targetDirectory: '', selectedTables: [] }, { cachedPages, estimateInstances: null }, CM, { tablesLoading: true });
+    expect(reasons.config).toBe(CM.unloadNeedsTargetDirectory);
+    expect(reasons.target).toBe(CM.unloadTablesLoading);
+    expect(reasons.options).toMatch(new RegExp(`^${CM.numCachedPages}: .+`));
   });
 
   it('speaks the UI language', () => {

@@ -13,10 +13,8 @@ import UnloadConfigSection from './unload/UnloadConfigSection';
 import UnloadContentSection from './unload/UnloadContentSection';
 import UnloadAdvancedOptions from './unload/UnloadAdvancedOptions';
 import { unloadClassFlags } from './unload/unloadClassFlags';
-import { unloadBlockedReason } from './unload/unloadBlockedReason';
+import { unloadBlockedReason, unloadStepBlockedReasons } from './unload/unloadBlockedReason';
 
-import { Modal } from '../../../components/ds/layout/Modal';
-import { Button } from '../../../components/ds/foundation/Button';
 import { Icon } from '../../../components/ds/foundation/Icon';
 import { useActionState } from '../../../infrastructure/hooks/useActionState';
 import {
@@ -24,6 +22,9 @@ import {
   ModalStatusError,
 } from '../../../components/ds/feedback/ActionStatus';
 import { useResetEffect } from '../../../infrastructure/hooks/useResetEffect';
+import { OperationWizard } from '../../../components/domain/wizard/OperationWizard';
+import { WizardReviewList } from '../../../components/domain/wizard/WizardReviewList';
+import { wizardPhase } from '../../../components/domain/wizard/wizardPhase';
 
 const INITIAL_FORM_DATA = {
   targetDbName: '',
@@ -177,13 +178,14 @@ export default function UnloadDatabaseModal() {
     cachedPages: formData.useCachedPages ? checkIntInRange(formData.cachedPages, UNLOAD_CACHED_PAGES_MIN) : null,
     estimateInstances: formData.useEstimateInstances ? checkIntInRange(formData.estimateInstances, UNLOAD_ESTIMATED_SIZE_MIN) : null,
   };
-  const blockedReason = unloadBlockedReason(formData, numberIssues, CM, {
+  const tablesState = {
     tablesLoading: isTablesLoading,
     tablesFailed: Boolean(tablesError),
     noTables: dynamicTables.length === 0,
-  });
-  // Waiting for the table list is not a mistake: it is not shown as one.
-  const blockedByLoading = blockedReason === CM.unloadTablesLoading;
+  };
+  const blockedReason = unloadBlockedReason(formData, numberIssues, CM, tablesState);
+  // Each step's own reason, shown while that step is the current one.
+  const stepReasons = unloadStepBlockedReasons(formData, numberIssues, CM, tablesState);
   const isFormValid = !blockedReason;
 
   const handleUnloadDatabase = async () => {
@@ -243,73 +245,109 @@ export default function UnloadDatabaseModal() {
     resetAction();
   };
 
-  if (isLoading) {
-    return (
-      <Modal isOpen title={CM.unloadDatabase} icon="upload" onClose={handleClose} maxWidth="740px">
+  // Waiting for the table list is not a mistake: it is not shown as one.
+  const reasonNode = (reason) => (reason ? (
+    <span className={`min-w-0 text-12 flex items-center gap-1 font-semibold ${reason === CM.unloadTablesLoading ? 'text-slate-500 dark:text-slate-400' : 'text-rose-600 dark:text-rose-400'}`}>
+      {reason !== CM.unloadTablesLoading && <Icon name="error" size="13px" className="shrink-0" />}
+      <span data-testid="unload-database-blocked-reason">{reason}</span>
+    </span>
+  ) : undefined);
+
+  const scopeText = { all: CM.all, selected: CM.selectedTables, none: CM.notInclude };
+  const usesTables = formData.schemaScope === 'selected' || formData.dataScope === 'selected';
+  const review = (
+    <WizardReviewList
+      testId="unload-database-review"
+      rows={[
+        { key: 'database', label: CM.targetDbName, value: formData.targetDbName },
+        { key: 'directory', label: CM.targetDirectory, value: formData.targetDirectory },
+        { key: 'user', label: CM.userName, value: formData.dbUsername },
+        { key: 'schema', label: CM.schema, value: scopeText[formData.schemaScope] },
+        { key: 'data', label: CM.data, value: scopeText[formData.dataScope] },
+        { key: 'tables', label: CM.selectedTables, value: usesTables ? formData.selectedTables.join(', ') : null },
+        { key: 'delimited', label: CM.useDelimitedIdentifier, value: formData.useDelimitedIdentifier ? CM.yes : null },
+        { key: 'referenced', label: CM.includeReferencedTables, value: formData.includeReferencedTables ? CM.yes : null },
+        { key: 'prefix', label: CM.prefixOutputFiles, value: formData.usePrefixOutputFile ? formData.prefixOutputFile : null },
+        { key: 'hash', label: CM.fileForHash, value: formData.useFileForHash ? formData.fileForHash : null },
+        { key: 'cached-pages', label: CM.numCachedPages, value: formData.useCachedPages ? String(formData.cachedPages) : null },
+        { key: 'estimate', label: CM.estimatedInstances, value: formData.useEstimateInstances ? String(formData.estimateInstances) : null },
+      ]}
+    />
+  );
+
+  // An unload that ends well is shown in its own result window: only a failure ends here.
+  const result = isError ? (
+    <ModalStatusError
+      title={CM.failure}
+      message={actionError}
+      onRetry={handleUnloadDatabase}
+      onCancel={handleClose}
+      cancelText={CM.close}
+    />
+  ) : null;
+
+  return (
+    <OperationWizard
+      onClose={handleClose}
+      title={CM.unloadDatabase}
+      subtitle={CM.unloadDatabaseMsg}
+      icon={{ input: 'upload', error: 'upload_file' }}
+      maxWidth="740px"
+      testId="unload-database"
+      steps={[
+        {
+          key: 'config',
+          label: CM.grpDbInfo,
+          icon: 'database',
+          content: <UnloadConfigSection formData={formData} handleInputChange={handleInputChange} />,
+          canNext: !stepReasons.config,
+          blockedReason: reasonNode(stepReasons.config),
+        },
+        {
+          key: 'target',
+          label: CM.unloadTarget,
+          icon: 'unfold_more',
+          content: (
+            <UnloadContentSection
+              formData={formData}
+              handleSchemaScopeChange={handleSchemaScopeChange}
+              handleDataScopeChange={handleDataScopeChange}
+              handleTableToggle={handleTableToggle}
+              handleSelectAllTables={handleSelectAllTables}
+              dynamicTables={dynamicTables}
+              isTablesLoading={isTablesLoading}
+              tablesError={tablesError}
+              onRetryTables={fetchTables}
+            />
+          ),
+          canNext: !stepReasons.target,
+          blockedReason: reasonNode(stepReasons.target),
+        },
+        {
+          key: 'options',
+          label: CM.unloadOption,
+          icon: 'tune',
+          content: <UnloadAdvancedOptions formData={formData} handleInputChange={handleInputChange} numberIssues={numberIssues} />,
+          canNext: !stepReasons.options,
+          blockedReason: reasonNode(stepReasons.options),
+        },
+      ]}
+      review={{ content: review, blockedReason: reasonNode(blockedReason) }}
+      phase={wizardPhase({ isLoading, isError })}
+      onRun={handleUnloadDatabase}
+      runLabel={CM.ok}
+      runIcon="upload"
+      runDisabled={!isFormValid}
+      runTestId="unload-database-run-btn"
+      progress={(
         <ModalStatusLoading
           title={CM.unloadDatabase}
           subtitle={getCmsJobLoadingSubtitle(selectedDatabase, jobStatus, CM)}
           onBackground={() => { background(); handleClose(); }}
         />
-      </Modal>
-    );
-  }
-
-  if (isError) {
-    return (
-      <Modal isOpen title={CM.unloadDatabase} icon="upload_file" iconVariant="danger" onClose={resetAction} maxWidth="700px">
-        <ModalStatusError
-          title={CM.failure}
-          message={actionError}
-          onRetry={handleUnloadDatabase}
-          onCancel={resetAction}
-          cancelText={CM.close}
-        />
-      </Modal>
-    );
-  }
-
-  return (
-    <Modal
-      isOpen={isUnloadDBModalOpen}
-      onClose={handleClose}
-      title={CM.unloadDatabase}
-      subtitle={CM.unloadDatabaseMsg}
-      icon="upload"
-      maxWidth="740px"
-      testId="unload-database"
-      onSubmit={handleUnloadDatabase}
-      submitDisabled={!isFormValid}
-      footer={
-        <div className="flex items-center justify-end gap-2 w-full">
-          {blockedReason && (
-            <span className={`mr-auto min-w-0 text-12 flex items-center gap-1 font-semibold ${blockedByLoading ? 'text-slate-500 dark:text-slate-400' : 'text-rose-600 dark:text-rose-400'}`}>
-              {!blockedByLoading && <Icon name="error" size="13px" className="shrink-0" />}
-              <span data-testid="unload-database-blocked-reason">{blockedReason}</span>
-            </span>
-          )}
-          <Button data-testid="unload-database-cancel-btn" variant="ghost" onClick={handleClose}>{CM.cancel}</Button>
-          <Button data-testid="unload-database-run-btn" onClick={handleUnloadDatabase} icon="upload" disabled={!isFormValid}>
-            {CM.ok}
-          </Button>
-        </div>
-      }
-    >
-      <div className="space-y-6 pb-2">
-        <UnloadConfigSection formData={formData} handleInputChange={handleInputChange} />
-        <UnloadContentSection
-          formData={formData}
-          handleSchemaScopeChange={handleSchemaScopeChange}
-          handleDataScopeChange={handleDataScopeChange}
-          handleTableToggle={handleTableToggle}
-          handleSelectAllTables={handleSelectAllTables}
-          dynamicTables={dynamicTables}
-          isTablesLoading={isTablesLoading}
-          tablesError={tablesError}
-          onRetryTables={fetchTables}
-        />
-        <UnloadAdvancedOptions formData={formData} handleInputChange={handleInputChange} numberIssues={numberIssues} />
-      </div>
-    </Modal>
+      )}
+      result={result}
+      onBackToInput={resetAction}
+    />
   );
 }
