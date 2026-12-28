@@ -164,3 +164,22 @@ it('reads page counts written with thousands separators, and shows none for a "-
   expect(text).toContain(CM.freeSpaceLabel('—'));
   expect(text).not.toContain('NaN');
 });
+
+it('asks for the DBA login on the review, runs once on Enter there, and goes back to the target step after a failure', async () => {
+  mocks.run.mockRejectedValue(new Error('database is running'));
+  await render();
+  const stepState = (key) => container.querySelector(`[data-testid="delete-database-wizard-steps-${key}"]`).dataset.state;
+  await click(confirmBtn());
+  expect(stepState('review')).toBe('current');
+  expect(mocks.loginDatabase).not.toHaveBeenCalled();
+  expect(container.querySelector('[data-testid="delete-database-review-database"]').textContent).toBe('demodb');
+
+  const password = container.querySelector('[data-testid="delete-database-dba-password-input"]');
+  await act(async () => password.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
+  expect(mocks.loginDatabase).toHaveBeenCalledTimes(1);
+  expect(mocks.submitDelete).toHaveBeenCalledTimes(1);
+  expect(stepState('result')).toBe('current');
+
+  await click(container.querySelector('[data-testid="delete-database-wizard-back-to-input"]'));
+  expect(stepState('target')).toBe('current');
+});
