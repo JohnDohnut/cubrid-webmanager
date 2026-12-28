@@ -13,8 +13,9 @@ const POLL_MS = 1000;
  * One status request at a time: the next is sent POLL_MS after the last one
  * was answered, so the answers are taken in order. A job shown with its log
  * already read (opened again) is read on from its `offset`.
+ * `fetchStatus(hostUid, uuid, offset)`: the job's task (node add by default).
  */
-export function useHaJobPolling(hostUid, job, setJob) {
+export function useHaJobPolling(hostUid, job, setJob, fetchStatus = hostApi.haAddNodesStatus) {
   const live = isJobLive(job);
   const uuid = job?.uuid;
   // Where the log read so far ends, taken when polling starts (not a dependency: it moves with every answer).
@@ -27,7 +28,7 @@ export function useHaJobPolling(hostUid, job, setJob) {
     let timer;
     const poll = async () => {
       try {
-        const res = await hostApi.haAddNodesStatus(hostUid, uuid, offset);
+        const res = await fetchStatus(hostUid, uuid, offset);
         if (stopped) return;
         if (res) {
           const chunk = typeof res.output === 'string' ? res.output : '';
@@ -58,5 +59,5 @@ export function useHaJobPolling(hostUid, job, setJob) {
       stopped = true;
       clearTimeout(timer);
     };
-  }, [live, uuid, hostUid, setJob]);
+  }, [live, uuid, hostUid, setJob, fetchStatus]);
 }

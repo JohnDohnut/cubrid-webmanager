@@ -23,6 +23,9 @@ import VolumeCategoryMonitor from '../features/database/components/VolumeCategor
 import CubridConfigEditor from '../features/server/components/CubridConfigEditor';
 import BrokerConfigEditor from '../features/server/components/BrokerConfigEditor';
 import HaAddNodesModal from '../features/host/components/haPoc/HaAddNodesModal';
+// Disabled for this release: the HA group restart has no way in (see Sidebar, CubridConfigEditor).
+// import HaRestartModal from '../features/host/components/haRestart/HaRestartModal';
+import HaNodeRestartModal from '../features/host/components/haRestart/HaNodeRestartModal';
 import { SplitPane } from '../components/ds/layout/SplitPane';
 import HomeFeatureList from '../features/layout/components/HomeFeatureList';
 import UnloadDatabaseModal from '../features/database/components/UnloadDatabaseModal';
@@ -473,6 +476,9 @@ function DashboardLayout() {
         <ServerVersionModal />
         <ImportExportHostModal />
         <HaAddNodesModal />
+        {/* Disabled for this release: the HA group restart window is not shown. */}
+        {/* <HaRestartModal /> */}
+        <HaNodeRestartModal />
         <ReconnectHostModal />
 
         <UnloadDatabaseModal />
