@@ -26,6 +26,9 @@ import { ModalStatusLoading,
 } from '../../../components/ds/feedback/ActionStatus';
 import { useResetEffect } from '../../../infrastructure/hooks/useResetEffect';
 import { loadLoginRefused } from './load/loadLoginRefused';
+import { OperationWizard } from '../../../components/domain/wizard/OperationWizard';
+import { WizardReviewList } from '../../../components/domain/wizard/WizardReviewList';
+import { wizardPhase } from '../../../components/domain/wizard/wizardPhase';
 
 // loaddb ran only when CMS gave back its output (the job's log) or its exit status (ts_loaddb's
 // "loaddb failed with exit status"). A load turned away before it (no login, an HA database,
@@ -252,6 +255,24 @@ export default function LoadDatabaseModal() {
     }));
   };
 
+  // The files to load, as the request names them: a path, or 'none'.
+  const loadFiles = () => {
+    if (radio === 0) {
+      const files = {};
+      ['index', 'schema', 'object', 'trigger'].forEach((item) => {
+        const found = dataSource.find((res) => res.checked && res.loadType === item);
+        files[item] = found ? found.path : 'none';
+      });
+      return files;
+    }
+    return {
+      index: formData.checkBoxes.index ? formData.unloadFiles.index : 'none',
+      schema: formData.checkBoxes.schema ? formData.unloadFiles.schema : 'none',
+      object: formData.checkBoxes.object ? formData.unloadFiles.object : 'none',
+      trigger: formData.checkBoxes.trigger ? formData.unloadFiles.trigger : 'none',
+    };
+  };
+
   const handleLoadDatabase = async () => {
     if (!selectedHostUid || !selectedDatabase || !isLoggedIn || !isFormValid) return;
 
@@ -260,21 +281,7 @@ export default function LoadDatabaseModal() {
     startAction();
     try {
       const toYesNo = (val) => (val ? 'yes' : 'no');
-      let loadObject = {};
-
-      if (radio === 0) {
-        ['index', 'schema', 'object', 'trigger'].forEach((item) => {
-          const found = dataSource.find((res) => res.checked && res.loadType === item);
-          loadObject[item] = found ? found.path : 'none';
-        });
-      } else {
-        loadObject = {
-          index: formData.checkBoxes.index ? formData.unloadFiles.index : 'none',
-          schema: formData.checkBoxes.schema ? formData.unloadFiles.schema : 'none',
-          object: formData.checkBoxes.object ? formData.unloadFiles.object : 'none',
-          trigger: formData.checkBoxes.trigger ? formData.unloadFiles.trigger : 'none',
-        };
-      }
+      const loadObject = loadFiles();
 
       const payload = {
         dbname: selectedDatabase,
@@ -332,7 +339,8 @@ export default function LoadDatabaseModal() {
     resetAction();
   };
 
-  const getValidationError = () => {
+  // Each step's own check: the files to load, then the options.
+  const getSourceError = () => {
     if (radio === 0) {
       if (!selectedUnload) {
         return CM.errLoadFileFromList;
@@ -359,7 +367,10 @@ export default function LoadDatabaseModal() {
         return CM.errLoadTrigger;
       }
     }
+    return null;
+  };
 
+  const getOptionsError = () => {
     if (formData.checkBoxes.estimated) {
       const val = formData.values.estimated;
       if (!isValidLoadCount(val)) {
@@ -389,57 +400,10 @@ export default function LoadDatabaseModal() {
     return null;
   };
 
-  const validationError = getValidationError();
+  const sourceError = getSourceError();
+  const optionsError = getOptionsError();
+  const validationError = sourceError ?? optionsError;
   const isFormValid = !isActive && !!formData.dbUsername && !validationError;
-
-  const handleFormSubmit = () => {
-    if (!isFormValid) return;
-    handleLoadDatabase();
-  };
-
-  if (isLoading) {
-    return (
-      <Modal isOpen title={CM.loadDatabase} icon="download" onClose={handleClose} maxWidth="720px">
-        <ModalStatusLoading
-          title={CM.loadDatabase}
-          subtitle={getCmsJobLoadingSubtitle(selectedDatabase, jobStatus, CM)}
-          onBackground={() => { background(); handleClose(); }}
-        />
-      </Modal>
-    );
-  }
-
-  if (isSuccess) {
-    return (
-      <Modal isOpen title={CM.loadDatabase} icon="download" iconVariant="success" onClose={handleClose} maxWidth="720px">
-        <ModalStatusSuccess
-          title={CM.success}
-          message={CM.jobCompletedSuccess(CM.loadDatabase)}
-          onConfirm={handleClose}
-          confirmText={CM.ok}
-        >
-          <LoadResultView log={resultLog} />
-        </ModalStatusSuccess>
-      </Modal>
-    );
-  }
-
-  if (isError) {
-    return (
-      <Modal isOpen title={CM.loadDatabase} icon="database_upload" iconVariant="danger" onClose={resetAction} maxWidth="700px">
-        <ModalStatusError
-          title={CM.failure}
-          error={actionError}
-          guidance={failedWithoutLog ? CM.loadNoLogFailedGuidance : CM.loadDbGuidance}
-          onRetry={failedWithoutLog ? undefined : handleLoadDatabase}
-          onCancel={resetAction}
-          cancelText={CM.close}
-        >
-          <LoadResultView log={resultLog} />
-        </ModalStatusError>
-      </Modal>
-    );
-  }
 
   if (!isLoggedIn) {
     return (
@@ -466,61 +430,143 @@ export default function LoadDatabaseModal() {
     );
   }
 
+  const errorNode = (text) => (text ? (
+    <span className="flex items-center gap-1 font-semibold">
+      <Icon name="error" size="13px" className="shrink-0" />
+      <span data-testid="load-database-blocked-reason">{text}</span>
+    </span>
+  ) : undefined);
+
+  const files = loadFiles();
+  const { checkBoxes, values } = formData;
+  const on = (checked) => (checked ? CM.yes : null);
+  const review = (
+    <WizardReviewList
+      testId="load-database-review"
+      rows={[
+        { key: 'database', label: CM.targetDbName, value: formData.targetDbName },
+        { key: 'user', label: CM.userName, value: formData.dbUsername },
+        ...[['schema', CM.loadSchema], ['object', CM.loadObject], ['index', CM.loadIndex], ['trigger', CM.loadTrigger]]
+          .map(([key, label]) => ({ key, label, value: files[key] === 'none' ? null : files[key] })),
+        { key: 'checkoption', label: CM.checkSyntaxAndLoad, value: on(checkBoxes.checkoption) },
+        { key: 'nolog', label: CM.noLog, value: on(checkBoxes.nolog) },
+        { key: 'estimated', label: CM.estimatedInstances, value: checkBoxes.estimated ? values.estimated : null },
+        { key: 'period', label: CM.insertionCountPeriodicCommit, value: checkBoxes.period ? values.period : null },
+        { key: 'oiduse', label: CM.dontUseOid, value: on(checkBoxes.oiduse) },
+        { key: 'statisticsuse', label: CM.dontUpdateStatistics, value: on(checkBoxes.statisticsuse) },
+        { key: 'errorcontrolfile', label: CM.usingErrorControlFile, value: checkBoxes.errorcontrolfile ? values.errorcontrolfile : null },
+        { key: 'ignoreclassfile', label: CM.ignoredTableFile, value: checkBoxes.ignoreclassfile ? values.ignoreclassfile : null },
+      ]}
+    >
+      {checkBoxes.nolog && (
+        <div role="alert" data-testid="load-review-nolog-warning" className="p-3 bg-amber-500/10 border border-amber-500/20 rounded-xl flex items-center gap-2.5 text-amber-700 dark:text-amber-400 text-xs">
+          <Icon name="warning" size="sm" />
+          <span>{CM.loadNoLogWarning}</span>
+        </div>
+      )}
+    </WizardReviewList>
+  );
+
+  const result = isSuccess ? (
+    <ModalStatusSuccess
+      title={CM.success}
+      message={CM.jobCompletedSuccess(CM.loadDatabase)}
+      onConfirm={handleClose}
+      confirmText={CM.ok}
+    >
+      <LoadResultView log={resultLog} />
+    </ModalStatusSuccess>
+  ) : isError ? (
+    <ModalStatusError
+      title={CM.failure}
+      error={actionError}
+      guidance={failedWithoutLog ? CM.loadNoLogFailedGuidance : CM.loadDbGuidance}
+      onRetry={failedWithoutLog ? undefined : handleLoadDatabase}
+      onCancel={handleClose}
+      cancelText={CM.close}
+    >
+      <LoadResultView log={resultLog} />
+    </ModalStatusError>
+  ) : null;
+
   return (
-    <Modal
-      isOpen={isLoadDBModalOpen}
+    <OperationWizard
       onClose={handleClose}
       title={CM.loadDatabase}
-      subtitle={
-        validationError ? (
-          <span className="text-rose-600 dark:text-rose-400 flex items-center gap-1 font-semibold transition-colors duration-150">
-            <Icon name="error" size="13px" className="shrink-0" />
-            {validationError}
-          </span>
-        ) : (
-          CM.loadDatabaseMsg
-        )
-      }
-      icon="download"
+      subtitle={CM.loadDatabaseMsg}
+      icon={{ input: 'download', error: 'database_upload' }}
       maxWidth="720px"
       testId="load-database"
-      onSubmit={handleFormSubmit}
-      submitDisabled={!isFormValid}
-      footer={
-        <div className="flex justify-end gap-2 w-full">
-          <Button data-testid="load-database-cancel-btn" variant="ghost" onClick={handleClose}>{CM.cancel}</Button>
-          <Button data-testid="load-database-run-btn" onClick={handleLoadDatabase} icon="play_circle" disabled={!isFormValid}>
-            {CM.ok}
-          </Button>
-        </div>
-      }
-    >
-      <div className="space-y-6">
-        {isActive && (
-          <div className="p-3 bg-amber-500/10 border border-amber-500/20 rounded-xl flex items-center gap-2.5 text-amber-700 dark:text-amber-400 text-xs">
-            <Icon name="warning" size="sm" />
-            <span>{CM.loadRequiresStoppedMsg}</span>
-          </div>
-        )}
-        <LoadConfigSection formData={formData} handleInputChange={handleInputChange} />
-        <LoadSourceSection
-          radio={radio}
-          setRadio={handleRadioChange}
-          selectedUnload={selectedUnload}
-          handleUnloadSelectChange={handleUnloadSelectChange}
-          unloadList={unloadList}
-          dataSource={dataSource}
-          handleTableCheckboxChange={handleTableCheckboxChange}
-          formData={formData}
-          handleCheckBoxChange={handleCheckBoxChange}
-          handleUnloadPathChange={handleUnloadPathChange}
+      steps={[
+        {
+          key: 'config',
+          label: CM.grpDbInfo,
+          icon: 'database',
+          content: (
+            <div className="space-y-6">
+              {isActive && (
+                <div className="p-3 bg-amber-500/10 border border-amber-500/20 rounded-xl flex items-center gap-2.5 text-amber-700 dark:text-amber-400 text-xs">
+                  <Icon name="warning" size="sm" />
+                  <span>{CM.loadRequiresStoppedMsg}</span>
+                </div>
+              )}
+              <LoadConfigSection formData={formData} handleInputChange={handleInputChange} />
+            </div>
+          ),
+          canNext: !isActive && !!formData.dbUsername,
+        },
+        {
+          key: 'source',
+          label: CM.unloadedFiles,
+          icon: 'folder_open',
+          content: (
+            <LoadSourceSection
+              radio={radio}
+              setRadio={handleRadioChange}
+              selectedUnload={selectedUnload}
+              handleUnloadSelectChange={handleUnloadSelectChange}
+              unloadList={unloadList}
+              dataSource={dataSource}
+              handleTableCheckboxChange={handleTableCheckboxChange}
+              formData={formData}
+              handleCheckBoxChange={handleCheckBoxChange}
+              handleUnloadPathChange={handleUnloadPathChange}
+            />
+          ),
+          canNext: !sourceError,
+          blockedReason: errorNode(sourceError),
+        },
+        {
+          key: 'options',
+          label: CM.loadOption,
+          icon: 'tune',
+          content: (
+            <LoadOptionsSection
+              formData={formData}
+              handleCheckBoxChange={handleCheckBoxChange}
+              handleValueChange={handleValueChange}
+            />
+          ),
+          canNext: !optionsError,
+          blockedReason: errorNode(optionsError),
+        },
+      ]}
+      review={{ content: review, blockedReason: errorNode(validationError) }}
+      phase={wizardPhase({ isLoading, isSuccess, isError })}
+      onRun={handleLoadDatabase}
+      runLabel={CM.ok}
+      runIcon="play_circle"
+      runDisabled={!isFormValid}
+      runTestId="load-database-run-btn"
+      progress={(
+        <ModalStatusLoading
+          title={CM.loadDatabase}
+          subtitle={getCmsJobLoadingSubtitle(selectedDatabase, jobStatus, CM)}
+          onBackground={() => { background(); handleClose(); }}
         />
-        <LoadOptionsSection
-          formData={formData}
-          handleCheckBoxChange={handleCheckBoxChange}
-          handleValueChange={handleValueChange}
-        />
-      </div>
-    </Modal>
+      )}
+      result={result}
+      onBackToInput={resetAction}
+    />
   );
 }

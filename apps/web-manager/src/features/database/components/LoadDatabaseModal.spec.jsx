@@ -37,7 +37,7 @@ const type = (element, value) => act(async () => {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(element, value);
   element.dispatchEvent(new Event('input', { bubbles: true }));
 });
-const render = async () => {
+const open = async () => {
   const fixed = {
     user: { preferences: { uiLocale: 'en' } },
     host: { selectedHostUid: 'host-1' },
@@ -46,9 +46,24 @@ const render = async () => {
   };
   const store = configureStore({ reducer: Object.fromEntries(Object.entries(fixed).map(([key, value]) => [key, () => value])) });
   await act(async () => root.render(<Provider store={store}><LoadDatabaseModal /></Provider>));
-  await click(container.querySelector('tbody input[type="checkbox"]'));
 };
-const runButton = () => container.querySelector('[data-testid="load-database-run-btn"]');
+const byTestId = id => container.querySelector(`[data-testid="${id}"]`);
+const nextButton = () => byTestId('load-database-wizard-next');
+const next = () => click(nextButton());
+const stepState = key => byTestId(`load-database-wizard-steps-${key}`).dataset.state;
+// Opens the window and goes to the options step, with a file chosen from the list on the way.
+const render = async () => {
+  await open();
+  await next();
+  await click(container.querySelector('tbody input[type="checkbox"]'));
+  await next();
+};
+const runButton = () => byTestId('load-database-run-btn');
+// From the options step: the review, then the run.
+const run = async () => {
+  await next();
+  await click(runButton());
+};
 
 describe('load count limits', () => {
   it('sets integer input constraints without duplicate range hints', async () => {
@@ -66,9 +81,11 @@ describe('load count limits', () => {
     if (name === 'estimatedInstances') await click(checkbox(name));
     for (const value of ['2147483648', '0', '-1', '1.5', '1e3']) {
       await type(field(name), value);
-      expect(runButton().disabled).toBe(true);
+      expect(nextButton().disabled).toBe(true);
       expect(container.textContent.split(CM.loadCountRange(1, 2147483647))).toHaveLength(2);
-      await click(runButton());
+      expect(byTestId('load-database-blocked-reason').textContent).toContain(CM.loadCountRange(1, 2147483647));
+      await click(nextButton());
+      expect(stepState('options')).toBe('current');
       await act(async () => field(name).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
       expect(mocks.submitLoad).not.toHaveBeenCalled();
     }
@@ -79,8 +96,8 @@ describe('load count limits', () => {
     await click(checkbox('estimatedInstances'));
     await type(field('estimatedInstances'), value);
     await type(field('insertionCountPeriodicCommit'), value);
-    expect(runButton().disabled).toBe(false);
-    await click(runButton());
+    expect(nextButton().disabled).toBe(false);
+    await run();
     expect(mocks.submitLoad).toHaveBeenCalledWith('host-1', 'testdb', expect.objectContaining({ estimated: value, period: value }));
   });
 
@@ -89,11 +106,11 @@ describe('load count limits', () => {
     await click(checkbox('estimatedInstances'));
     await type(field('estimatedInstances'), '2147483648');
     await type(field('insertionCountPeriodicCommit'), '2147483648');
-    expect(runButton().disabled).toBe(true);
+    expect(nextButton().disabled).toBe(true);
     await click(checkbox('estimatedInstances'));
     await click(checkbox('insertionCountPeriodicCommit'));
-    expect(runButton().disabled).toBe(false);
-    await click(runButton());
+    expect(nextButton().disabled).toBe(false);
+    await run();
     expect(mocks.submitLoad).toHaveBeenCalledWith('host-1', 'testdb', expect.objectContaining({ estimated: 'none', period: 'none' }));
   });
 });
@@ -118,7 +135,7 @@ describe('load without logging', () => {
     mocks.submitLoad.mockRejectedValue(ranAndFailed());
     await render();
     await click(checkbox('noLog'));
-    await click(runButton());
+    await run();
     expect(mocks.submitLoad).toHaveBeenCalledWith('host-1', 'testdb', expect.objectContaining({ nolog: 'yes' }));
     expect(container.textContent).toContain(CM.loadNoLogFailedGuidance[0]);
     for (const line of CM.loadDbGuidance) expect(container.textContent).not.toContain(line);
@@ -129,7 +146,7 @@ describe('load without logging', () => {
     mocks.submitLoad.mockResolvedValue({ jobId: 'job-1' });
     await render();
     await click(checkbox('noLog'));
-    await click(runButton());
+    await run();
     const { failureGuidance } = mocks.runOptions.mock.calls.at(-1)[0];
     expect(failureGuidance({ jobStatus: 'failed', error: { message: 'loaddb failed with exit status: 3' } })).toBe('loadNoLogFailedGuidance');
     expect(failureGuidance({ jobStatus: 'failed', error: { message: 'CMS operation failed' }, result: { log: ['Error occurred during object loading.'] } })).toBe('loadNoLogFailedGuidance');
@@ -142,14 +159,14 @@ describe('load without logging', () => {
   it('leaves the background result its usual guidance for a load with logging', async () => {
     mocks.submitLoad.mockResolvedValue({ jobId: 'job-1' });
     await render();
-    await click(runButton());
+    await run();
     expect(mocks.runOptions.mock.calls.at(-1)[0].failureGuidance).toBeUndefined();
   });
 
   it('a failed load with logging keeps the usual guidance and retry', async () => {
     mocks.submitLoad.mockRejectedValue(ranAndFailed());
     await render();
-    await click(runButton());
+    await run();
     expect(container.textContent).toContain(CM.loadDbGuidance[0]);
     expect(container.textContent).not.toContain(CM.loadNoLogFailedGuidance[0]);
     expect(retryButton()).not.toBeNull();
@@ -167,7 +184,7 @@ describe('load without logging', () => {
     mocks.submitLoad.mockRejectedValue(Object.assign(ranAndFailed(), { job }));
     await render();
     await click(checkbox('noLog'));
-    await click(runButton());
+    await run();
     expect(container.textContent).not.toContain(CM.loadNoLogFailedGuidance[0]);
     expect(retryButton()).not.toBeNull();
   });
@@ -176,7 +193,7 @@ describe('load without logging', () => {
     mocks.submitLoad.mockRejectedValue(Object.assign(new Error('Network Error'), { jobStatusUnavailable: true }));
     await render();
     await click(checkbox('noLog'));
-    await click(runButton());
+    await run();
     expect(container.textContent).not.toContain(CM.loadNoLogFailedGuidance[0]);
   });
 
@@ -184,8 +201,57 @@ describe('load without logging', () => {
     mocks.submitLoad.mockRejectedValue(new Error('Another operation is in progress'));
     await render();
     await click(checkbox('noLog'));
-    await click(runButton());
+    await run();
     expect(container.textContent).not.toContain(CM.loadNoLogFailedGuidance[0]);
     expect(retryButton()).not.toBeNull();
+  });
+});
+
+describe('the load steps', () => {
+  it('asks for the files on their own step, and blocks it with its own reason', async () => {
+    await open();
+    expect(stepState('config')).toBe('current');
+    // Nothing chosen yet is the next step's business.
+    expect(byTestId('load-database-blocked-reason')).toBeNull();
+    expect(nextButton().disabled).toBe(false);
+    await next();
+    expect(stepState('source')).toBe('current');
+    expect(byTestId('load-database-blocked-reason').textContent).toBe(CM.errNoSelectedPath);
+    expect(nextButton().disabled).toBe(true);
+    await click(container.querySelector('tbody input[type="checkbox"]'));
+    expect(byTestId('load-database-blocked-reason')).toBeNull();
+    expect(nextButton().disabled).toBe(false);
+  });
+
+  it('reviews what was chosen, with the warning of a load without logging, before it runs', async () => {
+    await render();
+    await click(checkbox('noLog'));
+    await next();
+    expect(stepState('review')).toBe('current');
+    expect(byTestId('load-database-review-database').textContent).toBe('testdb');
+    expect(byTestId('load-database-review-user').textContent).toBe('dba');
+    expect(byTestId('load-database-review-object').textContent).toBe('/server/dump_objects');
+    expect(byTestId('load-database-review-schema')).toBeNull();
+    expect(byTestId('load-database-review-nolog').textContent).toBe(CM.yes);
+    expect(byTestId('load-database-review-period').textContent).toBe('10000');
+    expect(byTestId('load-review-nolog-warning').textContent).toContain(CM.loadNoLogWarning);
+    expect(container.querySelector('input[type="password"]')).toBeNull();
+    expect(mocks.submitLoad).not.toHaveBeenCalled();
+    await click(byTestId('load-database-wizard-back'));
+    expect(stepState('options')).toBe('current');
+  });
+
+  it('goes back to the first step after a failure, with the values kept', async () => {
+    mocks.submitLoad.mockRejectedValue(new Error('Another operation is in progress'));
+    await render();
+    await click(checkbox('dontUseOid'));
+    await run();
+    expect(stepState('result')).toBe('current');
+    await click(byTestId('load-database-wizard-back-to-input'));
+    expect(stepState('config')).toBe('current');
+    await next();
+    expect(container.querySelector('tbody input[type="checkbox"]').checked).toBe(true);
+    await next();
+    expect(checkbox('dontUseOid').checked).toBe(true);
   });
 });
