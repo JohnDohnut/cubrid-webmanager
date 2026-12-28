@@ -5,13 +5,11 @@ import { databaseJobApi } from '../databaseJobApi';
 import { useCmsJob } from '../../../infrastructure/hooks/useCmsJob';
 import { getCmsJobLoadingSubtitle } from '../../../infrastructure/cmsJob/cmsJobUi';
 
-import { Modal } from '../../../components/ds/layout/Modal';
 import {
   CaDialogField,
   CaDialogFieldGrid,
   CaDialogGroup,
 } from '../../../components/ds/layout/CaDialogLayout';
-import { Button } from '../../../components/ds/foundation/Button';
 import { Checkbox } from '../../../components/ds/forms/Checkbox';
 import { Input } from '../../../components/ds/forms/Input';
 import { Typography } from '../../../components/ds/foundation/Typography';
@@ -24,6 +22,9 @@ import {
 import { useCM } from '../../../constants/useCM';
 import CompactResultView from './CompactResultView';
 import { useResetEffect } from '../../../infrastructure/hooks/useResetEffect';
+import { OperationWizard } from '../../../components/domain/wizard/OperationWizard';
+import { WizardReviewList } from '../../../components/domain/wizard/WizardReviewList';
+import { wizardPhase } from '../../../components/domain/wizard/wizardPhase';
 
 export default function CompactDatabaseModal() {
   const CM = useCM();
@@ -86,97 +87,91 @@ export default function CompactDatabaseModal() {
     resetAction();
   };
 
-  if (isLoading) {
-    return (
-      <Modal isOpen title={CM.dynamicCompaction} icon="compress" onClose={handleClose} maxWidth="480px">
+  const optionsStep = (
+    <div className="space-y-4">
+      <CaDialogGroup title={CM.database}>
+        <CaDialogFieldGrid labelWidth="130px">
+          <CaDialogField label={CM.compactDatabaseName}>
+            <Input
+              value={selectedDatabase || ''}
+              disabled
+              icon="database"
+              size="sm"
+            />
+          </CaDialogField>
+          <CaDialogField fullWidth>
+            <Checkbox
+              checked={verbose}
+              onChange={(e) => setVerbose(e.target.checked)}
+              label={CM.verboseMonitoring}
+            />
+          </CaDialogField>
+        </CaDialogFieldGrid>
+      </CaDialogGroup>
+
+      <CaDialogGroup title={CM.compactDescriptionInformation}>
+        <Typography variant="p" className="text-14 leading-relaxed whitespace-pre-line text-slate-600 dark:text-slate-400">
+          {CM.compactDatabaseDescription}
+        </Typography>
+      </CaDialogGroup>
+    </div>
+  );
+
+  const review = (
+    <WizardReviewList
+      testId="compact-database-review"
+      rows={[
+        { key: 'database', label: CM.compactDatabaseName, value: selectedDatabase },
+        { key: 'verbose', label: CM.verboseMonitoring, value: verbose ? CM.yes : CM.no },
+      ]}
+    />
+  );
+
+  const result = isSuccess ? (
+    <ModalStatusSuccess
+      title={CM.compactionComplete}
+      message={selectedDatabase}
+      onConfirm={handleClose}
+      confirmText={CM.ok}
+    >
+      <CompactResultView log={resultLog} />
+    </ModalStatusSuccess>
+  ) : isError ? (
+    <ModalStatusError
+      title={CM.compactionFailed}
+      error={error}
+      guidance={CM.compactDbGuidance}
+      onRetry={handleCompact}
+      onCancel={handleClose}
+      retryText={CM.retry}
+      cancelText={CM.dismiss}
+    />
+  ) : null;
+
+  return (
+    <OperationWizard
+      onClose={handleClose}
+      title={CM.dynamicCompaction}
+      subtitle={CM.compactDatabaseMessage}
+      icon="compress"
+      maxWidth={isSuccess && resultLog ? '760px' : '480px'}
+      testId="compact-database"
+      steps={[{ key: 'options', label: CM.options, icon: 'tune', content: optionsStep }]}
+      review={{ content: review }}
+      phase={wizardPhase({ isLoading, isSuccess, isError })}
+      onRun={handleCompact}
+      runLabel={CM.ok}
+      runIcon="play_circle"
+      runTestId="compact-database-run-btn"
+      progress={(
         <ModalStatusLoading
           title={CM.consolidatingBlocks}
           subtitle={getCmsJobLoadingSubtitle(selectedDatabase, jobStatus, CM)}
           onBackground={() => { background(); handleClose(); }}
         />
-      </Modal>
-    );
-  }
-
-  if (isSuccess) {
-    return (
-      <Modal isOpen title={CM.dynamicCompaction} icon="compress" iconVariant="success" onClose={handleClose} maxWidth={resultLog ? '760px' : '480px'}>
-        <ModalStatusSuccess
-          title={CM.compactionComplete}
-          message={selectedDatabase}
-          onConfirm={handleClose}
-          confirmText={CM.ok}
-        >
-          <CompactResultView log={resultLog} />
-        </ModalStatusSuccess>
-      </Modal>
-    );
-  }
-
-  if (isError) {
-    return (
-      <Modal isOpen title={CM.dynamicCompaction} icon="compress" iconVariant="danger" onClose={resetAction} maxWidth="480px">
-        <ModalStatusError
-          title={CM.compactionFailed}
-          error={error}
-          guidance={CM.compactDbGuidance}
-          onRetry={handleCompact}
-          onCancel={resetAction}
-          retryText={CM.retry}
-          cancelText={CM.dismiss}
-        />
-      </Modal>
-    );
-  }
-
-  return (
-    <Modal
-      isOpen={isCompactDatabaseModalOpen}
-      onClose={handleClose}
-      title={CM.dynamicCompaction}
-      subtitle={CM.compactDatabaseMessage}
-      icon="compress"
-      maxWidth="480px"
-      testId="compact-database"
-      onSubmit={handleCompact}
-      footer={
-        <div className="flex justify-end gap-3 w-full">
-          <Button data-testid="compact-database-cancel-btn" variant="secondary" onClick={handleClose}>
-            {CM.cancel}
-          </Button>
-          <Button data-testid="compact-database-run-btn" variant="primary" onClick={handleCompact} icon="play_circle" className="min-w-[140px]">
-            {CM.ok}
-          </Button>
-        </div>
-      }
-    >
-      <div className="space-y-4">
-        <CaDialogGroup title={CM.database}>
-          <CaDialogFieldGrid labelWidth="130px">
-            <CaDialogField label={CM.compactDatabaseName}>
-              <Input
-                value={selectedDatabase || ''}
-                disabled
-                icon="database"
-                size="sm"
-              />
-            </CaDialogField>
-            <CaDialogField fullWidth>
-              <Checkbox
-                checked={verbose}
-                onChange={(e) => setVerbose(e.target.checked)}
-                label={CM.verboseMonitoring}
-              />
-            </CaDialogField>
-          </CaDialogFieldGrid>
-        </CaDialogGroup>
-
-        <CaDialogGroup title={CM.compactDescriptionInformation}>
-          <Typography variant="p" className="text-14 leading-relaxed whitespace-pre-line text-slate-600 dark:text-slate-400">
-            {CM.compactDatabaseDescription}
-          </Typography>
-        </CaDialogGroup>
-      </div>
-    </Modal>
+      )}
+      result={result}
+      onBackToInput={resetAction}
+    />
   );
 }
