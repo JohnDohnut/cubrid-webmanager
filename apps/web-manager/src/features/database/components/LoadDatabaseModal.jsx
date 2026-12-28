@@ -552,7 +552,7 @@ export default function LoadDatabaseModal() {
           blockedReason: errorNode(optionsError),
         },
       ]}
-      review={{ content: review, blockedReason: errorNode(validationError) }}
+      review={{ content: review, blockedReason: errorNode(isActive ? CM.loadRequiresStoppedMsg : validationError) }}
       phase={wizardPhase({ isLoading, isSuccess, isError })}
       onRun={handleLoadDatabase}
       runLabel={CM.ok}

@@ -37,6 +37,7 @@ const type = (element, value) => act(async () => {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(element, value);
   element.dispatchEvent(new Event('input', { bubbles: true }));
 });
+let store;
 const open = async ({ loggedIn = true } = {}) => {
   const fixed = {
     user: { preferences: { uiLocale: 'en' } },
@@ -44,7 +45,11 @@ const open = async ({ loggedIn = true } = {}) => {
     databaseUI: { isLoadDatabaseModalOpen: true },
     database: { selectedDatabase: 'testdb', activeDatabasesByHost: {}, loggedInDatabases: loggedIn ? ['host-1:testdb'] : [] },
   };
-  const store = configureStore({ reducer: Object.fromEntries(Object.entries(fixed).map(([key, value]) => [key, () => value])) });
+  store = configureStore({ reducer: {
+    ...Object.fromEntries(Object.entries(fixed).map(([key, value]) => [key, () => value])),
+    database: (state = fixed.database, action) => (action.type === 'test/started'
+      ? { ...state, activeDatabasesByHost: { 'host-1': ['testdb'] } } : state),
+  } });
   await act(async () => root.render(<Provider store={store}><LoadDatabaseModal /></Provider>));
 };
 const byTestId = id => container.querySelector(`[data-testid="${id}"]`);
@@ -246,6 +251,17 @@ describe('the load steps', () => {
     expect(mocks.submitLoad).not.toHaveBeenCalled();
     await click(byTestId('load-database-wizard-back'));
     expect(stepState('options')).toBe('current');
+  });
+
+  it('says on the review why it cannot run, when the database was started after the first step', async () => {
+    await render();
+    await next();
+    expect(stepState('review')).toBe('current');
+    expect(runButton().disabled).toBe(false);
+    expect(byTestId('load-database-blocked-reason')).toBeNull();
+    await act(async () => store.dispatch({ type: 'test/started' }));
+    expect(runButton().disabled).toBe(true);
+    expect(byTestId('load-database-blocked-reason').textContent).toBe(CM.loadRequiresStoppedMsg);
   });
 
   it('goes back to the first step after a failure, with the values kept', async () => {

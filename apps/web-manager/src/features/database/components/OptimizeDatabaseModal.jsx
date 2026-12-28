@@ -400,7 +400,15 @@ export default function OptimizeDatabaseModal() {
       maxWidth="480px"
       testId="optimize-database"
       steps={[{ key: 'target', label: CM.options, icon: 'tune', content: targetStep, canNext: !isActive && !isLoadingClasses }]}
-      review={{ content: review }}
+      review={{
+        content: review,
+        blockedReason: isActive ? (
+          <span className="flex items-center gap-1 font-semibold">
+            <Icon name="error" size="13px" className="shrink-0" />
+            <span data-testid="optimize-database-blocked-reason">{CM.optimizeRequiresStoppedMsg}</span>
+          </span>
+        ) : undefined,
+      }}
       phase={wizardPhase({ isLoading, isError })}
       onRun={handleOptimize}
       runLabel={CM.ok}

@@ -7,6 +7,7 @@ import CheckDatabaseModal from './CheckDatabaseModal';
 import OptimizeDatabaseModal from './OptimizeDatabaseModal';
 import uiReducer from '../databaseUISlice';
 import { CmsJobProvider } from '../../../infrastructure/context/CmsJobContext';
+import { CM } from '../../../constants/cmLabels';
 
 const mocks = vi.hoisted(() => ({ submit: vi.fn(), run: vi.fn(), getClassInfo: vi.fn() }));
 vi.mock('../../../api/apiClient', () => ({ default: { defaults: { headers: { common: {} } } } }));
@@ -47,6 +48,8 @@ beforeEach(() => {
   };
   store = configureStore({ reducer: {
     ...Object.fromEntries(Object.entries(state).map(([key, value]) => [key, () => value])),
+    database: (current = state.database, action) => (action.type === 'test/started'
+      ? { ...current, activeDatabasesByHost: { 'host-1': ['demodb'] } } : current),
     databaseUI: uiReducer,
   }, preloadedState: { databaseUI: {
     ...uiReducer(undefined, { type: 'init' }), isCheckDatabaseModalOpen: true, isOptimizeDatabaseModalOpen: true,
@@ -156,6 +159,19 @@ it.each(cases)('runs %s only from the review step, which can be gone back from',
   await click(`[data-testid="${wizardId(buttonId)}-wizard-back"]`);
   expect(container.querySelector(`[data-testid="${buttonId}"]`)).toBeNull();
   expect(mocks.submit).not.toHaveBeenCalled();
+});
+
+it('says on the optimize review why it cannot run, when the database was started after the first step', async () => {
+  await render(OptimizeDatabaseModal);
+  await next('optimize-database-run-btn');
+  const runButton = () => container.querySelector('[data-testid="optimize-database-run-btn"]');
+  const reason = () => container.querySelector('[data-testid="optimize-database-blocked-reason"]');
+  expect(runButton().disabled).toBe(false);
+  expect(reason()).toBeNull();
+  await act(async () => store.dispatch({ type: 'test/started' }));
+  expect(stepState('optimize-database-run-btn', 'review')).toBe('current');
+  expect(runButton().disabled).toBe(true);
+  expect(reason().textContent).toBe(CM.optimizeRequiresStoppedMsg);
 });
 
 it.each(cases)('shows one shared result after %s continues in the background', async (type, Component, buttonId) => {
