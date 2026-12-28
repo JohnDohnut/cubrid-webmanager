@@ -84,12 +84,18 @@ const typeNewName = (value) => act(async () => {
   input.dispatchEvent(new Event('input', { bubbles: true }));
 });
 const click = (el) => act(async () => el.click());
+const byTestId = (id) => container.querySelector(`[data-testid="${id}"]`);
+// Through the name step and the review, to the run.
+const runRename = async (name = 'newdb') => {
+  await typeNewName(name);
+  await click(byTestId('rename-database-wizard-next'));
+  await click(byTestId('rename-database-execute-btn'));
+};
 
 it('clears login state for both the old and new name once the rename job succeeds', async () => {
   mocks.run.mockResolvedValue(job);
   await render();
-  await typeNewName('newdb');
-  await click(container.querySelector('[data-testid="rename-database-execute-btn"]'));
+  await runRename();
 
   expect(mocks.submitRename).toHaveBeenCalledWith('host-1', 'demodb', expect.objectContaining({ rename: 'newdb', exvolpath: 'none', advanced: 'off' }));
   expect(store.getState().database.loggedInDatabases).toEqual(['host-1:otherdb']);
@@ -98,8 +104,7 @@ it('clears login state for both the old and new name once the rename job succeed
 it('renames the extension volumes in place instead of moving them to the parent directory', async () => {
   mocks.run.mockResolvedValue(job);
   await render();
-  await typeNewName('newdb');
-  await click(container.querySelector('[data-testid="rename-database-execute-btn"]'));
+  await runRename();
 
   expect(mocks.submitRename).toHaveBeenCalledWith(
     'host-1', 'demodb', expect.objectContaining({ exvolpath: 'none', advanced: 'off' })
@@ -110,8 +115,7 @@ it('still clears both names when the job was backgrounded and finishes later', a
   let finish;
   mocks.run.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
   await render();
-  await typeNewName('newdb');
-  await click(container.querySelector('[data-testid="rename-database-execute-btn"]'));
+  await runRename();
 
   const backgroundBtn = [...container.querySelectorAll('button')].find((b) => b.textContent.includes('Confirm'));
   await click(backgroundBtn);
@@ -127,8 +131,7 @@ it('reads the database list of the host it renamed on, also when the job was bac
   let finish;
   mocks.run.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
   await render();
-  await typeNewName('newdb');
-  await click(container.querySelector('[data-testid="rename-database-execute-btn"]'));
+  await runRename();
   const backgroundBtn = [...container.querySelectorAll('button')].find((b) => b.textContent.includes('Confirm'));
   await click(backgroundBtn);
   await act(async () => store.dispatch({ type: 'test/select-host', payload: 'host-2' }));
@@ -142,8 +145,7 @@ it('reads the database list of the host it renamed on, also when the job was bac
 it('leaves login state alone when the rename job fails', async () => {
   mocks.run.mockRejectedValue(new Error('renamedb failed'));
   await render();
-  await typeNewName('newdb');
-  await click(container.querySelector('[data-testid="rename-database-execute-btn"]'));
+  await runRename();
 
   expect(store.getState().database.loggedInDatabases).toEqual(['host-1:demodb', 'host-1:newdb', 'host-1:otherdb']);
 });
@@ -151,8 +153,7 @@ it('leaves login state alone when the rename job fails', async () => {
 it('shows a successful rename with its autostart warning instead of a retry action', async () => {
   mocks.run.mockResolvedValue({ ...job, warnings: ['Rename succeeded; update autostart manually. Do not repeat the rename.'] });
   await render();
-  await typeNewName('newdb');
-  await click(container.querySelector('[data-testid="rename-database-execute-btn"]'));
+  await runRename();
   expect(container.querySelector('[role="alert"]').textContent).toContain('update autostart manually');
   expect(container.textContent).toContain('Rename Successful');
   expect(container.textContent).not.toContain('Retry Rename');
@@ -161,7 +162,7 @@ it('shows a successful rename with its autostart warning instead of a retry acti
 
 it("refuses a new name the host's database list already has, replica ones too (case-sensitive, as the engine)", async () => {
   await render();
-  const execute = () => container.querySelector('[data-testid="rename-database-execute-btn"]');
+  const execute = () => byTestId('rename-database-wizard-next');
   for (const taken of ['otherdb', 'repdb']) {
     await typeNewName(taken);
     expect(execute().disabled).toBe(true);
@@ -177,8 +178,46 @@ it("refuses a new name the host's database list already has, replica ones too (c
 it('does not refuse a listed name when the database list could not be read again (it may have been deleted since)', async () => {
   mocks.getStartInfo.mockRejectedValue(new Error('no answer'));
   await render();
-  const execute = () => container.querySelector('[data-testid="rename-database-execute-btn"]');
+  const execute = () => byTestId('rename-database-wizard-next');
   await typeNewName('otherdb');
   expect(container.textContent).not.toContain('already exists');
   expect(execute().disabled).toBe(false);
+});
+
+it('asks for the name first, shows what will run, and runs only from the review', async () => {
+  mocks.run.mockResolvedValue(job);
+  await render();
+  expect(byTestId('rename-database-execute-btn')).toBeNull();
+  expect(byTestId('rename-database-wizard-next').disabled).toBe(true);
+  await typeNewName('newdb');
+  await click(container.querySelector('input[type="checkbox"]'));
+  await click(byTestId('rename-database-wizard-next'));
+
+  expect(mocks.submitRename).not.toHaveBeenCalled();
+  expect(byTestId('rename-database-review-database').textContent).toBe('demodb');
+  expect(byTestId('rename-database-review-new-name').textContent).toBe('newdb');
+  expect(byTestId('rename-database-review-forcedel').textContent).toBe('Yes');
+  expect(byTestId('rename-database-wizard-steps-review').dataset.state).toBe('current');
+
+  await click(byTestId('rename-database-wizard-back'));
+  expect(byTestId('rename-database-new-name-input').value).toBe('newdb');
+  await click(byTestId('rename-database-wizard-next'));
+  await click(byTestId('rename-database-execute-btn'));
+
+  expect(mocks.submitRename).toHaveBeenCalledWith('host-1', 'demodb', expect.objectContaining({ rename: 'newdb', forcedel: 'y' }));
+  expect(byTestId('rename-database-wizard-steps-result').dataset.state).toBe('current');
+  expect(container.textContent).toContain('Rename Successful');
+  expect(byTestId('rename-database-wizard-back-to-input')).toBeNull();
+});
+
+it('goes back to the name step with the values kept after a failed rename', async () => {
+  mocks.run.mockRejectedValue(new Error('renamedb failed'));
+  await render();
+  await runRename();
+  expect(container.textContent).toContain('Operation Failed');
+
+  await click(byTestId('rename-database-wizard-back-to-input'));
+  expect(byTestId('rename-database-new-name-input').value).toBe('newdb');
+  expect(byTestId('rename-database-wizard-steps-name').dataset.state).toBe('current');
+  expect(container.textContent).not.toContain('Operation Failed');
 });

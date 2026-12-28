@@ -6,8 +6,9 @@ import { databaseJobApi } from '../databaseJobApi';
 import { useCmsJob } from '../../../infrastructure/hooks/useCmsJob';
 import { getCmsJobLoadingSubtitle } from '../../../infrastructure/cmsJob/cmsJobUi';
 
-import { Modal } from '../../../components/ds/layout/Modal';
-import { Button } from '../../../components/ds/foundation/Button';
+import { OperationWizard } from '../../../components/domain/wizard/OperationWizard';
+import { wizardPhase } from '../../../components/domain/wizard/wizardPhase';
+import { WizardReviewList } from '../../../components/domain/wizard/WizardReviewList';
 import { Input } from '../../../components/ds/forms/Input';
 import { Checkbox } from '../../../components/ds/forms/Checkbox';
 import { useActionState } from '../../../infrastructure/hooks/useActionState';
@@ -135,119 +136,109 @@ export default function RenameDatabaseModal() {
 
   const isFormValid = isNameValid && isNameChanged;
 
-  /* ─── LOADING view ─── */
-  if (isLoading) {
-    return (
-      <Modal isOpen title={CM.renamingDatabase} icon="drive_file_rename_outline" onClose={handleClose} maxWidth="640px">
+  const downtimeHint = (
+    <div className="flex items-start gap-2 px-3 py-2.5 rounded-lg bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/20 text-14 text-amber-700 dark:text-amber-400">
+      <span className="material-symbols-outlined text-18 shrink-0 mt-0.5">warning</span>
+      <span>{CM.renameDowntimeHint}</span>
+    </div>
+  );
+  const forcedelWarning = forcedel && (
+    <div className="flex items-start gap-2 px-3 py-2.5 rounded-lg bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/20 text-14 text-rose-700 dark:text-rose-400">
+      <span className="material-symbols-outlined text-18 shrink-0 mt-0.5">delete_forever</span>
+      <span>{CM.forceDeleteBackupVolumeWarning}</span>
+    </div>
+  );
+
+  const nameStep = (
+    <div className="space-y-4 text-15 py-2">
+      {downtimeHint}
+
+      <div className="grid grid-cols-[170px_1fr] items-center gap-4">
+        <label className="font-medium text-slate-700 dark:text-slate-200">
+          {CM.newDatabaseName}
+        </label>
+        <Input
+          data-testid="rename-database-new-name-input"
+          value={newDbName}
+          onChange={(e) => setNewDbName(e.target.value)}
+          placeholder={`${selectedDatabase}_v2`}
+          className="w-full"
+          autoFocus
+          error={newDbName ? inputIssueText(nameIssue, CM) : undefined}
+        />
+      </div>
+
+      <div className="pt-2 flex flex-col gap-2">
+        <Checkbox
+          label={CM.forceDeleteBackupVolume}
+          description={CM.forceDeleteBackupVolumeDesc}
+          checked={forcedel}
+          onChange={(e) => setForcedel(e.target.checked)}
+        />
+        {forcedelWarning}
+      </div>
+    </div>
+  );
+
+  const review = (
+    <WizardReviewList
+      testId="rename-database-review"
+      rows={[
+        { key: 'database', label: CM.databaseName, value: selectedDatabase },
+        { key: 'new-name', label: CM.newDatabaseName, value: newDbName.trim() },
+        { key: 'forcedel', label: CM.forceDeleteBackupVolume, value: forcedel ? CM.yes : CM.no },
+      ]}
+    >
+      {downtimeHint}
+      {forcedelWarning}
+    </WizardReviewList>
+  );
+
+  const result = isSuccess ? (
+    <ModalStatusSuccess
+      title={CM.renameSuccessful}
+      message={CM.databaseRenamedMsg(renamedFromDb, newDbName.trim())}
+      onConfirm={handleClose}
+      confirmText={CM.ok}
+    >
+      <JobWarnings warnings={warnings} />
+    </ModalStatusSuccess>
+  ) : isError ? (
+    <ModalStatusError
+      title={CM.operationFailed}
+      error={error}
+      guidance={CM.renameDbGuidance}
+      onRetry={handleRename}
+      onCancel={handleClose}
+      retryText={CM.retryRename}
+      cancelText={CM.dismiss}
+    />
+  ) : null;
+
+  return (
+    <OperationWizard
+      onClose={handleClose}
+      title={{ input: CM.renameDatabase, running: CM.renamingDatabase, success: CM.renameComplete, error: CM.renameFailed }}
+      icon="drive_file_rename_outline"
+      maxWidth="640px"
+      testId="rename-database"
+      steps={[{ key: 'name', label: CM.newDatabaseName, icon: 'edit', content: nameStep, canNext: isFormValid }]}
+      review={{ content: review }}
+      phase={wizardPhase({ isLoading, isSuccess, isError })}
+      onRun={handleRename}
+      runLabel={CM.executeRename}
+      runIcon="drive_file_rename_outline"
+      runDisabled={!isFormValid}
+      runTestId="rename-database-execute-btn"
+      progress={(
         <ModalStatusLoading
           title={CM.updatingIdentity}
           subtitle={getCmsJobLoadingSubtitle(selectedDatabase, jobStatus, CM)}
           onBackground={() => { background(); handleClose(); }}
         />
-      </Modal>
-    );
-  }
-
-  /* ─── SUCCESS view ─── */
-  if (isSuccess) {
-    return (
-      <Modal isOpen title={CM.renameComplete} icon="drive_file_rename_outline" iconVariant="success" onClose={handleClose} maxWidth="640px">
-        <ModalStatusSuccess
-          title={CM.renameSuccessful}
-          message={CM.databaseRenamedMsg(renamedFromDb, newDbName.trim())}
-          onConfirm={handleClose}
-          confirmText={CM.ok}
-        >
-          <JobWarnings warnings={warnings} />
-        </ModalStatusSuccess>
-      </Modal>
-    );
-  }
-
-  /* ─── ERROR view ─── */
-  if (isError) {
-    return (
-      <Modal isOpen title={CM.renameFailed} icon="drive_file_rename_outline" iconVariant="danger" onClose={handleClose} maxWidth="640px">
-        <ModalStatusError
-          title={CM.operationFailed}
-          error={error}
-          guidance={CM.renameDbGuidance}
-          onRetry={handleRename}
-          onCancel={handleClose}
-          retryText={CM.retryRename}
-          cancelText={CM.dismiss}
-        />
-      </Modal>
-    );
-  }
-
-  /* ─── FORM view ─── */
-  return (
-    <Modal
-      isOpen={isRenameDatabaseModalOpen}
-      onClose={handleClose}
-      title={CM.renameDatabase}
-      icon="drive_file_rename_outline"
-      maxWidth="560px"
-      testId="rename-database"
-      onSubmit={handleRename}
-      submitDisabled={!isFormValid}
-      footer={
-        <div className="flex justify-end gap-3 w-full">
-          <Button data-testid="rename-database-cancel-btn" variant="secondary" onClick={handleClose}>{CM.cancel}</Button>
-          <Button
-            data-testid="rename-database-execute-btn"
-            variant="primary"
-            onClick={handleRename}
-            icon="drive_file_rename_outline"
-            disabled={!isFormValid}
-            className="min-w-[140px]"
-          >
-            {CM.executeRename}
-          </Button>
-        </div>
-      }
-    >
-      <div className="space-y-4 text-15 py-2">
-
-        {/* Downtime Warning */}
-        <div className="flex items-start gap-2 px-3 py-2.5 rounded-lg bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/20 text-14 text-amber-700 dark:text-amber-400">
-          <span className="material-symbols-outlined text-18 shrink-0 mt-0.5">warning</span>
-          <span>{CM.renameDowntimeHint}</span>
-        </div>
-
-        {/* New Database Name Row */}
-        <div className="grid grid-cols-[170px_1fr] items-center gap-4">
-          <label className="font-medium text-slate-700 dark:text-slate-200">
-            {CM.newDatabaseName}
-          </label>
-          <Input
-            data-testid="rename-database-new-name-input"
-            value={newDbName}
-            onChange={(e) => setNewDbName(e.target.value)}
-            placeholder={`${selectedDatabase}_v2`}
-            className="w-full"
-            autoFocus
-            error={newDbName ? inputIssueText(nameIssue, CM) : undefined}
-          />
-        </div>
-
-        {/* Force Delete Checkbox */}
-        <div className="pt-2 flex flex-col gap-2">
-          <Checkbox
-            label={CM.forceDeleteBackupVolume}
-            description={CM.forceDeleteBackupVolumeDesc}
-            checked={forcedel}
-            onChange={(e) => setForcedel(e.target.checked)}
-          />
-          {forcedel && (
-            <div className="flex items-start gap-2 px-3 py-2.5 rounded-lg bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/20 text-14 text-rose-700 dark:text-rose-400">
-              <span className="material-symbols-outlined text-18 shrink-0 mt-0.5">delete_forever</span>
-              <span>{CM.forceDeleteBackupVolumeWarning}</span>
-            </div>
-          )}
-        </div>
-      </div>
-    </Modal>
+      )}
+      result={result}
+      onBackToInput={resetAction}
+    />
   );
 }

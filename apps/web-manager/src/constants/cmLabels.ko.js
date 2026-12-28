@@ -268,6 +268,9 @@ export const CM_KO = {
   setPassword: '비밀번호 설정',
   back: '이전',
   next: '다음',
+  wizardReview: '확인',
+  wizardProgress: '진행',
+  wizardBackToInput: '설정으로 돌아가기',
   finish: '완료',
 
   unloadDatabaseMsg: '선택한 데이터베이스를 언로드합니다.',

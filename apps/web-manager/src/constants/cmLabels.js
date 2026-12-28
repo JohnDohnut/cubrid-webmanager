@@ -234,6 +234,9 @@ export const CM = {
   setPassword: 'Set Password',
   back: 'Back',
   next: 'Next',
+  wizardReview: 'Review',
+  wizardProgress: 'Progress',
+  wizardBackToInput: 'Back to the settings',
   finish: 'Finish',
 
   // Unload Database (unloaddb)
