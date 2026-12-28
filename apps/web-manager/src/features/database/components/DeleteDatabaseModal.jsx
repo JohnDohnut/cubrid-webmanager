@@ -11,8 +11,9 @@ import { JobWarnings } from '../../../infrastructure/cmsJob/JobWarnings';
 import { getCmsJobLoadingSubtitle } from '../../../infrastructure/cmsJob/cmsJobUi';
 
 import { Icon } from '../../../components/ds/foundation/Icon';
-import { Modal } from '../../../components/ds/layout/Modal';
-import { Button } from '../../../components/ds/foundation/Button';
+import { OperationWizard } from '../../../components/domain/wizard/OperationWizard';
+import { wizardPhase } from '../../../components/domain/wizard/wizardPhase';
+import { WizardReviewList } from '../../../components/domain/wizard/WizardReviewList';
 import { Input } from '../../../components/ds/forms/Input';
 import { Toggle } from '../../../components/ds/forms/Toggle';
 import { Typography } from '../../../components/ds/foundation/Typography';
@@ -62,7 +63,6 @@ export default function DeleteDatabaseModal() {
   // successful delete refreshes start-info, which clears selectedDatabase.
   const [deletingDb, setDeletingDb] = useState('');
 
-  const [step, setStep] = useState(1); // 1: Review, 2: Auth
   const [deleteBackup, setDeleteBackup] = useState(false);
   const [volumeInfo, setVolumeInfo] = useState([]);
   const [fetchingVolumes, setFetchingVolumes] = useState(false);
@@ -73,7 +73,6 @@ export default function DeleteDatabaseModal() {
   // and re-running this then would reset the success view to the form.
   useResetEffect(({ selectedDatabase, selectedHostUid }) => {
     if (isDeleteDBModalOpen && selectedDatabase && selectedHostUid) {
-      setStep(1);
       setDbId('dba');
       setPassword('');
       setDeleteBackup(false);
@@ -123,12 +122,7 @@ export default function DeleteDatabaseModal() {
 
   if (!isDeleteDBModalOpen) return null;
 
-  const handleConfirm = async () => {
-    if (step === 1) { 
-      setStep(2); 
-      return; 
-    }
-
+  const handleDelete = async () => {
     startAction();
     setJobStatus(null);
     const hostUid = selectedHostUid;
@@ -180,91 +174,7 @@ export default function DeleteDatabaseModal() {
   const getTypeStyle = (type) =>
     typeColors[type] || 'text-slate-400 bg-slate-100 dark:bg-white/5 border-slate-200 dark:border-white/10';
 
-  /* ─── LOADING view ─── */
-  // The job can be left running in the background once it is submitted;
-  // before that, the loading view is the DBA login.
-  if (isLoading) {
-    return (
-      <Modal isOpen title={CM.dbaConfirm} icon="delete_forever" onClose={handleClose} maxWidth="440px" showCloseButton={false} testId="delete-database">
-        <ModalStatusLoading
-          title={CM.deletingDatabase}
-          subtitle={getCmsJobLoadingSubtitle(deletingDb, jobStatus, CM)}
-          variant="danger"
-          onBackground={jobStatus ? () => { background(); handleClose(); } : undefined}
-        />
-      </Modal>
-    );
-  }
-
-  /* ─── SUCCESS view ─── */
-  if (isSuccess) {
-    return (
-      <Modal isOpen title={CM.deleteSuccessful} icon="delete_forever" iconVariant="success" onClose={handleClose} maxWidth="440px" testId="delete-database">
-        <ModalStatusSuccess
-          title={CM.success}
-          message={deletingDb}
-          onConfirm={handleClose}
-          confirmText={CM.ok}
-        >
-          <JobWarnings warnings={warnings} />
-        </ModalStatusSuccess>
-      </Modal>
-    );
-  }
-
-  /* ─── ERROR view ─── */
-  if (isError) {
-    return (
-      <Modal isOpen title={CM.executionError} icon="delete_forever" iconVariant="danger" onClose={resetAction} maxWidth="440px" testId="delete-database">
-        <ModalStatusError
-          title={CM.failure}
-          error={error}
-          guidance={CM.deleteDbGuidance}
-          onRetry={step === 2 ? handleConfirm : undefined}
-          onCancel={resetAction}
-          retryText={CM.retry}
-          cancelText={CM.dismiss}
-        />
-      </Modal>
-    );
-  }
-
-  /* ─── FORM view ─── */
-  return (
-    <Modal
-      isOpen={isDeleteDBModalOpen}
-      onClose={handleClose}
-      title={step === 1 ? CM.deleteDatabase : CM.dbaConfirm}
-      subtitle={step === 1 ? CM.deleteDatabaseConfirm : CM.dbaConfirm}
-      icon="delete_forever"
-      iconVariant="danger"
-      maxWidth={step === 1 ? '600px' : '440px'}
-      testId="delete-database"
-      footer={
-        <div className="flex w-full items-center justify-between">
-          <div className="flex-1">
-            {step === 2 && (
-              <Button variant="ghost" onClick={() => setStep(1)}>
-                {CM.backBtn}
-              </Button>
-            )}
-          </div>
-          <div className="flex items-center gap-2.5">
-            <Button data-testid="delete-database-cancel-btn" variant="ghost" onClick={handleClose}>{CM.cancel}</Button>
-            <Button
-              data-testid="delete-database-confirm-btn"
-              variant="danger"
-              onClick={handleConfirm}
-              icon={step === 1 ? 'arrow_forward' : 'delete_forever'}
-              className="whitespace-nowrap"
-            >
-              {step === 1 ? CM.proceedBtn : CM.confirmDelete}
-            </Button>
-          </div>
-        </div>
-      }
-    >
-      {step === 1 ? (
+  const targetStep = (
         <div className="space-y-4 animate-in fade-in duration-200">
           <div>
             <SectionHeader title={CM.targetSelection} icon="database" badge={CM.permanent} />
@@ -355,7 +265,18 @@ export default function DeleteDatabaseModal() {
             </div>
           </div>
         </div>
-      ) : (
+  );
+
+  const authStep = (
+    <div className="space-y-5">
+      <WizardReviewList
+        testId="delete-database-review"
+        rows={[
+          { key: 'database', label: CM.databaseName, value: selectedDatabase },
+          { key: 'volumes', label: CM.volumesToDelete, value: volumeInfo.length > 0 ? CM.assetsCountLabel(volumeInfo.length) : null },
+          { key: 'delbackup', label: CM.purgeLinkedBackups, value: deleteBackup ? CM.yes : CM.no },
+        ]}
+      />
         <div className="space-y-5 py-2 animate-in fade-in duration-200 max-w-[400px] mx-auto">
           <InfoBanner title={CM.authorizationPointTitle}>
             {CM.confirmCredentialsToDeleteDesc(selectedDatabase)}
@@ -377,7 +298,6 @@ export default function DeleteDatabaseModal() {
               label={CM.password}
               value={password}
               onChange={e => setPassword(e.target.value)}
-              onKeyDown={e => e.key === 'Enter' && handleConfirm()}
               placeholder="••••••••"
               icon="key"
             />
@@ -387,7 +307,60 @@ export default function DeleteDatabaseModal() {
             {CM.finalDeleteStepDesc}
           </Typography>
         </div>
+    </div>
+  );
+
+  const result = isSuccess ? (
+    <ModalStatusSuccess
+      title={CM.success}
+      message={deletingDb}
+      onConfirm={handleClose}
+      confirmText={CM.ok}
+    >
+      <JobWarnings warnings={warnings} />
+    </ModalStatusSuccess>
+  ) : isError ? (
+    <ModalStatusError
+      title={CM.failure}
+      error={error}
+      guidance={CM.deleteDbGuidance}
+      onRetry={handleDelete}
+      onCancel={handleClose}
+      retryText={CM.retry}
+      cancelText={CM.dismiss}
+    />
+  ) : null;
+
+  return (
+    <OperationWizard
+      onClose={handleClose}
+      title={{ input: CM.deleteDatabase, running: CM.dbaConfirm, success: CM.deleteSuccessful, error: CM.executionError }}
+      subtitle={CM.deleteDatabaseConfirm}
+      icon="delete_forever"
+      iconVariant={{ input: 'danger' }}
+      maxWidth="600px"
+      testId="delete-database"
+      steps={[{ key: 'target', label: CM.targetSelection, icon: 'database', content: targetStep }]}
+      review={{ label: CM.dbaConfirm, icon: 'admin_panel_settings', content: authStep }}
+      phase={wizardPhase({ isLoading, isSuccess, isError })}
+      onRun={handleDelete}
+      runLabel={CM.confirmDelete}
+      runIcon="delete_forever"
+      runVariant="danger"
+      closable={!isLoading}
+      cancelTestId="delete-database-cancel-btn"
+      nextTestId="delete-database-confirm-btn"
+      runTestId="delete-database-confirm-btn"
+      progress={(
+        <ModalStatusLoading
+          title={CM.deletingDatabase}
+          subtitle={getCmsJobLoadingSubtitle(deletingDb, jobStatus, CM)}
+          variant="danger"
+          onBackground={jobStatus ? () => { background(); handleClose(); } : undefined}
+        />
       )}
-    </Modal>
+      result={result}
+      onBackToInput={resetAction}
+    />
   );
 }

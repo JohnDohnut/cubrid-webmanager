@@ -48,14 +48,12 @@ const render = async () => {
   const store = configureStore({ reducer: Object.fromEntries(Object.entries(fixed).map(([key, value]) => [key, () => value])) });
   await act(async () => root.render(<Provider store={store}><ConfirmProvider><RestoreDatabaseModal /></ConfirmProvider></Provider>));
 };
-// Where the restore asks to be confirmed first, agree.
-const agree = async () => {
-  const button = document.querySelector('[data-testid="restore-database-confirm-confirm-btn"]');
-  if (button) await act(async () => button.click());
-};
+// Through the two input steps and the review, to the run.
 const runRestore = async () => {
+  for (let i = 0; i < 2; i++) {
+    await act(async () => container.querySelector('[data-testid="restore-database-wizard-next"]').click());
+  }
   await act(async () => container.querySelector('[data-testid="restore-database-execute-btn"]').click());
-  await agree();
 };
 
 describe('a failed restore', () => {
@@ -84,7 +82,6 @@ describe('a failed restore', () => {
     await render();
     await runRestore();
     await act(async () => container.querySelector('[data-testid="modal-status-retry-btn"]').click());
-    await agree();
     expect(mocks.submitRestore).toHaveBeenCalledTimes(2);
     expect(container.textContent).toContain('Database(demodb) is active state.');
     expect(container.textContent).not.toContain(CM.restoreOtherDbBackupGuidance[0]);

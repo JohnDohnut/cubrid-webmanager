@@ -217,7 +217,13 @@ describe('backup plan of an HA database', () => {
 });
 
 describe('backing up an HA database now', () => {
-  const run = () => container.querySelector('[data-testid="backup-database-run-btn"]');
+  // The settings step's Next: the run is behind it, on the review.
+  const run = () => container.querySelector('[data-testid="backup-database-wizard-next"]');
+  const setDir = (value) => act(async () => {
+    const dir = container.querySelector('[data-testid="backup-database-dir-input"]');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(dir, value);
+    dir.dispatchEvent(new Event('input', { bubbles: true }));
+  });
 
   it('is refused while it is stopped (CMS would back it up offline), with the reason', async () => {
     await render(<BackupDatabaseModal />, { running: false, ha: true });
@@ -235,12 +241,14 @@ describe('backing up an HA database now', () => {
 
   it('runs as before while it is running', async () => {
     await render(<BackupDatabaseModal />, { running: true, ha: true });
+    await setDir('/backup');
     expect(container.textContent).not.toContain('HA databases can only be backed up online');
     expect(run().disabled).toBe(false);
   });
 
   it('runs a stopped non-HA database as before', async () => {
     await render(<BackupDatabaseModal />, { running: false });
+    await setDir('/backup');
     expect(run().disabled).toBe(false);
   });
 });

@@ -21,14 +21,15 @@ vi.mock('../databaseSlice', () => {
     closeCreateDatabaseModal: () => ({ type: 'test/close' }),
     fetchCreateDatabaseInfo: () => () => settle(
       createInfo.fails ? Promise.reject(new Error('no answer'))
-        : createInfo.hold ? new Promise((resolve) => { createInfo.resolve = () => resolve({ default_db_dir: '/db' }); })
-          : Promise.resolve({ default_db_dir: '/db' })
+        : createInfo.hold ? new Promise((resolve) => { createInfo.resolve = () => resolve({ defaultDbDirectory: '/db' }); })
+          : Promise.resolve({ defaultDbDirectory: '/db' })
     ),
     fetchDatabaseStartInfo: () => () => settle(startInfo.fails ? Promise.reject(new Error('no answer')) : Promise.resolve({})),
   };
 });
 
 import { CmsJobProvider } from '../../../infrastructure/context/CmsJobContext';
+import { databaseJobApi } from '../databaseJobApi';
 import CreateDatabaseModal from './CreateDatabaseModal';
 
 let container;
@@ -213,4 +214,25 @@ it('names a volume whose name was emptied before the volume step is left', async
   await act(async () => next().click());
   await act(async () => container.querySelector('[data-testid="create-database-back-btn"]').click());
   expect(nameInput(0).value).toBe('newdb_data_001');
+});
+
+it('runs only from the review step, and goes back to the first step with the values kept after a failure', async () => {
+  databaseJobApi.submitCreate.mockRejectedValue(new Error('createdb failed'));
+  await render([]);
+  await typeName('newdb');
+  const stepState = (key) => container.querySelector(`[data-testid="create-database-wizard-steps-${key}"]`).dataset.state;
+  for (let i = 0; i < 4; i++) {
+    expect(container.querySelector('[data-testid="create-database-finish-btn"]')).toBeNull();
+    await act(async () => next().click());
+  }
+  expect(stepState('review')).toBe('current');
+  expect(databaseJobApi.submitCreate).not.toHaveBeenCalled();
+
+  await act(async () => container.querySelector('[data-testid="create-database-finish-btn"]').click());
+  expect(databaseJobApi.submitCreate).toHaveBeenCalledTimes(1);
+  expect(stepState('result')).toBe('current');
+
+  await act(async () => container.querySelector('[data-testid="create-database-wizard-back-to-input"]').click());
+  expect(stepState('1')).toBe('current');
+  expect(pathOf('create-database-name-input')).toBe('newdb');
 });

@@ -85,51 +85,71 @@ const checkboxLabelled = (text) => [...document.querySelectorAll('label')]
   .find((label) => label.textContent.includes(text))
   .querySelector('input[type="checkbox"]');
 
-it('asks for confirmation, naming the database, before it starts a restore', async () => {
-  await click(byTestId('restore-database-execute-btn'));
+const toReview = async () => {
+  await click(byTestId('restore-database-wizard-next'));
+  await click(byTestId('restore-database-wizard-next'));
+};
 
-  const dialog = byTestId('restore-database-confirm-modal');
-  expect(dialog).not.toBeNull();
-  expect(dialog.textContent).toContain(CM.restoreConfirmTitle('demodb'));
-  expect(dialog.textContent).toContain(CM.restoreConfirmOverwrite('demodb'));
-  expect(dialog.textContent).toContain(CM.restoreConfirmBackupFromInfo);
-  expect(dialog.textContent).toContain(CM.backupTimeLabel);
+it('shows what the restore will overwrite, naming the database, on the review before it starts', async () => {
+  expect(byTestId('restore-database-execute-btn')).toBeNull();
+  await toReview();
+  const review = byTestId('restore-database-review');
+  expect(review).not.toBeNull();
+  expect(review.textContent).toContain(CM.restoreConfirmTitle('demodb'));
+  expect(review.textContent).toContain(CM.restoreConfirmOverwrite('demodb'));
+  expect(byTestId('restore-database-review-backup').textContent).toBe(CM.restoreConfirmBackupFromInfo);
+  expect(byTestId('restore-database-review-restore-to').textContent).toBe(CM.backupTimeLabel);
   expect(mocks.submitRestore).not.toHaveBeenCalled();
 });
 
-it('starts nothing when the confirmation is cancelled', async () => {
-  await click(byTestId('restore-database-execute-btn'));
-  await click(byTestId('restore-database-confirm-cancel-btn'));
-
-  expect(byTestId('restore-database-confirm-modal')).toBeNull();
-  expect(byTestId('restore-database-execute-btn')).not.toBeNull();
+it('starts nothing when the user goes back from the review', async () => {
+  await toReview();
+  await click(byTestId('restore-database-wizard-back'));
+  expect(byTestId('restore-database-review')).toBeNull();
+  expect(byTestId('restore-database-execute-btn')).toBeNull();
   expect(mocks.submitRestore).not.toHaveBeenCalled();
 });
 
-it('submits the restore once the user confirms', async () => {
+it('submits the restore from the review', async () => {
+  await toReview();
   await click(byTestId('restore-database-execute-btn'));
-  await click(byTestId('restore-database-confirm-confirm-btn'));
-
   expect(mocks.submitRestore).toHaveBeenCalledTimes(1);
   expect(mocks.submitRestore).toHaveBeenCalledWith('host-1', 'demodb', {
     date: 'backuptime', level: '0', partial: 'n', pathname: 'none', recoverypath: 'none',
   });
 });
 
-it('shows the picked backup and restore time in the confirmation, and sends the same values', async () => {
+it('shows the picked backup and restore time on the review, and sends the same values', async () => {
   await click(checkboxLabelled(CM.selectBackupInfoLabel));
   await click(document.querySelector('input[name="manualBackupLevel"][value="1"]'));
   await click(document.querySelector('input[name="recoveryTimeType"][value="specificTime"]'));
+  await toReview();
+  expect(byTestId('restore-database-review-backup').textContent).toBe('L1 · /backup/demodb');
+  expect(byTestId('restore-database-review-restore-to').textContent).toBe('2026-03-15 10:30');
+
   await click(byTestId('restore-database-execute-btn'));
-
-  const dialog = byTestId('restore-database-confirm-modal');
-  expect(dialog.textContent).toContain('L1 · /backup/demodb');
-  expect(dialog.textContent).toContain('2026-03-15 10:30');
-  expect(dialog.textContent).not.toContain(CM.restoreConfirmBackupFromInfo);
-  expect(dialog.textContent).not.toContain(CM.backupTimeLabel);
-
-  await click(byTestId('restore-database-confirm-confirm-btn'));
   expect(mocks.submitRestore).toHaveBeenCalledWith('host-1', 'demodb', {
     date: '15-03-2026:10:30:00', level: '1', partial: 'n', pathname: '/backup/demodb', recoverypath: 'none',
   });
+});
+
+it('holds the recovery path step until a path is given when the path is to change', async () => {
+  await click(byTestId('restore-database-wizard-next'));
+  await click(checkboxLabelled(CM.changeRestorePathLabel));
+  const pathInput = document.querySelector('input[placeholder="' + CM.recoveryPathPlaceholder + '"]');
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(pathInput, '');
+    pathInput.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  expect(byTestId('restore-database-wizard-next').disabled).toBe(true);
+  expect(document.body.textContent).toContain(CM.errRecoveryPath);
+
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(pathInput, '/restore/demodb');
+    pathInput.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await click(byTestId('restore-database-wizard-next'));
+  expect(byTestId('restore-database-review-recovery-path').textContent).toBe('/restore/demodb');
+  await click(byTestId('restore-database-execute-btn'));
+  expect(mocks.submitRestore).toHaveBeenCalledWith('host-1', 'demodb', expect.objectContaining({ recoverypath: '/restore/demodb' }));
 });

@@ -7,11 +7,12 @@ vi.mock('./databaseApi', () => ({
     getQueryPlan: vi.fn(),
     getLockInfo: vi.fn(),
     getTransactionInfo: vi.fn(),
+    getCreateInfo: vi.fn(),
   },
 }));
 
 import { databaseApi } from './databaseApi';
-import reducer, { fetchBackupSchedule, fetchQueryPlan, fetchLockInfo, fetchTransactionInfo } from './databaseOperationSlice';
+import reducer, { fetchBackupSchedule, fetchQueryPlan, fetchLockInfo, fetchTransactionInfo, fetchCreateDatabaseInfo } from './databaseOperationSlice';
 
 const HOST = 'host1';
 const DB = 'demodb';
@@ -76,5 +77,20 @@ describe('lock and transaction info of a same-named database on two hosts', () =
     expect(op(store).lockInfo['hostB:demodb']).toEqual({ from: 'hostB' });
     expect(op(store).transactionInfo['hostA:demodb']).toEqual({ from: 'hostA' });
     expect(op(store).transactionInfo['hostB:demodb']).toEqual({ from: 'hostB' });
+  });
+});
+
+describe('create database info', () => {
+  it("reads the host's default database folder through the API's create-info call", async () => {
+    const actual = await vi.importActual('./databaseApi');
+    expect(typeof actual.databaseApi.getCreateInfo).toBe('function');
+    databaseApi.getCreateInfo.mockResolvedValue({ defaultDbDirectory: '/home/cubrid/databases' });
+    const store = makeStore();
+
+    const data = await store.dispatch(fetchCreateDatabaseInfo({ hostUid: HOST })).unwrap();
+
+    expect(databaseApi.getCreateInfo).toHaveBeenCalledWith(HOST);
+    expect(data.defaultDbDirectory).toBe('/home/cubrid/databases');
+    expect(op(store).createDatabaseInfo).toEqual({ defaultDbDirectory: '/home/cubrid/databases' });
   });
 });

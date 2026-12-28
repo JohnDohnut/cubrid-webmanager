@@ -9,8 +9,9 @@ import { useCmsJob } from '../../../infrastructure/hooks/useCmsJob';
 import { getCmsJobLoadingSubtitle } from '../../../infrastructure/cmsJob/cmsJobUi';
 
 import { Icon } from '../../../components/ds/foundation/Icon';
-import { Modal } from '../../../components/ds/layout/Modal';
-import { Button } from '../../../components/ds/foundation/Button';
+import { OperationWizard } from '../../../components/domain/wizard/OperationWizard';
+import { wizardPhase } from '../../../components/domain/wizard/wizardPhase';
+import { WizardReviewList } from '../../../components/domain/wizard/WizardReviewList';
 import { Input } from '../../../components/ds/forms/Input';
 import { Toggle } from '../../../components/ds/forms/Toggle';
 import { Checkbox } from '../../../components/ds/forms/Checkbox';
@@ -34,7 +35,6 @@ import { DatePicker } from '../../../components/ds/forms/DatePicker';
 import { TimePicker } from '../../../components/ds/forms/TimePicker';
 import { RESTORE_YEAR_MIN } from '@api-interfaces';
 import { useResetEffect } from '../../../infrastructure/hooks/useResetEffect';
-import { useConfirm } from '../../../infrastructure/hooks/useConfirm';
 
 // view states
 const VIEW_FORM    = 'form';
@@ -123,7 +123,6 @@ const NO_BACKUP_DATA = {};
 export default function RestoreDatabaseModal() {
   const CM = useCM();
   const dispatch = useDispatch();
-  const confirm = useConfirm();
   const { isRestoreDatabaseModalOpen } = useSelector((state) => state.databaseUI, shallowEqual);
   const { selectedDatabase, databasesByHost } = useSelector((state) => state.database, shallowEqual);
   const {
@@ -383,8 +382,9 @@ export default function RestoreDatabaseModal() {
     }));
   };
 
-  const handleRestore = async () => {
-    setIsOtherDbBackup(false);
+  // What the restore will send, or why it cannot run (the same checks as
+  // validationError, at run time).
+  const restorePlan = () => {
     let levelVal;
     let pathnameVal = '';
     let backupDate = null;
@@ -400,10 +400,9 @@ export default function RestoreDatabaseModal() {
       }
 
       if (!pathnameVal) {
-        if (levelVal === '0') endError(CM.errLevel0File);
-        else if (levelVal === '1') endError(CM.errLevel1File);
-        else endError(CM.errLevel2File);
-        return;
+        if (levelVal === '0') return { error: CM.errLevel0File };
+        if (levelVal === '1') return { error: CM.errLevel1File };
+        return { error: CM.errLevel2File };
       }
 
       // Check backup date for point-in-time recovery verification
@@ -444,52 +443,33 @@ export default function RestoreDatabaseModal() {
     if (formData.selectRecoveryDateTime) {
       if (formData.recoveryTimeType === 'specificTime') {
         if (!formData.restoreDateOnly || !formData.restoreTimeOnly) {
-          endError(CM.restoreDateRequired);
-          return;
+          return { error: CM.restoreDateRequired };
         }
         
         const combinedDateTime = formData.restoreDateOnly + 'T' + formData.restoreTimeOnly;
         if (backupDate && new Date(combinedDateTime) < backupDate) {
-          endError(CM.restoreDateBeforeBackup);
-          return;
+          return { error: CM.restoreDateBeforeBackup };
         }
         dateParam = formatCmsDate(combinedDateTime);
       }
     }
 
     if (formData.changeRestorePath && !formData.recoveryPath) {
-      endError(CM.errRecoveryPath);
-      return;
+      return { error: CM.errRecoveryPath };
     }
     const recoverypathParam = formData.changeRestorePath ? formData.recoveryPath : 'none';
     const partialParam = formData.isPartial ? 'y' : 'n';
+    return { levelVal, pathnameVal, dateParam, recoverypathParam, partialParam };
+  };
+  const plan = restorePlan();
 
-    // A restore overwrites the database and can't be undone: confirm first.
-    const accepted = await confirm({
-      title: CM.restoreConfirmTitle(selectedDatabase),
-      description: (
-        <>
-          <span className="block">{CM.restoreConfirmOverwrite(selectedDatabase)}</span>
-          <span className="block mt-3">
-            <span className="font-semibold">{CM.restoreConfirmBackup}:</span>{' '}
-            {formData.selectBackupFilePath ? (
-              <span className="font-mono break-all">{`L${levelVal} · ${pathnameVal}`}</span>
-            ) : (
-              CM.restoreConfirmBackupFromInfo
-            )}
-          </span>
-          <span className="block">
-            <span className="font-semibold">{CM.restoreConfirmRestoreTo}:</span>{' '}
-            {dateParam === 'backuptime' ? CM.backupTimeLabel : `${formData.restoreDateOnly} ${formData.restoreTimeOnly}`}
-          </span>
-        </>
-      ),
-      confirmLabel: CM.executeRestore,
-      variant: 'danger',
-      testId: 'restore-database-confirm',
-    });
-    if (!accepted) return;
-
+  const handleRestore = async () => {
+    setIsOtherDbBackup(false);
+    if (plan.error) {
+      endError(plan.error);
+      return;
+    }
+    const { levelVal, pathnameVal, dateParam, recoverypathParam, partialParam } = plan;
     startAction();
     try {
       const payload = {
@@ -514,92 +494,20 @@ export default function RestoreDatabaseModal() {
 
   const handleClose = () => dispatch(closeRestoreDatabaseModal());
 
-  /* ─── LOADING view ─── */
-  if (isLoading) {
-    return (
-      <Modal isOpen title={CM.restoringDatabase} icon="settings_backup_restore" onClose={handleClose} maxWidth="600px" iconVariant="danger">
-        <ModalStatusLoading
-          title={CM.reconstructingInstance}
-          subtitle={getCmsJobLoadingSubtitle(selectedDatabase, jobStatus, CM)}
-          variant="danger"
-          onBackground={() => { background(); handleClose(); }}
-        />
-      </Modal>
-    );
-  }
+  // Step 1 holds the restore point; step 2 the recovery path. validationError
+  // is the first problem in that order, so a recovery path one is step 2's.
+  const recoveryPathError = formData.changeRestorePath && !formData.recoveryPath ? CM.errRecoveryPath : null;
+  const pointError = validationError === recoveryPathError ? null : validationError;
+  const errorBanner = (message) => message && (
+    <div className="mb-2 p-2.5 bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-13 rounded-xl flex items-center gap-2 animate-in fade-in duration-200">
+      <Icon name="error" size="15px" className="shrink-0" />
+      <span className="font-medium">{message}</span>
+    </div>
+  );
 
-  /* ─── SUCCESS view ─── */
-  if (isSuccess) {
-    return (
-      <Modal isOpen title={CM.restoreSuccessful} icon="settings_backup_restore" iconVariant="success" onClose={handleClose} maxWidth="600px">
-        <ModalStatusSuccess 
-          title={CM.restoreCompleted}
-          message={selectedDatabase}
-          onConfirm={handleClose}
-          confirmText={CM.close}
-        />
-      </Modal>
-    );
-  }
-
-  /* ─── ERROR view ─── */
-  if (isError) {
-    return (
-      <Modal isOpen title={CM.restoreFailed} icon="restore" iconVariant="danger" onClose={resetAction} maxWidth="900px">
-        <ModalStatusError
-          title={CM.restoreFailed}
-          message={actionError}
-          guidance={isOtherDbBackup ? CM.restoreOtherDbBackupGuidance : undefined}
-          onRetry={handleRestore}
-          onCancel={resetAction}
-          retryText={CM.retryRecovery}
-          cancelText={CM.dismiss}
-        />
-      </Modal>
-    );
-  }
-
-  /* ─── FORM view ─── */
-  return (
-    <Modal
-      isOpen={isRestoreDatabaseModalOpen}
-      onClose={handleClose}
-      title={CM.restoreDatabase}
-      subtitle={CM.restoreSubtitle}
-      icon="settings_backup_restore"
-      maxWidth="680px"
-      testId="restore-database"
-      onSubmit={handleRestore}
-      submitDisabled={isExecuteDisabled}
-      footer={
-        <div className="flex items-center justify-between w-full gap-3">
-          <div className="flex items-center gap-2 text-12 text-slate-400 font-medium">
-            <Icon name="info" size="13px" weight={300} />
-            <span>{CM.databaseMustBeStopped}</span>
-          </div>
-          <div className="flex items-center gap-3">
-            <Button data-testid="restore-database-cancel-btn" variant="secondary" onClick={handleClose}>{CM.cancel}</Button>
-            <Button
-              data-testid="restore-database-execute-btn"
-              variant="primary"
-              onClick={handleRestore}
-              icon="settings_backup_restore"
-              disabled={isExecuteDisabled}
-              className="px-6 min-w-[150px]"
-            >
-              {CM.executeRestore}
-            </Button>
-          </div>
-        </div>
-      }
-    >
+  const pointStep = (
       <div className="space-y-4 pb-2 text-left">
-        {validationError && (
-          <div className="mb-2 p-2.5 bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-13 rounded-xl flex items-center gap-2 animate-in fade-in duration-200">
-            <Icon name="error" size="15px" className="shrink-0" />
-            <span className="font-medium">{validationError}</span>
-          </div>
-        )}
+        {errorBanner(pointError)}
 
         {/* ── Database Name Group ── */}
         <CaDialogGroup title={CM.grpDbName}>
@@ -740,6 +648,13 @@ export default function RestoreDatabaseModal() {
         </CaDialogFieldGrid>
       </CaDialogGroup>
 
+      </div>
+  );
+
+  const optionsStep = (
+      <div className="space-y-4 pb-2 text-left">
+        {errorBanner(recoveryPathError)}
+
       {/* ── Recovery Path Group ── */}
       {(() => {
         const defaultDir = currentDb?.dbdir || allBackups.find(b => b.recoverypath)?.recoverypath || '';
@@ -788,8 +703,91 @@ export default function RestoreDatabaseModal() {
 
 
     </div>
-
-    </Modal>
   );
 
+  const review = (
+    <WizardReviewList
+      testId="restore-database-review"
+      rows={[
+        { key: 'database', label: CM.lblDbNameRestore, value: selectedDatabase },
+        {
+          key: 'backup',
+          label: CM.restoreConfirmBackup,
+          value: formData.selectBackupFilePath
+            ? <span className="font-mono">{`L${plan.levelVal} · ${plan.pathnameVal}`}</span>
+            : CM.restoreConfirmBackupFromInfo,
+        },
+        {
+          key: 'restore-to',
+          label: CM.restoreConfirmRestoreTo,
+          value: plan.dateParam === 'backuptime' ? CM.backupTimeLabel : `${formData.restoreDateOnly} ${formData.restoreTimeOnly}`,
+        },
+        { key: 'recovery-path', label: CM.grpDbPath, value: formData.changeRestorePath ? formData.recoveryPath : null },
+        { key: 'partial', label: CM.performPartialRecovery, value: formData.isPartial ? CM.yes : CM.no },
+      ]}
+    >
+      {errorBanner(plan.error)}
+      <InfoBanner variant="danger" title={CM.restoreConfirmTitle(selectedDatabase)} icon="warning">
+        {CM.restoreConfirmOverwrite(selectedDatabase)}
+      </InfoBanner>
+      <div className="flex items-center gap-2 text-12 text-slate-400 font-medium">
+        <Icon name="info" size="13px" weight={300} />
+        <span>{CM.databaseMustBeStopped}</span>
+      </div>
+    </WizardReviewList>
+  );
+
+  const result = isSuccess ? (
+    <ModalStatusSuccess
+      title={CM.restoreCompleted}
+      message={selectedDatabase}
+      onConfirm={handleClose}
+      confirmText={CM.close}
+    />
+  ) : isError ? (
+    <ModalStatusError
+      title={CM.restoreFailed}
+      message={actionError}
+      guidance={isOtherDbBackup ? CM.restoreOtherDbBackupGuidance : undefined}
+      onRetry={handleRestore}
+      onCancel={handleClose}
+      retryText={CM.retryRecovery}
+      cancelText={CM.dismiss}
+    />
+  ) : null;
+
+  return (
+    <OperationWizard
+      onClose={handleClose}
+      title={{ input: CM.restoreDatabase, running: CM.restoringDatabase, success: CM.restoreSuccessful, error: CM.restoreFailed }}
+      subtitle={CM.restoreSubtitle}
+      icon={{ input: 'settings_backup_restore', error: 'restore' }}
+      iconVariant={{ running: 'danger' }}
+      maxWidth="680px"
+      testId="restore-database"
+      steps={[
+        { key: 'point', label: CM.grpRestoredData, icon: 'history', content: pointStep, canNext: !pointError },
+        { key: 'options', label: CM.grpDbPath, icon: 'drive_file_move', content: optionsStep, canNext: !recoveryPathError },
+      ]}
+      review={{ content: review }}
+      phase={wizardPhase({ isLoading, isSuccess, isError })}
+      onRun={handleRestore}
+      runLabel={CM.executeRestore}
+      runIcon="settings_backup_restore"
+      runVariant="danger"
+      runDisabled={isExecuteDisabled}
+      cancelTestId="restore-database-cancel-btn"
+      runTestId="restore-database-execute-btn"
+      progress={(
+        <ModalStatusLoading
+          title={CM.reconstructingInstance}
+          subtitle={getCmsJobLoadingSubtitle(selectedDatabase, jobStatus, CM)}
+          variant="danger"
+          onBackground={() => { background(); handleClose(); }}
+        />
+      )}
+      result={result}
+      onBackToInput={resetAction}
+    />
+  );
 }

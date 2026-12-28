@@ -7,13 +7,14 @@ import { useCmsJobs } from '../../../infrastructure/hooks/useCmsJobs';
 import { getCmsJobLoadingSubtitle } from '../../../infrastructure/cmsJob/cmsJobUi';
 import { deriveBackupDir } from '../backupPathUtils';
 
-import { Modal } from '../../../components/ds/layout/Modal';
+import { OperationWizard } from '../../../components/domain/wizard/OperationWizard';
+import { wizardPhase } from '../../../components/domain/wizard/wizardPhase';
+import { WizardReviewList } from '../../../components/domain/wizard/WizardReviewList';
 import { CaDialogField,
   CaDialogFieldGrid,
   CaDialogTable,
   CaDialogTabs,
 } from '../../../components/ds/layout/CaDialogLayout';
-import { Button } from '../../../components/ds/foundation/Button';
 import { Input } from '../../../components/ds/forms/Input';
 import { BACKUP_THREAD_COUNT_MIN, checkIntInRange } from '@api-interfaces';
 import { inputIssueText } from '../inputIssueText';
@@ -381,66 +382,75 @@ export default function BackupDatabaseModal() {
     { id: TAB_HISTORY, label: CM.backupHistoryInformation, content: backupHistoryContent },
   ];
 
-  if (isLoading) {
-    return (
-      <Modal isOpen title={CM.backupDatabase} icon="backup" onClose={handleClose} maxWidth="720px">
+  const yesNo = (on) => (on ? CM.yes : CM.no);
+  const review = (
+    <WizardReviewList
+      testId="backup-database-review"
+      rows={[
+        { key: 'database', label: CM.backupDatabaseNameLabel, value: selectedDatabase },
+        { key: 'level', label: CM.backupLevel, value: backupKind },
+        { key: 'dir', label: CM.backupDirectory, value: formData.backupDir },
+        { key: 'threads', label: CM.parallelThreads, value: formData.parallelBackup },
+        ...flags.map((opt) => ({ key: opt.field, label: opt.label, value: yesNo(formData[opt.field]) })),
+      ]}
+    >
+      {existingBackupAtLevel && (
+        <InfoBanner variant="danger" title={CM.warning} icon="warning">
+          {CM.existingBackupWarningMsg(formData.backupLevel)}
+        </InfoBanner>
+      )}
+    </WizardReviewList>
+  );
+
+  const result = isSuccess ? (
+    <ModalStatusSuccess
+      title={false}
+      message={backupWrittenMsg}
+      onConfirm={handleClose}
+      confirmText={CM.ok}
+    />
+  ) : isError ? (
+    <ModalStatusError
+      title={CM.operationInterrupted}
+      error={error}
+      guidance={CM.backupDbGuidance}
+      onRetry={handleBackup}
+      onCancel={handleClose}
+      retryText={CM.retryBackup}
+      cancelText={CM.dismiss}
+    />
+  ) : null;
+
+  return (
+    <OperationWizard
+      onClose={handleClose}
+      title={{ input: CM.backupDatabase, running: CM.backupDatabase, success: CM.backupCompleted, error: CM.backupFailed }}
+      icon="backup"
+      maxWidth="720px"
+      testId="backup-database"
+      steps={[{
+        key: 'settings',
+        label: CM.backupInformation,
+        icon: 'tune',
+        content: <CaDialogTabs tabs={tabs} activeTab={activeTab} onChange={setActiveTab} />,
+        canNext: !threadsIssue && !haStoppedIssue && formData.backupDir.trim() !== '',
+      }]}
+      review={{ content: review }}
+      phase={wizardPhase({ isLoading, isSuccess, isError })}
+      onRun={handleBackup}
+      runLabel={CM.backup}
+      runIcon="play_circle"
+      runDisabled={Boolean(threadsIssue || haStoppedIssue)}
+      runTestId="backup-database-run-btn"
+      progress={(
         <ModalStatusLoading
           title={CM.snapshotInProgress}
           subtitle={getCmsJobLoadingSubtitle(selectedDatabase, jobStatus, CM)}
           onBackground={handleClose}
         />
-      </Modal>
-    );
-  }
-
-  if (isSuccess) {
-    return (
-      <Modal isOpen title={CM.backupCompleted} icon="backup" iconVariant="success" onClose={handleClose} maxWidth="720px">
-        <ModalStatusSuccess 
-          title={false}
-          message={backupWrittenMsg}
-          onConfirm={handleClose}
-          confirmText={CM.ok}
-        />
-      </Modal>
-    );
-  }
-
-  if (isError) {
-    return (
-      <Modal isOpen title={CM.backupFailed} icon="backup" iconVariant="danger" onClose={resetAction} maxWidth="720px">
-        <ModalStatusError
-          title={CM.operationInterrupted}
-          error={error}
-          guidance={CM.backupDbGuidance}
-          onRetry={handleBackup}
-          onCancel={resetAction}
-          retryText={CM.retryBackup}
-          cancelText={CM.dismiss}
-        />
-      </Modal>
-    );
-  }
-
-  return (
-    <Modal
-      isOpen={isBackupDatabaseModalOpen}
-      onClose={handleClose}
-      title={CM.backupDatabase}
-      icon="backup"
-      maxWidth="720px"
-      testId="backup-database"
-      onSubmit={handleBackup}
-      footer={
-        <div className="flex justify-end gap-3 w-full">
-          <Button data-testid="backup-database-cancel-btn" variant="secondary" onClick={handleClose}>{CM.cancel}</Button>
-          <Button data-testid="backup-database-run-btn" variant="primary" onClick={handleBackup} disabled={Boolean(threadsIssue || haStoppedIssue)} icon="play_circle" className="min-w-[140px]">
-            {CM.ok}
-          </Button>
-        </div>
-      }
-    >
-      <CaDialogTabs tabs={tabs} activeTab={activeTab} onChange={setActiveTab} />
-    </Modal>
+      )}
+      result={result}
+      onBackToInput={resetAction}
+    />
   );
 }

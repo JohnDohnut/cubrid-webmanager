@@ -139,3 +139,38 @@ it('reads the phase from an action state', () => {
   expect(wizardPhase({ isSuccess: true })).toBe('success');
   expect(wizardPhase({ isError: true })).toBe('error');
 });
+
+it('shows the current step blocked reason at the footer, and hides the X in the phases the caller says', async () => {
+  const BLOCKED = 'Fill in the name';
+  await act(async () => root.render(
+    <Provider store={store}>
+      <OperationWizard
+        onClose={() => {}}
+        title={TITLE}
+        testId="op-wizard"
+        steps={[{ key: 'a', label: LABEL_A, icon: 'looks_one', content: <div />, canNext: false, blockedReason: <span data-testid="why">{BLOCKED}</span> }]}
+        review={{ content: <div /> }}
+        phase="running"
+        closable={{ running: false }}
+        runLabel={RUN_LABEL}
+        progress={<div data-testid="progress" />}
+      />
+    </Provider>
+  ));
+  expect(byTestId('op-wizard-modal-close')).toBeNull();
+  await act(async () => root.render(
+    <Provider store={store}>
+      <OperationWizard
+        onClose={() => {}}
+        title={TITLE}
+        testId="op-wizard"
+        steps={[{ key: 'a', label: LABEL_A, icon: 'looks_one', content: <div />, canNext: false, blockedReason: <span data-testid="why">{BLOCKED}</span> }]}
+        review={{ content: <div /> }}
+        closable={{ running: false }}
+        runLabel={RUN_LABEL}
+      />
+    </Provider>
+  ));
+  expect(byTestId('op-wizard-modal-close')).not.toBeNull();
+  expect(byTestId('why').textContent).toBe(BLOCKED);
+});

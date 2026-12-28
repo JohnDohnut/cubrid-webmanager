@@ -50,7 +50,7 @@ export const fetchCreateDatabaseInfo = createAsyncThunk(
   'database/fetchCreateDatabaseInfo',
   async ({ hostUid }, { rejectWithValue }) => {
     try {
-      const response = await databaseApi.getCreateDatabaseInfo(hostUid);
+      const response = await databaseApi.getCreateInfo(hostUid);
       return response;
     } catch (err) {
       return rejectWithValue(requestErrorText(err));

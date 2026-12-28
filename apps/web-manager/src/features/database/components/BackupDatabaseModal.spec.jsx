@@ -58,7 +58,11 @@ afterEach(async () => {
 });
 
 const render = () => act(async () => root.render(<Provider store={store}><BackupDatabaseModal /></Provider>));
-const run = () => act(async () => container.querySelector('[data-testid="backup-database-run-btn"]').click());
+// Through the settings step and the review, to the run.
+const run = async () => {
+  await act(async () => container.querySelector('[data-testid="backup-database-wizard-next"]').click());
+  await act(async () => container.querySelector('[data-testid="backup-database-run-btn"]').click());
+};
 const setDir = (value) => act(async () => {
   const input = container.querySelector('[data-testid="backup-database-dir-input"]');
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value);
@@ -133,7 +137,7 @@ describe('a backup that ends after the modal was reopened for another database',
     await act(async () => finish({ jobId: 'job-1', jobStatus: 'succeeded' }));
     expect(mocks.dismissJobResult).not.toHaveBeenCalled();
     expect(container.textContent).not.toContain('was written to');
-    expect(container.querySelector('[data-testid="backup-database-run-btn"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="backup-database-wizard-next"]')).not.toBeNull();
   });
 
   it('leaves its failure to the job tray', async () => {
@@ -147,6 +151,19 @@ describe('a backup that ends after the modal was reopened for another database',
     await act(async () => fail(new Error('backupdb failed')));
     expect(mocks.dismissJobResult).not.toHaveBeenCalled();
     expect(container.textContent).not.toContain('Backup Failed');
-    expect(container.querySelector('[data-testid="backup-database-run-btn"]')).not.toBeNull();
+    expect(container.querySelector('[data-testid="backup-database-wizard-next"]')).not.toBeNull();
   });
+});
+
+it('holds Next until a backup folder is given, and shows the backup to run on the review', async () => {
+  await render();
+  await setDir('');
+  const nextBtn = () => container.querySelector('[data-testid="backup-database-wizard-next"]');
+  expect(nextBtn().disabled).toBe(true);
+  await setDir('/backup');
+  await act(async () => nextBtn().click());
+
+  expect(mocks.submitBackup).not.toHaveBeenCalled();
+  expect(container.querySelector('[data-testid="backup-database-review-dir"]').textContent).toBe('/backup');
+  expect(container.querySelector('[data-testid="backup-database-review-level"]').textContent).toBe('Full Backup');
 });
