@@ -405,7 +405,8 @@ export default function LoadDatabaseModal() {
   const validationError = sourceError ?? optionsError;
   const isFormValid = !isActive && !!formData.dbUsername && !validationError;
 
-  if (!isLoggedIn) {
+  // Only before a run: a load going on or ended keeps its progress and its result, whatever became of the login.
+  if (!isLoggedIn && !isLoading && !isSuccess && !isError) {
     return (
       <Modal
         isOpen={isLoadDBModalOpen}

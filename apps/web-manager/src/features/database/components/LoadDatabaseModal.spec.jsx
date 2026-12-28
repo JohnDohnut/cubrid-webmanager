@@ -37,12 +37,12 @@ const type = (element, value) => act(async () => {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(element, value);
   element.dispatchEvent(new Event('input', { bubbles: true }));
 });
-const open = async () => {
+const open = async ({ loggedIn = true } = {}) => {
   const fixed = {
     user: { preferences: { uiLocale: 'en' } },
     host: { selectedHostUid: 'host-1' },
     databaseUI: { isLoadDatabaseModalOpen: true },
-    database: { selectedDatabase: 'testdb', activeDatabasesByHost: {}, loggedInDatabases: ['host-1:testdb'] },
+    database: { selectedDatabase: 'testdb', activeDatabasesByHost: {}, loggedInDatabases: loggedIn ? ['host-1:testdb'] : [] },
   };
   const store = configureStore({ reducer: Object.fromEntries(Object.entries(fixed).map(([key, value]) => [key, () => value])) });
   await act(async () => root.render(<Provider store={store}><LoadDatabaseModal /></Provider>));
@@ -208,6 +208,13 @@ describe('load without logging', () => {
 });
 
 describe('the load steps', () => {
+  it('asks to log in first, with no steps, when the database was not logged in to', async () => {
+    await open({ loggedIn: false });
+    expect(container.textContent).toContain(CM.loadDbLoginRequiredTitle);
+    expect(nextButton()).toBeNull();
+    expect(byTestId('load-database-wizard-steps-config')).toBeNull();
+  });
+
   it('asks for the files on their own step, and blocks it with its own reason', async () => {
     await open();
     expect(stepState('config')).toBe('current');
