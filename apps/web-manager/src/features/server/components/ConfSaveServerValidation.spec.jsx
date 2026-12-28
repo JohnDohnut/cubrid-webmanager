@@ -110,7 +110,7 @@ it('saves a value the rules do not accept and asks to check the names and values
   await saveCmConf('[cm]\ncm_port=70000\ncm_prot=8001');
   const status = store.getState().lastStatus;
   expect(status).toMatchObject({ type: 'success', title: CM.configSaved });
-  expect(status.message).toBe(`${CM.configUpdatedMsg('cmconf')} ${CM.confSavedUnverifiedMsg}`);
+  expect(status.message).toBe(`${CM.configUpdatedMsg('cm.conf')} ${CM.confSavedUnverifiedMsg}`);
   expect(status.guidance).toHaveLength(2);
   expect(q('cubrid-config-save-btn').disabled).toBe(true);
 });
@@ -118,7 +118,7 @@ it('saves a value the rules do not accept and asks to check the names and values
 it('keeps the plain saved message when every warning is only a warning', async () => {
   hostApi.setHostConfig.mockResolvedValue({ success: true, warnings: ['Line 2: x'], warningProblems: [{ lineNo: 2, key: 'data_buffer_pages', severity: 'warning', code: 'DEPRECATED_KEY', message: 'x' }] });
   await saveCmConf('[cm]\ncm_port=8002');
-  expect(store.getState().lastStatus.message).toBe(CM.configUpdatedMsg('cmconf'));
+  expect(store.getState().lastStatus.message).toBe(CM.configUpdatedMsg('cm.conf'));
 });
 
 it('broker.conf: a saved file with values the rules do not accept asks to check them', async () => {
@@ -195,6 +195,8 @@ it('broker.conf: sends the loaded file and offers a reload when it changed on th
 it.each([
   ['cubridconf', '[common]\ncubrid_port_id=1523', '[common]\ncubrid_port_id=1524', 'cubridConfSaveConfirmDesc'],
   ['cmconf', '[cm]\ncm_port=8001', '[cm]\ncm_port=8002', 'cmConfSaveConfirmDesc'],
+  ['haconf', '[common]\nha_node_list=g@a:b', '[common]\nha_node_list=g@a:b:c', 'haConfSaveConfirmDesc'],
+  ['databases', 'hadb\t/d/hadb\ta:b\t/d/hadb\tfile:/d/hadb/lob', 'hadb\t/d/hadb\ta:b:c\t/d/hadb\tfile:/d/hadb/lob', 'databasesTxtSaveConfirmDesc'],
 ])('%s: asks before saving with what must be restarted, and saves nothing if declined', async (confname, loaded, next, desc) => {
   hostApi.getHostConfig.mockResolvedValue(config(loaded));
   confirmMock.mockResolvedValue(false);
@@ -217,4 +219,31 @@ it('broker.conf: saves nothing and keeps the edits when the save is declined', a
 
   expect(brokerApi.updateBrokerConfig).not.toHaveBeenCalled();
   expect(q('broker-config-textarea').value).toBe('[broker]\nMASTER_SHM_ID=30002');
+});
+
+it('says a CMS admin account is needed when CMS refuses databases.txt for that reason', async () => {
+  hostApi.getHostConfig.mockResolvedValue(config('hadb\t/d/hadb\ta:b\t/d/hadb\tfile:/d/hadb/lob'));
+  hostApi.setHostConfig.mockRejectedValue({ response: { status: 500, data: { note: "The user don't have authority to execute the task: setsysparam for cm.conf or databases.txt (ADMIN is required)" } } });
+  await act(async () => root.render(<Provider store={store}><CubridConfigEditor hostUid="host" confname="databases" /></Provider>));
+  await edit(q('cubrid-config-textarea'), 'hadb\t/d/hadb\ta:b:c\t/d/hadb\tfile:/d/hadb/lob');
+  await act(async () => q('cubrid-config-save-btn').click());
+
+  expect(store.getState().lastStatus).toMatchObject({ type: 'error', title: CM.saveFailed, message: CM.confSaveNeedsCmsAdminMsg('databases.txt') });
+});
+
+it('shows the real file name for cubrid_ha.conf and databases.txt', async () => {
+  hostApi.getHostConfig.mockResolvedValue(config('[common]'));
+  await act(async () => root.render(<Provider store={store}><CubridConfigEditor hostUid="host" confname="haconf" /></Provider>));
+  expect(document.body.textContent).toContain(CM.configEditorColonLabel('cubrid_ha.conf'));
+  expect(document.body.textContent).not.toContain('haconf');
+});
+
+it('names cm.conf, not its confname, when CMS refuses it for a non-admin account', async () => {
+  hostApi.getHostConfig.mockResolvedValue(config('[cm]\ncm_port=8001'));
+  hostApi.setHostConfig.mockRejectedValue({ response: { status: 500, data: { note: "The user don't have authority to execute the task: setsysparam for cm.conf or databases.txt (ADMIN is required)" } } });
+  await act(async () => root.render(<Provider store={store}><CubridConfigEditor hostUid="host" confname="cmconf" /></Provider>));
+  await edit(q('cubrid-config-textarea'), '[cm]\ncm_port=8002');
+  await act(async () => q('cubrid-config-save-btn').click());
+
+  expect(store.getState().lastStatus).toMatchObject({ message: CM.confSaveNeedsCmsAdminMsg('cm.conf') });
 });
