@@ -13,8 +13,12 @@ import { WizardStepTrack } from './WizardStepTrack';
  * them again (`onBackToInput`, the values kept), a finished one closes.
  *
  * `steps`: [{ key, label, icon, content, canNext = true }]; `review`: { label,
- * icon, content } (the step that runs). `title`: one text, or one per phase
- * ({ input, running, success, error }).
+ * icon, content } (the step that runs). `title` and `icon`: one value, or one
+ * per phase ({ input, running, success, error }); `iconVariant` overrides the
+ * phase's own (e.g. 'warning' for a success with warnings).
+ *
+ * The step is the wizard's own unless the caller holds it: `index` (0 = the
+ * first input step, steps.length = the review) with `onIndexChange(next)`.
  *
  * The window, its title, its buttons and its step track are the same for every
  * job; the steps' content, the progress and the result are the caller's.
@@ -25,6 +29,7 @@ export function OperationWizard({
   title,
   subtitle,
   icon,
+  iconVariant,
   maxWidth = '640px',
   testId,
   steps,
@@ -38,16 +43,27 @@ export function OperationWizard({
   result,
   onBackToInput,
   cancelTestId,
+  backTestId,
+  nextTestId,
   runTestId,
+  index: heldIndex,
+  onIndexChange,
 }) {
   const CM = useCM();
-  const [index, setIndex] = useState(0);
+  const [ownIndex, setOwnIndex] = useState(0);
+  const held = heldIndex !== undefined;
+  const index = held ? heldIndex : ownIndex;
+  const setIndex = (to) => {
+    const value = typeof to === 'function' ? to(index) : to;
+    if (held) onIndexChange?.(value);
+    else setOwnIndex(value);
+  };
   const last = steps.length;
   const atReview = index >= last;
   const current = atReview ? null : steps[index];
   const canNext = current ? current.canNext !== false : false;
 
-  const titleOf = (p) => (title && typeof title === 'object' ? title[p] ?? title.input : title);
+  const perPhase = (v) => (v && typeof v === 'object' ? v[phase] ?? v.input : v);
   const trackIndex = phase === 'running' ? last + 1 : phase === 'success' || phase === 'error' ? last + 2 : Math.min(index, last);
   const track = [
     ...steps.map((s) => ({ key: s.key, label: s.label, icon: s.icon })),
@@ -69,7 +85,7 @@ export function OperationWizard({
       <div className="flex w-full items-center justify-end gap-2">
         <Button data-testid={cancelTestId ?? (testId ? `${testId}-cancel-btn` : undefined)} variant="ghost" onClick={onClose}>{CM.cancel}</Button>
         {index > 0 && (
-          <Button data-testid={testId ? `${testId}-wizard-back` : undefined} variant="outline" onClick={back}>{CM.back}</Button>
+          <Button data-testid={backTestId ?? (testId ? `${testId}-wizard-back` : undefined)} variant="outline" onClick={back}>{CM.back}</Button>
         )}
         {atReview ? (
           <Button
@@ -84,7 +100,7 @@ export function OperationWizard({
           </Button>
         ) : (
           <Button
-            data-testid={testId ? `${testId}-wizard-next` : undefined}
+            data-testid={nextTestId ?? (testId ? `${testId}-wizard-next` : undefined)}
             variant="primary"
             onClick={next}
             disabled={!canNext}
@@ -109,10 +125,10 @@ export function OperationWizard({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={titleOf(phase)}
+      title={perPhase(title)}
       subtitle={phase === 'input' ? subtitle : undefined}
-      icon={icon}
-      iconVariant={phase === 'success' ? 'success' : phase === 'error' ? 'danger' : 'primary'}
+      icon={perPhase(icon)}
+      iconVariant={iconVariant ?? (phase === 'success' ? 'success' : phase === 'error' ? 'danger' : 'primary')}
       maxWidth={maxWidth}
       testId={testId}
       onSubmit={phase === 'input' ? (atReview ? onRun : next) : undefined}

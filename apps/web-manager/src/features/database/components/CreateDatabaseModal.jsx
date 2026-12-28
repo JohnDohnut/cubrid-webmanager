@@ -22,7 +22,8 @@ import { useCmsJob } from '../../../infrastructure/hooks/useCmsJob';
 import { getCmsJobLoadingSubtitle } from '../../../infrastructure/cmsJob/cmsJobUi';
 
 import { Icon } from '../../../components/ds/foundation/Icon';
-import { Modal } from '../../../components/ds/layout/Modal';
+import { OperationWizard } from '../../../components/domain/wizard/OperationWizard';
+import { wizardPhase } from '../../../components/domain/wizard/wizardPhase';
 import { Button } from '../../../components/ds/foundation/Button';
 import { Input } from '../../../components/ds/forms/Input';
 import { Select } from '../../../components/ds/forms/Select';
@@ -242,7 +243,7 @@ export default function CreateDatabaseModal() {
     dispatch(fetchCreateDatabaseInfo({ hostUid: selectedHostUid }))
       .unwrap()
       .then(data => {
-        const dir = data?.default_db_dir;
+        const dir = data?.defaultDbDirectory;
         if (dir) setFormData(prev => fillDefaultDir(prev, dir));
       })
       .catch(() => undefined);
@@ -272,14 +273,14 @@ export default function CreateDatabaseModal() {
 
   if (!isCreateDatabaseModalOpen) return null;
 
-  const handleNext = () => {
-    // A volume name emptied on the volume step takes its automatic name before the step is left.
-    if (step === 2) {
+  // The wizard's step (0 = the first) to this modal's (1-5).
+  const handleStepChange = (index) => {
+    // A volume name emptied on the volume step takes its automatic name before the step is left forward.
+    if (step === 2 && index + 1 > step) {
       setFormData(prev => ({ ...prev, volumes: renameVolumesSequentially(prev.volumes, prev.dbName) }));
     }
-    setStep(prev => prev + 1);
+    setStep(index + 1);
   };
-  const handleBack = () => setStep(prev => prev - 1);
   const handleInputChange = (field, value) => {
     if (field === 'genericVolPath' || field === 'logVolPath') {
       pathManuallyEditedRef.current = true;
@@ -455,16 +456,6 @@ export default function CreateDatabaseModal() {
     resetAction();
   };
 
-  // Mirrors the footer's step-dependent primary button: Next (gated by
-  // isFormValid) on steps 1-4, Finish on step 5.
-  const handleFormSubmit = () => {
-    if (step < 5) {
-      if (isFormValid()) handleNext();
-    } else {
-      handleFinish();
-    }
-  };
-
   const totalStorage = formData.genericVolSize + formData.logVolSize + formData.volumes.reduce((a, v) => a + v.size, 0);
   const generalVolumeSizeError = !isPositiveVolumeSize(formData.genericVolSize)
     ? CM.volumeSizePositiveError
@@ -475,168 +466,9 @@ export default function CreateDatabaseModal() {
         : undefined;
 
 
-  /* ─── LOADING view ─── */
-  if (isLoading) {
-    return (
-      <Modal isOpen title={CM.createDatabase} icon="add_circle" onClose={handleClose} maxWidth="600px">
-        <ModalStatusLoading
-          title={CM.createDatabase}
-          subtitle={getCmsJobLoadingSubtitle(formData.dbName, jobStatus, CM)}
-          onBackground={() => { background(); handleClose(); }}
-        />
-      </Modal>
-    );
-  }
-
-  /* ─── SUCCESS view ─── */
-  if (isSuccess) {
-    return (
-      <Modal
-        isOpen
-        title={CM.createDatabase}
-        icon={creationWarning ? 'warning' : 'add_circle'}
-        iconVariant={creationWarning ? 'warning' : 'success'}
-        onClose={handleClose}
-        maxWidth="600px"
-        testId="create-database"
-      >
-        <ModalStatusSuccess
-          title={CM.success}
-          message={
-            creationWarning
-              ? CM.createDbPartialWarningMsg(formData.dbName, creationWarning)
-              : CM.createDbJobComplete(CM.createDatabase)
-          }
-          onConfirm={handleClose}
-          confirmText={CM.ok}
-        />
-      </Modal>
-    );
-  }
-
-  /* ─── ERROR view ─── */
-  if (isError) {
-    return (
-      <Modal isOpen title={CM.createDatabase} icon="add_circle" iconVariant="danger" onClose={resetAction} maxWidth="600px" testId="create-database">
-        <ModalStatusError
-          title={CM.failure}
-          error={error}
-          guidance={CM.createDbGuidance}
-          onRetry={handleFinish}
-          onCancel={resetAction}
-          cancelText={CM.close}
-        />
-      </Modal>
-    );
-  }
-
-  /* ─── FORM view ─── */
-  return (
-    <Modal
-      isOpen={isCreateDatabaseModalOpen}
-      onClose={handleClose}
-      title={CM.createDatabase}
-      subtitle={CM.createDatabaseMsg}
-      icon="add_circle"
-      maxWidth="780px"
-      testId="create-database"
-      onSubmit={handleFormSubmit}
-      footer={
-        <div className="flex w-full items-center justify-between">
-          <div className="flex items-center gap-1.5">
-            {steps.map(s => (
-              <div
-                key={s.id}
-                className={`rounded-full transition-all duration-300 ${
-                  step === s.id ? 'w-5 h-1.5 bg-amber-500' :
-                  step > s.id ? 'w-1.5 h-1.5 bg-amber-500/40' :
-                  'w-1.5 h-1.5 bg-slate-200 dark:bg-white/10'
-                }`}
-              />
-            ))}
-          </div>
-
-          <div className="flex items-center gap-2">
-            <Button data-testid="create-database-cancel-btn" variant="ghost" onClick={handleClose}>{CM.cancel}</Button>
-            {step > 1 && (
-              <Button data-testid="create-database-back-btn" variant="outline" onClick={handleBack}>
-                {CM.back}
-              </Button>
-            )}
-            {step < 5 ? (
-              <Button
-                data-testid="create-database-next-btn"
-                variant="primary"
-                onClick={handleNext}
-                disabled={!isFormValid()}
-                icon="chevron_right"
-                iconPosition="right"
-                className="min-w-[140px]"
-              >
-                {CM.next}
-              </Button>
-            ) : (
-              <Button data-testid="create-database-finish-btn" variant="primary" onClick={handleFinish} disabled={!isFormValid()} icon="done_all" className="min-w-[140px]">
-                {CM.finish}
-              </Button>
-            )}
-          </div>
-        </div>
-      }
-    >
+  // One body for every step: it shows the step's own part (`step`).
+  const stepBody = (
       <div className="space-y-0">
-        {/* Step Track */}
-        <div className="mb-6">
-          {/* Step nodes */}
-          <div className="flex items-center">
-            {steps.map((s, idx) => {
-              const isActive  = step === s.id;
-              const isDone    = step > s.id;
-              const isLast    = idx === steps.length - 1;
-              return (
-                <React.Fragment key={s.id}>
-                  {/* Node column */}
-                  <div className="flex flex-col items-center shrink-0" style={{ minWidth: 0 }}>
-                    {/* Pill */}
-                    <div className={`relative w-9 h-9 rounded-lg flex items-center justify-center border transition-colors ${
-                      isDone
-                        ? 'bg-amber-500 border-amber-500 text-slate-900'
-                        : isActive
-                        ? 'bg-amber-500/10 border-amber-500 text-amber-500'
-                        : 'bg-transparent border-slate-200 dark:border-white/10 text-slate-400 dark:text-slate-600'
-                    }`}>
-                      <Icon
-                        name={isDone ? 'check' : s.icon}
-                        size={isDone ? '13px' : '15px'}
-                        weight={isDone ? 700 : 300}
-                      />
-                    </div>
-                    {/* Label — only under active step */}
-                    <div className="h-8 flex flex-col items-center justify-center mt-1.5">
-                      {isActive && (
-                        <span className="text-12 font-medium text-amber-600 dark:text-amber-400 text-center leading-tight px-1">
-                          {s.label}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  {/* Connector line */}
-                  {!isLast && (
-                    <div className="flex-1 mx-2 mb-7">
-                      <div className="relative h-px">
-                        <div className="absolute inset-0 bg-slate-100 dark:bg-white/6 rounded-full" />
-                        <div className={`absolute inset-y-0 left-0 rounded-full transition-all duration-600 ease-in-out ${
-                          isDone ? 'right-0 bg-gradient-to-r from-amber-500/60 to-amber-400/40' : 'right-full'
-                        }`} />
-                      </div>
-                    </div>
-                  )}
-                </React.Fragment>
-              );
-            })}
-          </div>
-        </div>
-
         {/* STEP 1: General Info */}
         {step === 1 && (
           <div className="space-y-5 animate-in fade-in duration-200">
@@ -1087,6 +919,64 @@ export default function CreateDatabaseModal() {
           </div>
         )}
       </div>
-    </Modal>
+  );
+
+  const result = isSuccess ? (
+    <ModalStatusSuccess
+      title={CM.success}
+      message={
+        creationWarning
+          ? CM.createDbPartialWarningMsg(formData.dbName, creationWarning)
+          : CM.createDbJobComplete(CM.createDatabase)
+      }
+      onConfirm={handleClose}
+      confirmText={CM.ok}
+    />
+  ) : isError ? (
+    <ModalStatusError
+      title={CM.failure}
+      error={error}
+      guidance={CM.createDbGuidance}
+      onRetry={handleFinish}
+      onCancel={handleClose}
+      cancelText={CM.close}
+    />
+  ) : null;
+
+  const inputSteps = steps.slice(0, -1);
+  const reviewStep = steps[steps.length - 1];
+
+  return (
+    <OperationWizard
+      onClose={handleClose}
+      title={CM.createDatabase}
+      subtitle={CM.createDatabaseMsg}
+      icon={{ input: 'add_circle', success: creationWarning ? 'warning' : 'add_circle' }}
+      iconVariant={isSuccess && creationWarning ? 'warning' : undefined}
+      maxWidth="780px"
+      testId="create-database"
+      steps={inputSteps.map((s) => ({ key: String(s.id), label: s.label, icon: s.icon, content: stepBody, canNext: Boolean(isFormValid()) }))}
+      review={{ label: reviewStep.label, icon: reviewStep.icon, content: stepBody }}
+      index={step - 1}
+      onIndexChange={handleStepChange}
+      phase={wizardPhase({ isLoading, isSuccess, isError })}
+      onRun={handleFinish}
+      runLabel={CM.finish}
+      runIcon="done_all"
+      runDisabled={!isFormValid()}
+      cancelTestId="create-database-cancel-btn"
+      backTestId="create-database-back-btn"
+      nextTestId="create-database-next-btn"
+      runTestId="create-database-finish-btn"
+      progress={(
+        <ModalStatusLoading
+          title={CM.createDatabase}
+          subtitle={getCmsJobLoadingSubtitle(formData.dbName, jobStatus, CM)}
+          onBackground={() => { background(); handleClose(); }}
+        />
+      )}
+      result={result}
+      onBackToInput={resetAction}
+    />
   );
 }
