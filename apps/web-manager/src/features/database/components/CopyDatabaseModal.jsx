@@ -8,9 +8,10 @@ import { JobWarnings } from '../../../infrastructure/cmsJob/JobWarnings';
 import { getCmsJobLoadingSubtitle } from '../../../infrastructure/cmsJob/cmsJobUi';
 
 import { Icon } from '../../../components/ds/foundation/Icon';
-import { Modal } from '../../../components/ds/layout/Modal';
+import { OperationWizard } from '../../../components/domain/wizard/OperationWizard';
+import { wizardPhase } from '../../../components/domain/wizard/wizardPhase';
+import { WizardReviewList } from '../../../components/domain/wizard/WizardReviewList';
 import { Table } from '../../../components/ds/layout/Table';
-import { Button } from '../../../components/ds/foundation/Button';
 import { Input } from '../../../components/ds/forms/Input';
 import { Checkbox } from '../../../components/ds/forms/Checkbox';
 import { SectionHeader } from '../../../components/ds/foundation/SectionHeader';
@@ -331,80 +332,9 @@ export default function CopyDatabaseModal() {
     resetAction();
   };
 
-  /* ─── LOADING view ─── */
-  if (isLoading) {
-    return (
-      <Modal isOpen title={CM.copyDatabase || CM.cloneDatabase} icon="content_copy" onClose={handleClose} maxWidth="640px">
-        <ModalStatusLoading
-          title={CM.synchronizingVolumes}
-          subtitle={getCmsJobLoadingSubtitle(formData.destName, jobStatus, CM)}
-          onBackground={() => { background(); handleClose(); }}
-        />
-      </Modal>
-    );
-  }
+  const destNameOk = !!formData.destName.trim() && !isDestinationSameAsSource && !destNameIssue;
 
-  /* ─── SUCCESS view ─── */
-  if (isSuccess) {
-    return (
-      <Modal isOpen title={CM.cloningComplete} icon="content_copy" iconVariant="success" onClose={handleClose} maxWidth="640px">
-        <ModalStatusSuccess
-          title={CM.copyCompleted}
-          message={`${CM.copyCompleted}: ${formData.destName}`}
-          onConfirm={handleClose}
-          confirmText={CM.ok}
-        >
-          <JobWarnings warnings={warnings} />
-        </ModalStatusSuccess>
-      </Modal>
-    );
-  }
-
-  /* ─── ERROR view ─── */
-  if (isError) {
-    return (
-      <Modal isOpen title={CM.cloningFailed} icon="content_copy" iconVariant="danger" onClose={resetAction} maxWidth="640px">
-        <ModalStatusError
-          title={CM.operationInterrupted}
-          error={error}
-          guidance={CM.copyDbGuidance}
-          onRetry={handleCopy}
-          onCancel={resetAction}
-          retryText={CM.retryClone}
-          cancelText={CM.dismiss}
-        />
-      </Modal>
-    );
-  }
-
-  /* ─── FORM view ─── */
-  return (
-    <Modal
-      isOpen={isCopyDatabaseModalOpen}
-      onClose={handleClose}
-      title={CM.copyDatabase}
-      subtitle={CM.msgCopyDbDialog}
-      icon="content_copy"
-      maxWidth="820px"
-      testId="copy-database"
-      onSubmit={handleCopy}
-      submitDisabled={!canSubmit}
-      footer={
-        <div className="flex justify-end gap-3 w-full">
-          <Button data-testid="copy-database-cancel-btn" variant="ghost" onClick={handleClose}>{CM.cancel}</Button>
-          <Button 
-            data-testid="copy-database-execute-btn"
-            variant="primary" 
-            onClick={handleCopy} 
-            icon="content_copy"
-            className="min-w-[140px]"
-            disabled={!canSubmit}
-          >
-            {CM.ok}
-          </Button>
-        </div>
-      }
-    >
+  const destinationStep = (
       <div className="space-y-5">
         {/* Source Database Group */}
         <div>
@@ -527,6 +457,11 @@ export default function CopyDatabaseModal() {
           <span>{typeof CM.lblCopyFreeDiskSize === 'function' ? CM.lblCopyFreeDiskSize(diskInfo.freeSpace) : `Free disk space: ${diskInfo.freeSpace}`}</span>
         </div>
 
+      </div>
+  );
+
+  const volumesStep = (
+      <div className="space-y-5">
         {/* Copy Individual Volumes Section */}
         <div>
           <div className="flex items-center justify-between mb-2">
@@ -577,6 +512,75 @@ export default function CopyDatabaseModal() {
           />
         </div>
       </div>
-    </Modal>
+  );
+
+  const yesNo = (on) => (on ? CM.yes : CM.no);
+  const review = (
+    <WizardReviewList
+      testId="copy-database-review"
+      rows={[
+        { key: 'source', label: CM.lblSrcDbName, value: selectedDatabase },
+        { key: 'dest-name', label: CM.lblDescDbName, value: formData.destName.trim() },
+        { key: 'dest-path', label: CM.lblDescDbPathName, value: formData.copyIndividual ? null : formData.destPath },
+        { key: 'ext-path', label: CM.lblVolumePathName, value: formData.copyIndividual ? null : formData.extPath },
+        { key: 'log-path', label: CM.lblDescLogPathName, value: formData.logPath },
+        { key: 'individual', label: CM.btnCopyVolume, value: yesNo(formData.copyIndividual) },
+        { key: 'replace', label: CM.btnReplaceDb, value: yesNo(formData.replaceExisting) },
+        { key: 'delete-source', label: CM.btnDeleteSrcDb, value: yesNo(formData.deleteSource && !isSourceHa) },
+      ]}
+    />
+  );
+
+  const result = isSuccess ? (
+    <ModalStatusSuccess
+      title={CM.copyCompleted}
+      message={`${CM.copyCompleted}: ${formData.destName}`}
+      onConfirm={handleClose}
+      confirmText={CM.ok}
+    >
+      <JobWarnings warnings={warnings} />
+    </ModalStatusSuccess>
+  ) : isError ? (
+    <ModalStatusError
+      title={CM.operationInterrupted}
+      error={error}
+      guidance={CM.copyDbGuidance}
+      onRetry={handleCopy}
+      onCancel={handleClose}
+      retryText={CM.retryClone}
+      cancelText={CM.dismiss}
+    />
+  ) : null;
+
+  return (
+    <OperationWizard
+      onClose={handleClose}
+      title={{ input: CM.copyDatabase, running: CM.copyDatabase || CM.cloneDatabase, success: CM.cloningComplete, error: CM.cloningFailed }}
+      subtitle={CM.msgCopyDbDialog}
+      icon="content_copy"
+      maxWidth="820px"
+      testId="copy-database"
+      steps={[
+        { key: 'destination', label: CM.grpDbDestName, icon: 'move_to_inbox', content: destinationStep, canNext: destNameOk },
+        { key: 'volumes', label: CM.btnCopyVolume, icon: 'storage', content: volumesStep, canNext: canSubmit },
+      ]}
+      review={{ content: review }}
+      phase={wizardPhase({ isLoading, isSuccess, isError })}
+      onRun={handleCopy}
+      runLabel={CM.copyDatabase}
+      runIcon="content_copy"
+      runDisabled={!canSubmit}
+      cancelTestId="copy-database-cancel-btn"
+      runTestId="copy-database-execute-btn"
+      progress={(
+        <ModalStatusLoading
+          title={CM.synchronizingVolumes}
+          subtitle={getCmsJobLoadingSubtitle(formData.destName, jobStatus, CM)}
+          onBackground={() => { background(); handleClose(); }}
+        />
+      )}
+      result={result}
+      onBackToInput={resetAction}
+    />
   );
 }

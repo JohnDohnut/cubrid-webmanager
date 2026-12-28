@@ -94,18 +94,32 @@ const spaces = [
   { type: 'PERMANENT', volid: '1', location: '/z/extra1', spacename: '/z/extra1' },
 ];
 const execute = () => container.querySelector('[data-testid="copy-database-execute-btn"]');
+const next = () => container.querySelector('[data-testid="copy-database-wizard-next"]');
+const back = () => container.querySelector('[data-testid="copy-database-wizard-back"]');
 const individual = () => container.querySelector('[data-testid="copy-database-individual-toggle"]');
 const volumeName = path => [...container.querySelectorAll('input')].find(el => el.getAttribute('aria-label') === `New volume name: ${path}`);
 const type = (el, value) => act(async () => {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, value);
   el.dispatchEvent(new Event('input', { bubbles: true }));
 });
+// The steps: the destination, the volumes and options, then the review that runs.
+const toVolumes = () => click(next());
+const toReview = () => click(next());
+const runFromVolumes = async () => {
+  await toReview();
+  await click(execute());
+};
+const runFromName = async () => {
+  await toVolumes();
+  await runFromVolumes();
+};
 
 it('submits normalized source files in physical volume order', async () => {
   await render();
   await typeNewName('clone');
+  await toVolumes();
   await click(individual());
-  await click(execute());
+  await runFromVolumes();
   expect(mocks.submitCopy).toHaveBeenCalledWith('host-1', expect.objectContaining({
     advanced: 'on',
     volume: [
@@ -121,24 +135,27 @@ it('uses the current destination name when volume metadata arrives late', async 
   mocks.getVolumeInfo.mockReturnValue(new Promise(resolve => { finish = resolve; }));
   await render();
   await typeNewName('clone');
+  await toVolumes();
   await click(individual());
-  expect(execute().disabled).toBe(true);
+  expect(next().disabled).toBe(true);
   await act(async () => finish({ spaceinfo: spaces }));
   expect(volumeName('/z/extra1').value).toBe('clone_x001');
-  expect(execute().disabled).toBe(false);
-  await click(execute());
+  expect(next().disabled).toBe(false);
+  await runFromVolumes();
   expect(mocks.submitCopy.mock.calls[0][1].volume[0]).toEqual({ '/db/demodb/demodb': '/db/clone/clone' });
 });
 
 it('preserves edited destination names and directories when the database name changes', async () => {
   await render();
   await typeNewName('clone');
+  await toVolumes();
   await click(individual());
   await type(volumeName('/z/extra1'), 'custom');
   const directory = [...container.querySelectorAll('input')].find(el => el.getAttribute('aria-label') === 'New directory path: /z/extra1');
   await type(directory, '/custom');
+  await click(back());
   await typeNewName('clone2');
-  await click(execute());
+  await runFromName();
   expect(mocks.submitCopy.mock.calls[0][1].volume).toEqual([
     { '/db/demodb/demodb': '/db/clone2/clone2' },
     { '/z/extra1': '/custom/custom' },
@@ -150,19 +167,22 @@ it('blocks incomplete mappings, including Enter-key submission', async () => {
   mocks.getVolumeInfo.mockResolvedValue({ spaceinfo: [] });
   await render();
   await typeNewName('clone');
+  await toVolumes();
   await click(individual());
-  expect(execute().disabled).toBe(true);
+  expect(next().disabled).toBe(true);
   expect(container.querySelector('[role="alert"]').textContent).toContain('complete volume information');
-  await act(async () => container.querySelector('[data-testid="copy-database-dest-name-input"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })));
+  await act(async () => individual().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })));
+  expect(execute()).toBeNull();
   expect(mocks.submitCopy).not.toHaveBeenCalled();
 });
 
 it('keeps blank edited names invalid rather than silently reverting to source names', async () => {
   await render();
   await typeNewName('clone');
+  await toVolumes();
   await click(individual());
   await type(volumeName('/z/extra1'), '');
-  expect(execute().disabled).toBe(true);
+  expect(next().disabled).toBe(true);
   expect(mocks.submitCopy).not.toHaveBeenCalled();
 });
 
@@ -170,9 +190,21 @@ it('still supports normal copy without volume metadata', async () => {
   mocks.getVolumeInfo.mockResolvedValue({ spaceinfo: [] });
   await render();
   await typeNewName('clone');
-  await click(execute());
+  await runFromName();
   expect(mocks.submitCopy).toHaveBeenCalledWith('host-1', expect.objectContaining({ advanced: 'off' }));
   expect(mocks.submitCopy.mock.calls[0][1]).not.toHaveProperty('volume');
+});
+
+it('shows the copy to run on the review, and runs nothing before it', async () => {
+  await render();
+  await typeNewName('clone');
+  await toVolumes();
+  expect(execute()).toBeNull();
+  await toReview();
+  expect(mocks.submitCopy).not.toHaveBeenCalled();
+  expect(container.querySelector('[data-testid="copy-database-review-source"]').textContent).toBe('demodb');
+  expect(container.querySelector('[data-testid="copy-database-review-dest-name"]').textContent).toBe('clone');
+  expect(container.querySelector('[data-testid="copy-database-review-dest-path"]').textContent).toBe('/db/clone');
 });
 
 it('reads the database list of the host it copied on, also when the job was backgrounded and another host is selected since', async () => {
@@ -181,7 +213,7 @@ it('reads the database list of the host it copied on, also when the job was back
   mocks.run.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
   await render();
   await typeNewName('clone');
-  await click(execute());
+  await runFromName();
   const backgroundBtn = [...container.querySelectorAll('button')].find((b) => b.textContent.includes('Confirm'));
   await click(backgroundBtn);
   expect(store.getState().databaseUI.isCopyDatabaseModalOpen).toBe(false);
@@ -193,22 +225,22 @@ it('reads the database list of the host it copied on, also when the job was back
   expect(mocks.getStartInfo.mock.calls).toEqual([['host-1']]);
 });
 
-it.each([false, true])('blocks the source name before submission (individual copy: %s)', async individualCopy => {
+it('blocks the source name before submission', async () => {
   await render();
   await typeNewName('clone');
-  if (individualCopy) await click(individual());
   await typeNewName(' demodb ');
   const input = container.querySelector('[data-testid="copy-database-dest-name-input"]');
   expect(input.getAttribute('aria-invalid')).toBe('true');
   expect(container.textContent).toContain('Destination database name must be different from the source.');
-  expect(execute().disabled).toBe(true);
-  await click(execute());
+  expect(next().disabled).toBe(true);
+  await click(next());
   await act(async () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })));
+  expect(container.querySelector('[data-testid="copy-database-individual-toggle"]')).toBeNull();
   expect(mocks.submitCopy).not.toHaveBeenCalled();
 
   await typeNewName('clone');
   expect(input.getAttribute('aria-invalid')).toBeNull();
-  expect(execute().disabled).toBe(false);
+  expect(next().disabled).toBe(false);
 });
 
 describe('a copy that deletes its source', () => {
@@ -226,8 +258,9 @@ describe('a copy that deletes its source', () => {
     // After the read made as the dialog opens, which checks the new name.
     mocks.getStartInfo.mockResolvedValue(sourceGone.value);
     await typeNewName('clone');
+    await toVolumes();
     await click(deleteSource());
-    await click(execute());
+    await runFromVolumes();
     expect(mocks.submitCopy.mock.calls[0][1]).toMatchObject({ move: 'y' });
 
     await act(async () => store.dispatch(fetchDatabaseStartInfo('host-1')));
@@ -243,8 +276,9 @@ describe('a copy that deletes its source', () => {
     // After the read made as the dialog opens, which checks the new name.
     mocks.getStartInfo.mockResolvedValue(sourceGone.value);
     await typeNewName('clone');
+    await toVolumes();
     await click(deleteSource());
-    await click(execute());
+    await runFromVolumes();
 
     expect(store.getState().database.databasesByHost['host-1'].map((db) => db.dbname)).toEqual(['clone']);
     expect(nameInput()).toBeNull();
@@ -255,27 +289,27 @@ describe('a copy that deletes its source', () => {
 it('refuses a new name that createdb would reject (18 characters and more, a digit first)', async () => {
   await render();
   await typeNewName('a'.repeat(18));
-  expect(execute().disabled).toBe(true);
+  expect(next().disabled).toBe(true);
   expect(container.textContent).toContain('At most 17 characters');
   await typeNewName('2copy');
-  expect(execute().disabled).toBe(true);
+  expect(next().disabled).toBe(true);
   expect(container.textContent).toContain('Must start with a letter');
   await typeNewName('a'.repeat(17));
-  expect(execute().disabled).toBe(false);
+  expect(next().disabled).toBe(false);
 });
 
 it("refuses a new name the host's database list already has, replica ones too (case-sensitive, as the engine)", async () => {
   await render();
   for (const taken of ['otherdb', 'repdb']) {
     await typeNewName(taken);
-    expect(execute().disabled).toBe(true);
+    expect(next().disabled).toBe(true);
     expect(container.textContent).toContain('A database with this name already exists on this host');
   }
   await typeNewName('demodb');
-  expect(execute().disabled).toBe(true);
+  expect(next().disabled).toBe(true);
   expect(container.textContent).not.toContain('already exists');
   await typeNewName('OtherDB');
-  expect(execute().disabled).toBe(false);
+  expect(next().disabled).toBe(false);
   expect(container.textContent).not.toContain('already exists');
 });
 
@@ -284,5 +318,5 @@ it('does not refuse a listed name when the database list could not be read again
   await render();
   await typeNewName('otherdb');
   expect(container.textContent).not.toContain('already exists');
-  expect(execute().disabled).toBe(false);
+  expect(next().disabled).toBe(false);
 });
