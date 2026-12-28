@@ -11,8 +11,6 @@ import { MaintenanceDetails } from '../../../infrastructure/cmsJob/MaintenanceDe
 import { getCmsJobErrorResult } from '../../../infrastructure/cmsJob/cmsJobUtils';
 
 import { Icon } from '../../../components/ds/foundation/Icon';
-import { Modal } from '../../../components/ds/layout/Modal';
-import { Button } from '../../../components/ds/foundation/Button';
 import { Input } from '../../../components/ds/forms/Input';
 import { Typography } from '../../../components/ds/foundation/Typography';
 import { Spinner } from '../../../components/ds/foundation/Spinner';
@@ -29,6 +27,9 @@ import {
   CaDialogGroup,
 } from '../../../components/ds/layout/CaDialogLayout';
 import { useResetEffect } from '../../../infrastructure/hooks/useResetEffect';
+import { OperationWizard } from '../../../components/domain/wizard/OperationWizard';
+import { WizardReviewList } from '../../../components/domain/wizard/WizardReviewList';
+import { wizardPhase } from '../../../components/domain/wizard/wizardPhase';
 
 /**
  * Custom Dropdown for Class Selection
@@ -329,104 +330,95 @@ export default function OptimizeDatabaseModal() {
     resetAction();
   };
 
-  /* ─── LOADING view ─── */
-  if (isLoading) {
-    return (
-      <Modal isOpen title={CM.optimizeDatabase} icon="auto_fix_high" onClose={handleClose} maxWidth="480px">
-        <ModalStatusLoading
-          title={CM.regeneratingStatistics}
-          subtitle={getCmsJobLoadingSubtitle(selectedClassName || selectedDatabase, jobStatus, CM)}
-          onBackground={() => { background(); handleClose(); }}
-        />
-        <MaintenanceDetails job={resultJob || previewJob} preview />
-      </Modal>
-    );
-  }
+  const targetStep = (
+    <div className="space-y-4">
+      {isActive && (
+        <div className="p-3 bg-amber-500/10 border border-amber-500/20 rounded-xl flex items-center gap-2.5 text-amber-700 dark:text-amber-400 text-xs">
+          <Icon name="warning" size="sm" />
+          <span>{CM.optimizeRequiresStoppedMsg}</span>
+        </div>
+      )}
+      <CaDialogGroup>
+        <CaDialogFieldGrid labelWidth="130px">
+          <CaDialogField label={CM.lblOptimizeDbName}>
+            <Input 
+              value={selectedDatabase || ''}
+              disabled
+              icon="database"
+            />
+          </CaDialogField>
+          <CaDialogField label={CM.lblOptimizeClassName}>
+            <ClassSelect
+               value={selectedClassName}
+               userClasses={classesData.userclass}
+               onChange={setSelectedClassName}
+               isLoading={isLoadingClasses}
+             />
+          </CaDialogField>
+        </CaDialogFieldGrid>
+      </CaDialogGroup>
 
-  /* ─── ERROR view ─── */
-  if (isError) {
-    return (
-      <Modal isOpen title={CM.optimizeDatabase} icon="auto_fix_high" iconVariant="danger" onClose={handleClose} maxWidth="480px">
-        <ModalStatusError
-          title={resultJob?.outcomeUnknown ? CM.jobOutcomeUnknown : CM.optimizationFailed}
-          message={resultJob?.outcomeUnknown ? CM.jobOutcomeUnknownMessage : undefined}
-          error={error}
-          guidance={resultJob?.outcomeUnknown ? undefined : CM.optimizeDbGuidance}
-          onRetry={resultJob?.outcomeUnknown ? undefined : handleOptimize}
-          onCancel={handleClose}
-          retryText={CM.retryOptimization}
-          cancelText={CM.dismiss}
-        >
-          <MaintenanceDetails key={resultJob?.jobId} job={resultJob} />
-        </ModalStatusError>
-      </Modal>
-    );
-  }
+      <CaDialogGroup title={CM.grpOptimizeDesc}>
+        <Typography variant="p" className="text-14 leading-relaxed text-slate-600 dark:text-slate-400">
+          {CM.lblOptimizeDesc}
+        </Typography>
+      </CaDialogGroup>
+    </div>
+  );
 
-  /* ─── FORM view ─── */
+  const review = (
+    <WizardReviewList
+      testId="optimize-database-review"
+      rows={[{ key: 'database', label: CM.databaseName, value: selectedDatabase }]}
+    >
+      <MaintenanceDetails job={previewJob} preview />
+    </WizardReviewList>
+  );
+
+  // An optimization that ends is shown in the shared result window: only one that could not be told as a job ends here.
+  const result = isError ? (
+    <ModalStatusError
+      title={resultJob?.outcomeUnknown ? CM.jobOutcomeUnknown : CM.optimizationFailed}
+      message={resultJob?.outcomeUnknown ? CM.jobOutcomeUnknownMessage : undefined}
+      error={error}
+      guidance={resultJob?.outcomeUnknown ? undefined : CM.optimizeDbGuidance}
+      onRetry={resultJob?.outcomeUnknown ? undefined : handleOptimize}
+      onCancel={handleClose}
+      retryText={CM.retryOptimization}
+      cancelText={CM.dismiss}
+    >
+      <MaintenanceDetails key={resultJob?.jobId} job={resultJob} />
+    </ModalStatusError>
+  ) : null;
+
   return (
-    <Modal
-      isOpen={isOptimizeDatabaseModalOpen}
+    <OperationWizard
       onClose={handleClose}
       title={CM.optimizeDatabase}
       subtitle={CM.msgOptimizeDbInformation}
       icon="auto_fix_high"
       maxWidth="480px"
       testId="optimize-database"
-      onSubmit={handleOptimize}
-      submitDisabled={isActive || isLoadingClasses}
-      footer={
-        <div className="flex justify-end gap-3 w-full">
-          <Button data-testid="optimize-database-cancel-btn" variant="secondary" onClick={handleClose}>
-            {CM.cancel}
-          </Button>
-          <Button
-            data-testid="optimize-database-run-btn"
-            variant="primary"
-            onClick={handleOptimize}
-            icon="play_circle"
-            disabled={isActive || isLoadingClasses}
-            className="min-w-[140px]"
-          >
-            {CM.ok}
-          </Button>
-        </div>
-      }
-    >
-      <div className="space-y-4">
-        {isActive && (
-          <div className="p-3 bg-amber-500/10 border border-amber-500/20 rounded-xl flex items-center gap-2.5 text-amber-700 dark:text-amber-400 text-xs">
-            <Icon name="warning" size="sm" />
-            <span>{CM.optimizeRequiresStoppedMsg}</span>
-          </div>
-        )}
-        <CaDialogGroup>
-          <CaDialogFieldGrid labelWidth="130px">
-            <CaDialogField label={CM.lblOptimizeDbName}>
-              <Input 
-                value={selectedDatabase || ''}
-                disabled
-                icon="database"
-              />
-            </CaDialogField>
-            <CaDialogField label={CM.lblOptimizeClassName}>
-              <ClassSelect
-                 value={selectedClassName}
-                 userClasses={classesData.userclass}
-                 onChange={setSelectedClassName}
-                 isLoading={isLoadingClasses}
-               />
-            </CaDialogField>
-          </CaDialogFieldGrid>
-        </CaDialogGroup>
-
-        <CaDialogGroup title={CM.grpOptimizeDesc}>
-          <Typography variant="p" className="text-14 leading-relaxed text-slate-600 dark:text-slate-400">
-            {CM.lblOptimizeDesc}
-          </Typography>
-        </CaDialogGroup>
-        <MaintenanceDetails job={previewJob} preview />
-      </div>
-    </Modal>
+      steps={[{ key: 'target', label: CM.options, icon: 'tune', content: targetStep, canNext: !isActive && !isLoadingClasses }]}
+      review={{ content: review }}
+      phase={wizardPhase({ isLoading, isError })}
+      onRun={handleOptimize}
+      runLabel={CM.ok}
+      runIcon="play_circle"
+      runDisabled={isActive || isLoadingClasses}
+      runTestId="optimize-database-run-btn"
+      progress={(
+        <>
+          <ModalStatusLoading
+            title={CM.regeneratingStatistics}
+            subtitle={getCmsJobLoadingSubtitle(selectedClassName || selectedDatabase, jobStatus, CM)}
+            onBackground={() => { background(); handleClose(); }}
+          />
+          <MaintenanceDetails job={resultJob || previewJob} preview />
+        </>
+      )}
+      result={result}
+      onBackToInput={resetAction}
+    />
   );
 }

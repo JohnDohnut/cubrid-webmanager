@@ -64,11 +64,19 @@ const render = Component => act(async () => root.render(
 ));
 const click = selector => act(async () => container.querySelector(selector).click());
 const resultModal = () => container.querySelector('[data-testid="job-result-modal"]');
+const wizardId = buttonId => buttonId.replace('-run-btn', '');
+const next = buttonId => click(`[data-testid="${wizardId(buttonId)}-wizard-next"]`);
+// The one input step, then the review, where the run button is.
+const run = async buttonId => {
+  await next(buttonId);
+  await click(`[data-testid="${buttonId}"]`);
+};
+const stepState = (buttonId, key) => container.querySelector(`[data-testid="${wizardId(buttonId)}-wizard-steps-${key}"]`).dataset.state;
 
 it.each(cases)('shows exactly one shared result for foreground %s success', async (type, Component, buttonId) => {
   mocks.run.mockResolvedValue(job(type));
   await render(Component);
-  await click(`[data-testid="${buttonId}"]`);
+  await run(buttonId);
   expect(container.querySelectorAll('[role="dialog"]')).toHaveLength(1);
   expect(resultModal().textContent).toContain('6.0 seconds');
   expect(resultModal().textContent).toContain('Command completed successfully');
@@ -82,6 +90,8 @@ it.each([false, true])('keeps inspection repair=%s in preview and shared result'
   await render(CheckDatabaseModal);
   if (repair) await click('input[type="checkbox"]');
   const mode = repair ? 'Check with repair enabled' : 'Check only';
+  await next('check-database-run-btn');
+  expect(container.querySelector('[data-testid="check-database-review-repair"]').textContent).toBe(repair ? 'Yes' : 'No');
   expect(container.textContent).toContain(mode);
   await click('[data-testid="check-database-run-btn"]');
   expect(resultModal().textContent).toContain(mode);
@@ -93,6 +103,7 @@ it('keeps selected-class scope in preview and shared optimization result', async
   await render(OptimizeDatabaseModal);
   await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent.includes('All Tables')).click());
   await act(async () => [...document.querySelectorAll('button')].find(button => button.textContent.includes('dba.employee')).click());
+  await next('optimize-database-run-btn');
   expect(container.textContent).toContain('Selected class: dba.employee');
   await click('[data-testid="optimize-database-run-btn"]');
   expect(resultModal().textContent).toContain('Selected class: dba.employee');
@@ -103,7 +114,7 @@ it.each(cases)('shows only the shared error for a confirmed %s failure', async (
   const failed = { ...job(type), jobStatus: 'failed', error: { message: 'Utility failed' }, result: { success: false, output: 'Diagnostic output' } };
   mocks.run.mockRejectedValue(Object.assign(new Error('Utility failed'), { jobTerminalFailure: true, job: failed }));
   await render(Component);
-  await click(`[data-testid="${buttonId}"]`);
+  await run(buttonId);
   expect(container.querySelectorAll('[role="dialog"]')).toHaveLength(1);
   expect(resultModal().textContent).toContain('Command failed');
   expect(resultModal().textContent).toContain('Diagnostic output');
@@ -114,7 +125,7 @@ it.each(cases)('shows only the shared error for a confirmed %s failure', async (
 it.each(cases)('preserves requested %s scope in a shared unconfirmed result', async (type, Component, buttonId) => {
   mocks.run.mockRejectedValue(Object.assign(new Error('Network unavailable'), { jobStatusUnavailable: true, jobId: 'job-1' }));
   await render(Component);
-  await click(`[data-testid="${buttonId}"]`);
+  await run(buttonId);
   expect(container.querySelectorAll('[role="dialog"]')).toHaveLength(1);
   expect(resultModal().textContent).toContain('Result unconfirmed');
   expect(resultModal().textContent).toContain(type === 'check' ? 'Check only' : 'All classes');
@@ -125,17 +136,33 @@ it.each(cases)('preserves requested %s scope in a shared unconfirmed result', as
 it.each(cases)('keeps %s submission errors local with retry because no job was accepted', async (_type, Component, buttonId) => {
   mocks.submit.mockRejectedValue(new Error('Submission rejected'));
   await render(Component);
-  await click(`[data-testid="${buttonId}"]`);
+  await run(buttonId);
   expect(resultModal()).toBeNull();
   expect(container.querySelector('[data-testid="modal-status-retry-btn"]')).not.toBeNull();
   expect(mocks.run).not.toHaveBeenCalled();
+  // Shown as the wizard's result, with the way back to the input step.
+  expect(stepState(buttonId, 'result')).toBe('current');
+  await click(`[data-testid="${wizardId(buttonId)}-wizard-back-to-input"]`);
+  expect(stepState(buttonId, 'result')).toBe('todo');
+  expect(container.querySelector(`[data-testid="${wizardId(buttonId)}-wizard-next"]`)).not.toBeNull();
+});
+
+it.each(cases)('runs %s only from the review step, which can be gone back from', async (_type, Component, buttonId) => {
+  await render(Component);
+  expect(container.querySelector(`[data-testid="${buttonId}"]`)).toBeNull();
+  await next(buttonId);
+  expect(stepState(buttonId, 'review')).toBe('current');
+  expect(container.querySelector(`[data-testid="${wizardId(buttonId)}-review-database"]`).textContent).toBe('demodb');
+  await click(`[data-testid="${wizardId(buttonId)}-wizard-back"]`);
+  expect(container.querySelector(`[data-testid="${buttonId}"]`)).toBeNull();
+  expect(mocks.submit).not.toHaveBeenCalled();
 });
 
 it.each(cases)('shows one shared result after %s continues in the background', async (type, Component, buttonId) => {
   let finish;
   mocks.run.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
   await render(Component);
-  await click(`[data-testid="${buttonId}"]`);
+  await run(buttonId);
   await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent.includes('Confirm')).click());
   expect(container.querySelectorAll('[role="dialog"]')).toHaveLength(0);
   await act(async () => finish(job(type)));
