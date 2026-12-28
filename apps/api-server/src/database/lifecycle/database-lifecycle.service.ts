@@ -1205,8 +1205,9 @@ export class DatabaseLifecycleService extends BaseService {
    * `ha_start`, each judged as runHaNodeAction does. cub_master is not restarted, so keys it reads only when it
    * starts (HA_MASTER_START_KEYS) do not take effect. On the Master this is a failover: another node becomes Master
    * and this one comes back as Slave; on any node but a Slave or a Replica it is done only with
-   * `agreeMasterFailover`, the role being read now, not taken from the client. The start is not sent when the wait ends with HA databases still running. Refused while a job
-   * runs on the host or an HA job holds the node; the HA databases are held for the whole sequence.
+   * `agreeMasterFailover`, the role being read now, not taken from the client. The start is not sent when the wait ends with HA databases still running, nor
+   * when CMS answers the stop with a refusal (an HA job holding the node, for one). Refused while a job runs on the host; the HA
+   * databases are held for the whole sequence.
    */
   @HandleCmsErrors()
   async restartHaNode(userId: string, hostUid: string, agreeMasterFailover: boolean): Promise<HaNodeRestartResult> {
@@ -1217,11 +1218,15 @@ export class DatabaseLifecycleService extends BaseService {
     // Only a Slave or a Replica restarts without the failover agreed: any other state (master, to-be-master,
     // to-be-slave, unknown) or none read may be or become the Master.
     if (!NO_FAILOVER_ROLES.includes(role ?? '') && !agreeMasterFailover) return { refused: 'MASTER_NOT_AGREED', role: role ?? 'unknown' };
-    // An HA job holding the node refuses the whole restart here (LockError), not only its stop.
-    await this.haService.haJobGate(userId, hostUid);
     return this.holdingDatabases(userId, hostUid, [...haNode.haDbNames], 'restartHaNode', async () => {
       const stop: BulkDatabaseActionResult = { succeeded: [], failed: [], skipped: [] };
       await this.runHaNodeAction(userId, hostUid, haNode, 'stop', stop);
+      // CMS answered the stop with a refusal (its note, e.g. an HA job holds the node) and HA was not seen stopped:
+      // no wait, no start; the stop step carries CMS's answer. A stop without CMS's answer (timed out, no
+      // connection) may still be stopping, so it is waited for as any other.
+      if (stop.failed.some((f) => typeof (f as { sendFailure?: { cmsNote?: unknown } }).sendFailure?.cmsNote === 'string')) {
+        return { role: role ?? 'unknown', stop, start: null, roleAfter: await this.readHaRole(userId, hostUid) };
+      }
       // The start waits until the running list shows the HA databases down, also after a stop step taken as done
       // without that list (it could not be read then); not seen down in time: nothing is started.
       if (!(await this.haDatabasesDown(userId, hostUid, haNode.haDbNames))) {
