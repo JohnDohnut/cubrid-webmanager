@@ -1,8 +1,8 @@
 # Wraps the self-contained server executable (a Node.js single executable
 # application, see scripts/build-server-sea.mjs and README.md's "방법 B"
 # packaging docs) in a minimal image — Node.js isn't needed at runtime since
-# the executable embeds it. Built primarily for the e2e test pipeline (cubrid-webmanager-e2e repo),
-# which runs this alongside a CUBRID container via testcontainers.
+# the executable embeds it. Runs the packaged server in a container; the
+# separate e2e test suite (cubrid-webmanager-e2e repo) can use it as well.
 #
 # Build (from repo root, after `npm run package:server:linux`):
 #   docker build -t cubrid-webmanager:local .
