@@ -323,14 +323,15 @@ describe('HaService HA node add POC', () => {
     jest.useFakeTimers();
     try {
       const nodes = { newNodes: [{ ...node('ns1'), role: 'slave' as const }], existingNodes: [] };
-      // CMS gives up on every start, goes on with it as its task 77, and ends it with `end` (after one more look).
-      const cms = (lock: string, end: Record<string, unknown>, jobs: unknown[] = []) => {
+      // CMS gives up on every start, goes on with it as its task 77, and ends it with `end` (after one more look, at
+      // `endsAt` or later).
+      const cms = (lock: string, end: Record<string, unknown>, jobs: unknown[] = [], endsAt = 0) => {
         let looks = 0;
         cmsClient.postAuthenticated.mockReset().mockImplementation(async (_h: unknown, r: { task: string; action?: string; uuid?: string }) => {
           if (r.task === 'gettaskstatus') {
             expect(r.uuid).toBe('77');
             looks += 1;
-            return looks < 2 ? { status: 'success', note: 'none', uuid: '77', 'job-status': 'running' } : { task: 'ha_task', ...end, uuid: '77' };
+            return looks < 2 || Date.now() < endsAt ? { status: 'success', note: 'none', uuid: '77', 'job-status': 'running' } : { task: 'ha_task', ...end, uuid: '77' };
           }
           if (r.task !== 'ha_task') return { status: 'failure', note: 'cannot open', task: r.task };
           if (r.action === 'jobs') return { status: 'success', note: 'none', task: 'ha_task', jobs, lock };
@@ -348,6 +349,9 @@ describe('HaService HA node add POC', () => {
       expect(registry.add).toHaveBeenCalledWith('user', 'h1', expect.objectContaining({ uuid: 'r7' }));
       // Asked once only: nothing is sent again.
       expect(cmsClient.postAuthenticated.mock.calls.filter((c) => c[1].action === 'run')).toHaveLength(1);
+      // The slowest start CMS allows (107 s, 30 of them before it gave up answering).
+      cms('starting r8 1765414800 add_nodes run', { ...ok, action: 'run' }, [], Date.now() + 77_000);
+      expect((await settle(service.addNodes('user', 'h1', { action: 'run', ...nodes }))).value).toMatchObject({ uuid: 'r8' });
       // Its script already runs; a check is found the same way.
       cms('running c8 4242 1765414900', { ...ok, action: 'check_node' }, [{ uuid: 'c8', job: 'add_nodes', action: 'check_node' }]);
       expect((await settle(service.checkNode('user', 'h1', node('nx1')))).value).toMatchObject({ uuid: 'c8' });

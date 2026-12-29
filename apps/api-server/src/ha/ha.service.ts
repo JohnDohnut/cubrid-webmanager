@@ -36,9 +36,10 @@ import { parseHaPortIdFromHaConf } from '@util';
 const HA_TASK = 'ha_task';
 /** The node add as CMS names it in its jobs and its lock line (`job`); no request sends it. */
 const CMS_JOB = 'add_nodes';
-// CMS answers a start once it logged in to every node and the script wrote its first state: about 100 s at most. It
-// gives up answering at its http_timeout (30 s by default); the start is then followed for the rest of that time.
-const LATE_START_MS = 75_000;
+// CMS answers a start once it logged in to every node and the script wrote its first state: about 107 s at most. It
+// gives up answering at its http_timeout (30 s by default); the start is then followed for all of that time, so that a
+// shorter http_timeout does not cut it.
+const LATE_START_MS = 110_000;
 // CMS has no job of that uuid (status, rollback), and the state the screen gets for it.
 const NO_SUCH_JOB = 'no_such_job';
 const JOB_GONE = 'gone';

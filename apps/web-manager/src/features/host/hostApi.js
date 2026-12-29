@@ -1,8 +1,8 @@
 import apiClient from '../../api/apiClient';
 
-// An HA job's start answers once CMS logged in to every node, about 100 s at most (the API server follows it that
-// long): the default 60 s would give up on one still on its way.
-const HA_START_TIMEOUT_MS = 2 * 60 * 1000;
+// An HA job's start answers once CMS logged in to every node, about 107 s at most. The API server follows it for up to
+// 140 s and a request for its uuid: this waits longer than that, so that its answer is the one shown.
+const HA_START_TIMEOUT_MS = 3 * 60 * 1000;
 
 export const hostApi = {
   // POC (HA node add, run on the master or a single server): passwords go only into these requests.
