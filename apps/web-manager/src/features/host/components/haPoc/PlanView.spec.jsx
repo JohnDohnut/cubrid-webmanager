@@ -154,10 +154,12 @@ const hostsPlan = {
 it('shows the host name table, only to look at', async () => {
   await act(async () => root.render(inStore(<PlanView plan={hostsPlan} W={CM.haAddSlave} L={CM.haSlavePoc} agreed={[]} onAgree={vi.fn()} />)));
   // Only what is used: the request is auto unless cubrid_hosts was chosen, and that is always used.
-  expect(q('ha-plan-name-res').textContent).toBe('cubrid_hosts.conf (default)');
+  expect(q('ha-plan-name-res').textContent).toBe('cubrid_hosts.conf');
   const row = q('ha-plan-hosts-nodeX1').closest('tr');
   expect(row.textContent).toContain('HA node list, brand_new_use');
-  expect(row.textContent).toContain('nodeA: -, nodeX1: -');
+  // Every node finds the same: once.
+  expect(q('ha-plan-hosts-nodeA').closest('tr').textContent).toContain('10.0.0.1HA node list');
+  expect(row.textContent).toContain('brand_new_use-IP not found');
   expect(row.textContent).toContain('IP not foundno node finds it');
   expect(q('ha-plan-hosts-nodeA').closest('tr').textContent).toContain('OK');
   expect(q('ha-plan-hosts').querySelector('input, button')).toBeNull();

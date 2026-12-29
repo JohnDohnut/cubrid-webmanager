@@ -155,7 +155,7 @@ export default function PlanView({ plan, W, L, agreed, onAgree, dbaPasswords = {
         </Group>
       )}
 
-      {show('hosts') && <HostsTable rows={plan.hosts_table} W={W} editable={false} />}
+      {show('hosts') && <HostsTable rows={plan.hosts_table} W={W} />}
 
       {show('restart') && <FullRestartBox fullRestart={plan.full_restart} masterHost={plan.master_host} W={W} L={L} part="details" />}
       {/* What a confirmation asked on the agreements is about (the databases that restart): beside it there too. */}

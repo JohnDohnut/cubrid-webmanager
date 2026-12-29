@@ -334,8 +334,8 @@ export const spaceItems = (v) => (typeof v === 'string' ? v.split(' ').filter(Bo
  * Any other state, known or not, ends it, so a state this screen does not know is never waited for.
  */
 export const isJobLive = (job) => Boolean(job?.uuid) && job?.job_status === 'running';
-/** A plan (CMS action plan: a job row, a status or a busy answer's lock_owner): it changes nothing, so it is not a run. */
-export const isPlanJob = (job) => job?.action === 'plan';
+/** A plan or a step's check (CMS actions plan, check_*: a job row, a status or a busy answer's lock_owner): it changes nothing, so it is not a run. */
+export const isPlanJob = (job) => job?.action === 'plan' || String(job?.action ?? '').startsWith('check_');
 
 /** The rows of what an earlier node of a name being added left (CMS old_records), with a node. */
 export const oldRecordRows = (rows) => rowsOf(rows).filter((r) => r && r.node);
@@ -372,12 +372,16 @@ export function causeOnlyText(err) {
 }
 
 let nextNodeId = 1;
-/** One node reached over ssh: its inputs, ha_check_ssh's answer, and whether its key was confirmed. */
+/**
+ * One node reached over ssh: its inputs, its check, and whether its key was confirmed. `check`: the login's answer
+ * ({ result, message, hostkey_sha256, ... }; result ok: logged in) with what the node's check then found (`report`:
+ * check.json, or `notRun`: why it gave none), or { error }.
+ */
 export const newSshNode = (host = '') => ({
   id: nextNodeId++,
   // ip: optional; CMS then logs in there (the node's name stays host).
   ssh: { host, sshPort: '22', osUser: '', osPassword: '', ip: '' },
-  check: null, // { result, message, hostkey_sha256, remote_hostname, ... } | { error }
+  check: null,
   checking: false,
   accepted: false,
 });
@@ -400,6 +404,25 @@ export const isSshConfirmed = (node) => node.accepted
   && node.check?.result === 'ok'
   && Boolean(node.check?.hostkey_sha256)
   && Boolean(node.ssh.osPassword);
+
+// A login's results that are not a failure: done, or the key to confirm (the first round).
+const NOT_A_PROBLEM = new Set(['ok', 'hostkey_unknown']);
+
+/** Where a node's login stands: confirmed (key accepted, logged in), failed (the last check), or still to do. */
+export const sshNodeState = (node) => {
+  if (isSshConfirmed(node)) return 'confirmed';
+  if (node.check?.error || (node.check?.result && !NOT_A_PROBLEM.has(node.check.result))) return 'failed';
+  return 'todo';
+};
+/** What a node's tab is marked with: an error (its login failed, or its check found errors), all well, or nothing yet. */
+export const sshNodeMark = (node) => {
+  const state = sshNodeState(node);
+  if (state === 'failed' || (node.check?.report?.errors ?? []).length > 0) return 'error';
+  return state === 'confirmed' ? 'ok' : null;
+};
+
+/** A job's view that fills the height it is given and scrolls inside it (the step list, the log): nothing around it scrolls then. */
+export const jobViewFills = (view) => view === 'steps' || view === 'log';
 
 /** The rows of a table CMS gives: an array, without the entries that are not objects (null and the like). */
 export const rowsOf = (value) => (Array.isArray(value) ? value.filter((row) => row && typeof row === 'object') : []);

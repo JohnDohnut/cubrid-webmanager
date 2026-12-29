@@ -12,8 +12,8 @@ const mocks = vi.hoisted(() => ({ status: vi.fn(), ended: null }));
 vi.mock('../../hostApi', () => ({ hostApi: { haAddNodesStatus: mocks.status } }));
 // The wizard itself is tested on its own; here it only reports a run going live and ending, and names a kept job it is given.
 vi.mock('./HaAddNodesWizard', () => ({
-  default: ({ hostUid, onRunChange, onStartingRun, resumeUuid, savedJob }) => (
-    <div data-testid="wizard">
+  default: ({ hostUid, onRunChange, onStartingRun, resumeUuid, savedJob, buttonRow }) => (
+    <div data-testid="wizard" data-button-row={buttonRow?.getAttribute('data-testid') ?? ''}>
       {hostUid}{resumeUuid ? ` resume ${resumeUuid}` : ''}{savedJob ? ` kept ${savedJob.uuid} ${savedJob.job_status}` : ''}
       <button type="button" onClick={() => onRunChange('r1')}>live</button>
       <button type="button" onClick={() => onRunChange(null, { ended: mocks.ended })}>ended</button>
@@ -322,4 +322,13 @@ it('leaves alone a run, and an end, kept for a host this user does not have', as
   expect(resultBar('other')).toBeNull();
   expect(mocks.status).not.toHaveBeenCalled();
   expect(localStorage.getItem(HA_RUN_HINT_KEY)).not.toBeNull();
+});
+
+it('gives the wizard the window\'s bottom row to put its buttons in', async () => {
+  await act(async () => store.dispatch(openHaAddNodes('h1')));
+  await mount();
+  const rowEl = document.querySelector('[data-testid="ha-add-nodes-buttons"]');
+  expect(modal().contains(rowEl)).toBe(true);
+  expect(document.querySelector('[data-testid="wizard"]').contains(rowEl)).toBe(false);
+  expect(document.querySelector('[data-testid="wizard"]').getAttribute('data-button-row')).toBe('ha-add-nodes-buttons');
 });

@@ -100,6 +100,8 @@ export default function HaAddNodesModal() {
   }, [dispatch, startingRun]);
 
   const W = CM.haAddSlave;
+  // The window's button row: the wizard puts its buttons there.
+  const [buttonRow, setButtonRow] = useState(null);
   // A run kept but not watched here: said so, with a way to look again (and show it if it goes on).
   const pendingBar = pending && (
     <div className={`${BAR_PLACE} ${BAR}`} role="status" data-testid="ha-add-nodes-pending">
@@ -135,9 +137,14 @@ export default function HaAddNodesModal() {
         onClose={onClose}
         title={W.tab(hostName)}
         icon="content_copy"
-        maxWidth="max-w-5xl"
+        maxWidth="max-w-6xl"
         showCloseButton={!running && !startingRun}
-        footer={running ? <Button variant="secondary" onClick={() => dispatch(minimizeHaAddNodes())}>{W.minimize}</Button> : null}
+        footer={(
+          <>
+            <div ref={setButtonRow} className="contents" data-testid="ha-add-nodes-buttons" />
+            {running && <Button variant="secondary" onClick={() => dispatch(minimizeHaAddNodes())}>{W.minimize}</Button>}
+          </>
+        )}
         testId="ha-add-nodes"
       >
         <HaAddNodesWizard
@@ -147,6 +154,7 @@ export default function HaAddNodesModal() {
           onStartingRun={setStartingRun}
           resumeUuid={session.resumeUuid}
           savedJob={session.saved ? results[hostUid] : undefined}
+          buttonRow={buttonRow}
         />
       </Modal>
       {minimized && (

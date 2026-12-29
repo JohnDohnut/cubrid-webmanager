@@ -7,9 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 vi.hoisted(() => {
   window.matchMedia ??= () => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined });
 });
-const mocks = vi.hoisted(() => ({ check: vi.fn() }));
 vi.mock('../../../../api/apiClient', () => ({ default: { defaults: { headers: { common: {} } } } }));
-vi.mock('../../hostApi', () => ({ hostApi: { haAddNodesCheck: mocks.check } }));
 import SshTargetCard from './SshTargetCard';
 import { CM } from '../../../../constants/cmLabels';
 
@@ -36,7 +34,7 @@ const L = CM.haSlavePoc;
 const labels = { host: W.newNodeHost, sshPort: L.sshPort, osUser: L.osUser, osPassword: L.osPassword, acceptFingerprint: W.acceptNodeFingerprint };
 const render = (check) => act(async () => root.render(
   <Provider store={store}>
-    <SshTargetCard hostUid="h1" node={node(check)} onChange={() => {}} L={L} labels={labels} causes={W.sshCauses} sshLabels={W.sshLabels} />
+    <SshTargetCard node={node(check)} onChange={() => {}} onCheck={() => {}} onAccept={() => {}} L={L} W={W} labels={labels} testId="ha-ssh" />
   </Provider>
 ));
 const problem = () => container.querySelector('[data-testid="ha-ssh-problem"]');
@@ -51,11 +49,31 @@ it('takes CMS\'s own action line, and shows an unknown code as it is', async () 
   expect(problem().textContent).toBe('haxs1 · Cause: brand_new_codeTo do: do thisDetail: x');
 });
 
-it('shows no problem for the first round or a good check', async () => {
+it('shows no problem for the first round or a good check, and says where the login stands', async () => {
+  const result = () => container.querySelector('[data-testid="ha-ssh-result"]');
   await render({ result: 'hostkey_unknown', hostkey_sha256: 'SHA256:k' });
   expect(problem()).toBeNull();
+  expect(result().getAttribute('data-result')).toBe('hostkey_unknown');
+  expect(result().textContent).toBe(L.sshStateTodo);
   await render({ result: 'ok', hostkey_sha256: 'SHA256:k' });
   expect(problem()).toBeNull();
+  expect(result().textContent).toBe(L.sshStateConfirmed);
+  await render({ result: 'auth_failed' });
+  expect(result().textContent).toBe(L.sshStateFailed);
+});
+
+it('shows what the node\'s check found under the login, and nothing before a check', async () => {
+  const checks = () => container.querySelector('[data-testid="ha-ssh-checks"]');
+  await render(null);
+  expect(checks()).toBeNull();
+  await render({ result: 'ok', hostkey_sha256: 'SHA256:k', report: { result: 'fail', errors: [{ code: 'no_room', node: 'haxs1', message: '1 GB free', action: 'free space' }], warnings: [], info: { hostname: 'haxs1', version: '11.4.5', cubrid_databases: '/db' } } });
+  expect(checks().getAttribute('data-state')).toBe('done');
+  expect(container.querySelector('[data-testid="ha-ssh-checks-error-0"]').getAttribute('data-code')).toBe('no_room');
+  expect(container.textContent).toContain('/db');
+  // The check did not run: why, in its place.
+  await render({ result: 'ok', hostkey_sha256: 'SHA256:k', notRun: { error: 'busy', lock_owner: { job: 'add_nodes', status: 'running', action: 'run' } } });
+  expect(checks().getAttribute('data-state')).toBe('notRun');
+  expect(container.querySelector('[data-testid="ha-ssh-checks-reason"]').textContent).toBe(W.busyTitle);
 });
 
 it('says a different CUBRID version per node', async () => {

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { buildAddNodesRequest, convertPlan, hostsEntriesFrom, newNodesProblem, summarizeRequest } from './addNodesRequest';
+import { buildAddNodesRequest, convertPlan, hostsEntriesFrom, jobBody, newNodesProblem, summarizeRequest } from './addNodesRequest';
 
 const node = (host, role, osPassword = 'pw') => ({ role, ssh: { host: ` ${host} `, sshPort: '22', osUser: 'cubrid', osPassword }, check: { hostkey_sha256: `SHA256:${host}` } });
 const body = (host, role) => ({ ...(role ? { role } : {}), host, sshPort: 22, osUser: 'cubrid', osPassword: 'pw', hostKeyFingerprint: `SHA256:${host}` });
@@ -56,18 +56,26 @@ it('sends each node address given, the host name handling, the table IPs and the
   expect(buildAddNodesRequest({
     newNodes: [withIp],
     peers: [node('hasl1', 'slave')],
-    options: { ...options, nameResolution: 'os_hosts', transferLimit: ' 0 ' },
+    options: { ...options, nameResolution: 'cubrid_hosts', transferLimit: ' 0 ' },
     hostsEntries: [{ name: 'nodeA', ip: '10.0.0.1' }],
   }, 'run')).toEqual({
     action: 'run',
     newNodes: [{ ...body('ns1', 'slave'), ip: '10.0.0.21' }],
     existingNodes: [body('hasl1')],
     startHa: true,
-    nameResolution: 'os_hosts',
+    nameResolution: 'cubrid_hosts',
     hostsEntries: [{ name: 'nodeA', ip: '10.0.0.1' }],
     transferLimitMbPerSec: 0,
     autoRollback: false,
   });
+});
+
+it('sends no host name handling unless cubrid_hosts.conf is asked for: the script takes its own', () => {
+  const state = { newNodes: [node('ns1', 'slave')], peers: [] };
+  expect(buildAddNodesRequest({ ...state, options: { ...options, nameResolution: null } }, 'plan')).not.toHaveProperty('nameResolution');
+  expect(jobBody({ ...state, options: { ...options, nameResolution: 'cubrid_hosts' } })).toMatchObject({ nameResolution: 'cubrid_hosts' });
+  // A check's body: the nodes and the options, no action.
+  expect(jobBody({ ...state, options })).toEqual({ newNodes: [body('ns1', 'slave')], existingNodes: [], startHa: true, autoRollback: false });
 });
 
 it('sends the automatic undo with the plan and the run', () => {

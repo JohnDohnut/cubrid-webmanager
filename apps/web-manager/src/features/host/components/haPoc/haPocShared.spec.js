@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { causeOnlyText, jobNotes, endedAtMs, fullRestartPhases, isIpv4, isRecentEndedJob, newSshNode, nodeIpOk, notStartedMessage, pathProblems, rollbackNotStarted, sshTarget } from './haPocShared';
+import { causeOnlyText, endedAtMs, fullRestartPhases, isIpv4, isPlanJob, isRecentEndedJob, jobNotes, newSshNode, nodeIpOk, notStartedMessage, pathProblems, rollbackNotStarted, sshNodeMark, sshNodeState, sshTarget } from './haPocShared';
 
 it('splits a plan check failure by path, and leaves other texts alone', () => {
   expect(pathProblems('haslave cannot write: /d/ha_add_nodes_backup (/d is not writable) /d/hadb (/d is not writable) ')).toEqual([
@@ -147,4 +147,27 @@ it('reads a run\'s boot progress while it waits, what a cancelled start left run
   expect(jobRunNotes({ run_warnings: 'hamaster: its cubrid heartbeat start ended with an error (rc=1;out=x), but its databases are active: taken as started; ns1: y' }).runWarnings)
     .toEqual(['hamaster: its cubrid heartbeat start ended with an error (rc=1;out=x), but its databases are active: taken as started', 'ns1: y']);
   expect(jobRunNotes({})).toEqual({ boot: null, leftStarting: [], runWarnings: [] });
+});
+
+it('takes a step check for a job that is not a run, like a plan', () => {
+  expect(isPlanJob({ action: 'plan' })).toBe(true);
+  expect(isPlanJob({ action: 'check_server' })).toBe(true);
+  expect(isPlanJob({ action: 'check_options' })).toBe(true);
+  expect(isPlanJob({ action: 'run' })).toBe(false);
+  expect(isPlanJob({ action: 'rollback' })).toBe(false);
+  expect(isPlanJob({})).toBe(false);
+});
+
+it('says where a node\'s login stands, and marks its tab once a check ended', () => {
+  const ssh = { host: 'n1', osUser: 'cubrid', osPassword: 'pw' };
+  const ok = { result: 'ok', hostkey_sha256: 'SHA256:k' };
+  const of = (node) => [sshNodeState(node), sshNodeMark(node)];
+  expect(of({ ssh, check: null, accepted: false })).toEqual(['todo', null]);
+  // The key to confirm: not a failure, nothing to mark yet.
+  expect(of({ ssh, check: { result: 'hostkey_unknown', hostkey_sha256: 'SHA256:k' }, accepted: false })).toEqual(['todo', null]);
+  expect(of({ ssh, check: { ...ok, report: { errors: [], warnings: [{ code: 'w' }] } }, accepted: true })).toEqual(['confirmed', 'ok']);
+  // Logged in, but its check found errors.
+  expect(of({ ssh, check: { ...ok, report: { errors: [{ code: 'no_room' }], warnings: [] } }, accepted: true })).toEqual(['confirmed', 'error']);
+  expect(of({ ssh, check: { result: 'auth_failed' }, accepted: false })).toEqual(['failed', 'error']);
+  expect(of({ ssh, check: { error: 'Network Error' }, accepted: false })).toEqual(['failed', 'error']);
 });

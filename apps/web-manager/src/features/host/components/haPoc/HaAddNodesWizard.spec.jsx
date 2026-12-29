@@ -7,12 +7,14 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 vi.hoisted(() => {
   window.matchMedia ??= () => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined });
 });
-const mocks = vi.hoisted(() => ({ heartbeat: vi.fn(), check: vi.fn(), start: vi.fn(), status: vi.fn(), jobs: vi.fn(), rollback: vi.fn(), held: vi.fn() }));
+// `check`: a node's connection check; `follow`: a check job followed to its end (its poll is haCheckJob's own test).
+const mocks = vi.hoisted(() => ({ heartbeat: vi.fn(), check: vi.fn(), checkHost: vi.fn(), checkOptions: vi.fn(), follow: vi.fn(), start: vi.fn(), status: vi.fn(), jobs: vi.fn(), rollback: vi.fn(), held: vi.fn() }));
 vi.mock('../../../../api/apiClient', () => ({ default: { defaults: { headers: { common: {} } } } }));
 vi.mock('../../../server/monitoringApi', () => ({ monitoringApi: { getHaHeartbeatList: mocks.heartbeat } }));
 vi.mock('../../hostApi', () => ({
-  hostApi: { haAddNodesCheck: mocks.check, haAddNodesStart: mocks.start, haAddNodesStatus: mocks.status, haAddNodesJobs: mocks.jobs, haAddNodesRollback: mocks.rollback, haHeldJobs: mocks.held },
+  hostApi: { haAddNodesCheckNode: mocks.check, haAddNodesCheckServer: mocks.checkHost, haAddNodesCheckOptions: mocks.checkOptions, haAddNodesStart: mocks.start, haAddNodesStatus: mocks.status, haAddNodesJobs: mocks.jobs, haAddNodesRollback: mocks.rollback, haHeldJobs: mocks.held },
 }));
+vi.mock('./haCheckJob', async (original) => ({ ...(await original()), followCheck: mocks.follow }));
 import HaAddNodesWizard from './HaAddNodesWizard';
 
 let container;
@@ -23,6 +25,10 @@ let onStartingRun;
 let resumeUuid;
 // The host's last ended job as the browser kept it, to show as its result.
 let savedJob;
+// What each check job reports (check.json), by its uuid; without one a check passes with nothing found. A node's
+// check job is `n-<host>` and reports that host name unless told otherwise.
+let reports;
+const passed = (info = {}) => ({ result: 'ok', errors: [], warnings: [], info });
 
 beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -30,10 +36,18 @@ beforeEach(() => {
   mocks.jobs.mockResolvedValue([]);
   // A CMS without action jobs by default: the list comes from NCA's records.
   mocks.held.mockRejectedValue(new Error('unknown action'));
+  reports = {};
+  mocks.checkHost.mockResolvedValue({ uuid: 'host' });
+  mocks.checkOptions.mockResolvedValue({ uuid: 'options' });
+  mocks.follow.mockImplementation(async (_hostUid, res) => {
+    if (!res?.uuid) return { notRun: { error: res?.error, message: res?.message, error_action: res?.error_action, lock_owner: res?.lock_owner } };
+    return { report: reports[res.uuid] ?? passed(res.uuid.startsWith('n-') ? { hostname: res.uuid.slice(2), version: '11.4.5', cubrid_databases: '/db' } : { name_resolution: 'os_hosts', name_resolution_auto: 'os_hosts' }) };
+  });
   onRunChange = vi.fn();
   onStartingRun = vi.fn();
   resumeUuid = undefined;
   savedJob = undefined;
+  buttonRow = undefined;
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
@@ -45,6 +59,8 @@ afterEach(async () => {
   delete globalThis.IS_REACT_ACT_ENVIRONMENT;
 });
 
+// The window's bottom row, when the wizard is given one for its buttons.
+let buttonRow;
 const render = (database) => act(async () => {
   const fixed = {
     user: { preferences: { uiLocale: 'en' } },
@@ -52,12 +68,14 @@ const render = (database) => act(async () => {
     database,
   };
   const store = configureStore({ reducer: Object.fromEntries(Object.entries(fixed).map(([key, value]) => [key, () => value])) });
-  root.render(<Provider store={store}><HaAddNodesWizard hostUid="h1" onRunChange={onRunChange} onStartingRun={onStartingRun} resumeUuid={resumeUuid} savedJob={savedJob} /></Provider>);
+  root.render(<Provider store={store}><HaAddNodesWizard hostUid="h1" onRunChange={onRunChange} onStartingRun={onStartingRun} resumeUuid={resumeUuid} savedJob={savedJob} buttonRow={buttonRow} /></Provider>);
 });
 
 const text = () => container.textContent;
 const nextButton = () => [...container.querySelectorAll('button')].find((b) => b.textContent === 'Next');
-const row = (name) => container.querySelector(`[data-testid="ha-target-db-${name}"]`);
+// A table's row, by the test id on its first cell.
+const rowOf = (id) => container.querySelector(`[data-testid="${id}"]`)?.closest('tr') ?? null;
+const row = (name) => rowOf(`ha-target-db-${name}`);
 const click = (el) => act(async () => el.click());
 const tid = (id) => container.querySelector(`[data-testid="${id}"]`);
 // The screen shown (its key: target, new-nodes, existing, options, request, plan, agree, progress, undo-progress, result, jobs).
@@ -85,14 +103,40 @@ it('lists every database of ha_db_list on an HA master, with its running and HA 
     activeDatabasesByHost: { h1: ['hadb'] },
   });
   expect(mocks.heartbeat).toHaveBeenCalledWith('h1');
-  expect(text()).toContain('Mode: HA');
-  expect(container.querySelector('[data-testid="ha-target-node-hamaster"]').textContent).toBe('hamaster (this host)Master');
-  expect(container.querySelector('[data-testid="ha-target-node-hasl1"]').textContent).toBe('hasl1Slave');
-  expect(container.querySelector('[data-testid="ha-target-node-hareplica"]').textContent).toBe('hareplicaReplica');
+  expect(tid('ha-target-mode').getAttribute('data-mode')).toBe('ha');
+  expect(rowOf('ha-target-node-hamaster').textContent).toBe('hamaster (this host)Master');
+  expect(rowOf('ha-target-node-hasl1').textContent).toBe('hasl1Slave');
+  expect(rowOf('ha-target-node-hareplica').textContent).toBe('hareplicaReplica');
   expect(row('hadb').textContent).toBe('hadbrunningactive');
   expect(row('hadb2').textContent).toBe('hadb2stopped-');
   expect(row('other')).toBeNull();
   expect(nextButton().disabled).toBe(false);
+});
+
+it('checks this host by itself on an HA node, and shows what the check found without holding Next back', async () => {
+  mocks.heartbeat.mockResolvedValue(heartbeat('master'));
+  reports.host = { result: 'fail', errors: [{ code: 'ha_not_running', node: 'hamaster', message: 'heartbeat is stopped', action: 'start it' }], warnings: [{ code: 'pk_not_logged_in', node: 'hamaster', message: 'hadb2: not logged in' }], info: {} };
+  await render(haDb);
+  expect(mocks.checkHost).toHaveBeenCalledTimes(1);
+  expect(mocks.checkHost).toHaveBeenCalledWith('h1', { checkDbNames: ['hadb', 'hadb2'] });
+  expect(tid('ha-target-checks').getAttribute('data-state')).toBe('done');
+  expect(tid('ha-target-checks-error-0').getAttribute('data-code')).toBe('ha_not_running');
+  expect(tid('ha-target-checks-warning-0').getAttribute('data-code')).toBe('pk_not_logged_in');
+  // A passed check has nothing to ask again; errors only tell early (the plan is what refuses).
+  expect(tid('ha-target-check')).toBeNull();
+  expect(nextButton().disabled).toBe(false);
+});
+
+it('says why this host\'s check did not run and offers it again', async () => {
+  mocks.heartbeat.mockResolvedValue(heartbeat('master'));
+  mocks.checkHost.mockResolvedValueOnce({ busy: true, error: 'busy', message: 'busy', lock_owner: { uuid: 'o1', job: 'add_nodes', action: 'run', status: 'running' } });
+  await render(haDb);
+  expect(tid('ha-target-checks').getAttribute('data-state')).toBe('notRun');
+  expect(tid('ha-target-checks-reason').textContent).toBe('Another HA job is running on this host');
+  expect(tid('ha-target-checks').textContent).toContain('running / run');
+  await click(tid('ha-target-check'));
+  expect(mocks.checkHost).toHaveBeenCalledTimes(2);
+  expect(tid('ha-target-checks').getAttribute('data-state')).toBe('done');
 });
 
 const standbyHeartbeat = (self, role, nodes) => ({
@@ -119,7 +163,7 @@ it('goes on from a slave host, naming it the backup source', async () => {
   await render(one);
   expect(container.querySelector('[data-testid="ha-backup-source"]').textContent)
     .toBe('Backup source: this node (hasl1); the first log comes from the master (hamaster)');
-  expect(container.querySelector('[data-testid="ha-target-node-hasl1"]').textContent).toBe('hasl1 (this host)Slave');
+  expect(rowOf('ha-target-node-hasl1').textContent).toBe('hasl1 (this host)Slave');
   expect(nextButton().disabled).toBe(false);
 });
 
@@ -140,7 +184,10 @@ it('on a single server, shows what restarts for the pick and asks again when the
     activeDatabasesByHost: { h1: ['db1', 'db2'] },
   });
   expect(mocks.heartbeat).not.toHaveBeenCalled();
-  expect(text()).toContain('Mode: Single (not HA)');
+  expect(tid('ha-target-mode').getAttribute('data-mode')).toBe('single');
+  // Nothing is checked before the databases are picked.
+  expect(mocks.checkHost).not.toHaveBeenCalled();
+  expect(tid('ha-target-check')).toBeNull();
   const box = (name) => row(name).querySelector('input[type=checkbox]');
   const consent = (label) => [...container.querySelectorAll('input[type=checkbox]')].find((i) => i.closest('label')?.textContent.includes(label));
   const plan = () => container.querySelector('[data-testid="ha-convert-plan"]').textContent;
@@ -149,19 +196,25 @@ it('on a single server, shows what restarts for the pick and asks again when the
 
   await click(box('db1'));
   expect(plan()).toContain('Single DB → promote to HA master');
-  expect(plan()).toContain('Into HA: db1');
-  expect(plan()).toContain('Restart (every running database): db1, db2');
-  expect(plan()).toContain('Of those, back as single databases: db2');
-  expect(plan()).toContain('Stay single: db2, down');
+  expect(plan()).toContain('Into HA:db1');
+  expect(plan()).toContain('Restart (every running database):db1, db2');
+  expect(plan()).toContain('Of those, back as single databases:db2');
+  expect(plan()).toContain('Stay single:db2, down');
   await click(consent('promote to HA master'));
   expect(nextButton().disabled).toBe(true);
   await click(consent('not picked restart too'));
   expect(nextButton().disabled).toBe(false);
+  // The host's check is asked for here, with the databases picked.
+  await click(tid('ha-target-check'));
+  expect(mocks.checkHost).toHaveBeenCalledWith('h1', { dbNames: ['db1'], checkDbNames: ['db1'] });
+  expect(tid('ha-target-checks').getAttribute('data-state')).toBe('done');
 
   await click(box('down'));
-  expect(plan()).toContain('Into HA: db1, down');
+  expect(plan()).toContain('Into HA:db1, down');
   expect(consent('promote to HA master').checked).toBe(false);
   expect(nextButton().disabled).toBe(true);
+  // The check was of the other pick: no longer shown.
+  expect(tid('ha-target-checks')).toBeNull();
 });
 
 it('on a single server, needs one agreement only when every running database is picked', async () => {
@@ -172,9 +225,8 @@ it('on a single server, needs one agreement only when every running database is 
   });
   await click(row('db1').querySelector('input[type=checkbox]'));
   expect(container.querySelector('[data-testid="ha-convert-plan"]').textContent).not.toContain('back as single');
-  const consents = [...container.querySelectorAll('[data-testid="ha-convert-plan"] input[type=checkbox]')];
-  expect(consents).toHaveLength(1);
-  await click(consents[0]);
+  expect(tid('ha-convert-other-confirm')).toBeNull();
+  await click(tid('ha-convert-confirm'));
   expect(nextButton().disabled).toBe(false);
 });
 
@@ -189,38 +241,57 @@ const type = (input, value) => act(async () => {
   Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(input, value);
   input.dispatchEvent(new Event('input', { bubbles: true }));
 });
+// A node's connection check: the first round answers with its key, the second (the key confirmed, with the
+// password) starts the node's check job.
+async function okCheck(_h, body) {
+  const key = { hostkey_type: 'ecdsa', hostkey_sha256: `SHA256:${body.host}` };
+  return body.hostKeyFingerprint ? { uuid: `n-${body.host}`, ...key } : { result: 'hostkey_unknown', ...key };
+}
+// The new node `n`'s card filled in, its connection checked and its key confirmed.
+const fillNewNode = async (n, host) => {
+  const X = `ha-new-node-${n}-ssh`;
+  await type(tid(`${X}-host`), host);
+  await type(tid(`${X}-osUser`), 'cubrid');
+  await type(tid(`${X}-osPassword`), 'pw');
+};
+const confirmNewNode = async (n, host) => {
+  const X = `ha-new-node-${n}-ssh`;
+  await fillNewNode(n, host);
+  await click(tid(`${X}-check`));
+  await click(tid(`${X}-accept-key`));
+};
 
 it('adds several new nodes, each with its role, and fills the existing nodes from the HA settings, fixed', async () => {
   mocks.heartbeat.mockResolvedValue(heartbeat('master'));
-  mocks.check.mockImplementation(async (_h, body) => ({ result: body.hostKeyFingerprint ? 'ok' : 'hostkey_unknown', hostkey_type: 'ecdsa', hostkey_sha256: 'SHA256:k', remote_hostname: body.host }));
+  mocks.check.mockImplementation(okCheck);
   await render({ haDbNamesByHost: { h1: ['hadb'] }, databasesByHost: { h1: [{ dbname: 'hadb' }] }, activeDatabasesByHost: { h1: ['hadb'] } });
   await click(nextButton());
 
-  const row = (n) => container.querySelector(`[data-testid="ha-new-node-${n}"]`);
-  const fill = async (n, host) => {
-    const r = row(n);
-    const input = (label) => {
-      const el = [...r.querySelectorAll('label[for]')].find((l) => l.textContent.trim().startsWith(label));
-      return document.getElementById(el.htmlFor);
-    };
-    await type(input('Host (node name)'), host);
-    await type(input('OS user'), 'cubrid');
-    await type(input('OS password'), 'pw');
-    await click([...r.querySelectorAll('button')].find((b) => b.textContent === 'Check connection'));
-    await click([...r.querySelectorAll('input[type=checkbox]')].find((i) => i.closest('label')?.textContent.includes('server\'s key')));
-  };
+  const fill = confirmNewNode;
   await fill(1, 'ns1');
+  // The first round sends the role and no password; the second the password and the key, and the node's check follows.
+  expect(mocks.check.mock.calls.map(([, b]) => b)).toEqual([
+    { host: 'ns1', sshPort: 22, osUser: 'cubrid', role: 'slave' },
+    { host: 'ns1', sshPort: 22, osUser: 'cubrid', role: 'slave', osPassword: 'pw', hostKeyFingerprint: 'SHA256:ns1' },
+  ]);
+  expect(tid('ha-new-node-1-ssh-result').getAttribute('data-result')).toBe('ok');
+  expect(tid('ha-new-node-1-ssh-checks').getAttribute('data-state')).toBe('done');
+  expect(tid('ha-new-nodes-item-1').getAttribute('data-state')).toBe('confirmed');
   expect(nextButton().disabled).toBe(false);
-  await click([...container.querySelectorAll('button')].find((b) => b.textContent === 'Add a row'));
-  await click([...row(2).querySelectorAll('button')].find((b) => b.textContent === 'Replica'));
+  await click(tid('ha-new-node-add'));
+  await click(tid('ha-new-node-2-role-replica').querySelector('input'));
   expect(nextButton().disabled).toBe(true);
   await fill(2, 'ns1');
-  expect(text()).toContain('The same host is in twice.');
+  expect(tid('ha-new-nodes-duplicate')).not.toBeNull();
   expect(nextButton().disabled).toBe(true);
   await fill(2, 'hareplica');
-  expect(text()).toContain('That node name is already in this HA group.');
+  expect(tid('ha-new-nodes-taken')).not.toBeNull();
   await fill(2, 'nr1');
+  expect(mocks.check.mock.calls.at(-1)[1]).toMatchObject({ host: 'nr1', role: 'replica' });
   expect(nextButton().disabled).toBe(false);
+  // What was entered so far, above the step.
+  expect(tid('ha-wizard-summary-new-nodes').textContent).toContain('ns1 (Slave)');
+  expect(tid('ha-wizard-summary-new-nodes').textContent).toContain('nr1 (Replica)');
   await click(nextButton());
 
   expect(text()).toContain('Needed to register the new nodes on every existing node');
@@ -229,16 +300,17 @@ it('adds several new nodes, each with its role, and fills the existing nodes fro
   expect(tid('ha-peers-item-hasl1').getAttribute('data-state')).toBe('todo');
   await click(tid('ha-peers-item-hasl1'));
   expect([tid('ha-peer-hasl1-host').value, tid('ha-peer-hasl1-host').disabled]).toEqual(['hasl1', true]);
-  expect(text()).toContain('Existing slave');
   await click(tid('ha-peers-item-hareplica'));
   expect([tid('ha-peer-hareplica-host').value, tid('ha-peer-hareplica-host').disabled]).toEqual(['hareplica', true]);
-  expect(text()).toContain('Existing replica');
+  expect(tid('ha-wizard-summary-existing').textContent).toContain('hasl1 (Slave)');
+  expect(tid('ha-wizard-summary-existing').textContent).toContain('hareplica (Replica)');
   expect(nextButton().disabled).toBe(true);
 });
 
 it('says a new node\'s name that is not its uname -n under the list, also while another node is shown', async () => {
   mocks.heartbeat.mockResolvedValue(heartbeat('master'));
-  mocks.check.mockImplementation(async (_h, body) => ({ result: body.hostKeyFingerprint ? 'ok' : 'hostkey_unknown', hostkey_sha256: 'SHA256:k', remote_hostname: body.host === 'ns1' ? 'ns1.lan' : body.host }));
+  mocks.check.mockImplementation(okCheck);
+  reports['n-ns1'] = passed({ hostname: 'ns1.lan' });
   await render({ haDbNamesByHost: { h1: ['hadb'] }, databasesByHost: { h1: [{ dbname: 'hadb' }] }, activeDatabasesByHost: { h1: ['hadb'] } });
   await click(nextButton());
   await confirmNewNode(1, 'ns1');
@@ -246,13 +318,13 @@ it('says a new node\'s name that is not its uname -n under the list, also while 
   expect(tid('ha-new-nodes-item-2').getAttribute('data-selected')).toBe('true');
   await confirmNewNode(2, 'nr1');
   expect(tid('ha-new-node-1')).toBeNull();
-  expect(tid('ha-new-node-1-name-mismatch').textContent).toBe("ns1: That server's uname -n is ns1.lan. Enter ns1.lan as the host.");
+  expect(tid('ha-new-node-1-name-mismatch').textContent).toBe("ns1: This node's hostname is ns1.lan. Enter ns1.lan as the hostname.");
   expect(nextButton().disabled).toBe(true);
 });
 
 it('takes a row added by mistake off the list, from a node\'s card and from the entry for all, so Next works again', async () => {
   mocks.heartbeat.mockResolvedValue(heartbeat('master'));
-  mocks.check.mockImplementation(async (_h, body) => ({ result: body.hostKeyFingerprint ? 'ok' : 'hostkey_unknown', hostkey_sha256: 'SHA256:k', remote_hostname: body.host }));
+  mocks.check.mockImplementation(okCheck);
   await render({ haDbNamesByHost: { h1: ['hadb'] }, databasesByHost: { h1: [{ dbname: 'hadb' }] }, activeDatabasesByHost: { h1: ['hadb'] } });
   await click(nextButton());
   // One row: it stays, with no button to take it off.
@@ -277,16 +349,6 @@ it('takes a row added by mistake off the list, from a node\'s card and from the 
   expect(nextButton().disabled).toBe(false);
 });
 
-const okCheck = async (_h, body) => ({ result: body.hostKeyFingerprint ? 'ok' : 'hostkey_unknown', hostkey_sha256: `SHA256:${body.host}`, remote_hostname: body.host });
-const labelled = (scope, label) => document.getElementById([...scope.querySelectorAll('label[for]')].find((l) => l.textContent.trim().startsWith(label)).htmlFor);
-const confirmNewNode = async (n, host) => {
-  const r = container.querySelector(`[data-testid="ha-new-node-${n}"]`);
-  await type(labelled(r, 'Host (node name)'), host);
-  await type(labelled(r, 'OS user'), 'cubrid');
-  await type(labelled(r, 'OS password'), 'pw');
-  await click([...r.querySelectorAll('button')].find((b) => b.textContent === 'Check connection'));
-  await click([...r.querySelectorAll('input[type=checkbox]')].find((i) => i.closest('label')?.textContent.includes('server\'s key')));
-};
 
 it('goes through an empty existing nodes step when the master has no slave and no replica', async () => {
   mocks.heartbeat.mockResolvedValue({ currentnode: 'hamaster', currentnodestate: 'master', hanodelist: [{ node: [{ hostname: 'hamaster', state: 'master' }] }] });
@@ -316,14 +378,14 @@ it('with ten existing nodes, puts one account into all and checks them all, each
 
   const bulk = container.querySelector('[data-testid="ha-bulk-existing"]');
   expect(bulk.textContent).toContain('Confirmed 0 / 10');
-  await type(labelled(bulk, 'OS user'), 'cubrid');
-  await type(labelled(bulk, 'OS password'), 'pw');
-  await click([...bulk.querySelectorAll('button')].find((b) => b.textContent === 'Put into all'));
+  await type(tid('ha-bulk-existing-os-user'), 'cubrid');
+  await type(tid('ha-bulk-existing-os-password'), 'pw');
+  await click(tid('ha-bulk-existing-fill'));
   mocks.check.mockClear();
-  await click([...bulk.querySelectorAll('button')].find((b) => b.textContent === 'Check all'));
+  await click(tid('ha-bulk-existing-check'));
   // The first round only: no password, no key.
   expect(mocks.check).toHaveBeenCalledTimes(10);
-  expect(mocks.check.mock.calls.every(([, b]) => !b.osPassword && !b.hostKeyFingerprint)).toBe(true);
+  expect(mocks.check.mock.calls.every(([, b]) => !b.osPassword && !b.hostKeyFingerprint && !b.role)).toBe(true);
   expect(nextButton().disabled).toBe(true);
 
   // Each key on its own node's card.
@@ -342,12 +404,12 @@ const toSummary = async (database, beat = heartbeat('master')) => {
   await confirmNewNode(1, 'ns1');
   await click(nextButton());
   // hasl1, hareplica
-  const bulk = container.querySelector('[data-testid="ha-bulk-existing"]');
-  await type(labelled(bulk, 'OS user'), 'cubrid');
-  await type(labelled(bulk, 'OS password'), 'pw');
-  await click([...bulk.querySelectorAll('button')].find((b) => b.textContent === 'Put into all'));
-  await click([...bulk.querySelectorAll('button')].find((b) => b.textContent === 'Check all'));
+  await type(tid('ha-bulk-existing-os-user'), 'cubrid');
+  await type(tid('ha-bulk-existing-os-password'), 'pw');
+  await click(tid('ha-bulk-existing-fill'));
+  await click(tid('ha-bulk-existing-check'));
   await confirmPeers();
+  // The options (their check runs by itself), then the request.
   await click(nextButton());
   await click(nextButton());
 };
@@ -409,7 +471,8 @@ it('gets a plan, asks for the confirmations it needs, then runs with them and sh
     expect(runReq).not.toHaveProperty('checkDbNames');
     await poll();
     expect(current()).toBe('progress');
-    expect(container.querySelector('[data-testid="ha-job-steps"]').textContent).toContain('Check this serverrunning');
+    expect(container.querySelector('[data-testid="ha-job-steps"]').textContent).toContain('Check this server');
+    expect(tid('ha-job-steps-1').getAttribute('data-state')).toBe('running');
     // The plan is not told as a run; the run is, until it ends, then with the job as it ended.
     expect(onRunChange.mock.calls.map((c) => c[0])).toEqual(['r1']);
     mocks.status.mockResolvedValue({ uuid: 'r1', job_status: 'success', phase: 'done', steps: [], output: '' });
@@ -503,7 +566,7 @@ it('shows on which node and path the plan failed', async () => {
     });
     await click(button('Get the plan'));
     await poll();
-    expect(container.querySelector('[data-testid="ha-plan-failed"] span').textContent).toBe('The plan failed: precheck_failed');
+    expect(tid('ha-plan-failed').textContent).toContain('The plan failedprecheck_failed');
     expect(container.querySelector('[data-testid="ha-plan-failed-ns1"]').textContent)
       .toBe('ns1 · Try a transfer and the folders the restore writes/data/x/data/x is not writable');
     expect(current()).toBe('request');
@@ -528,8 +591,8 @@ it('lists the records an earlier node of the same name left when the plan refuse
     await click(button('Get the plan'));
     await poll();
     const table = container.querySelector('[data-testid="ha-plan-old-records"]');
-    expect(table.querySelector('[data-testid="ha-plan-old-records-hamaster-hadb"]').textContent).toBe('hamasterMasterhadbYesYesYes');
-    expect(table.querySelector('[data-testid="ha-plan-old-records-hasl1-hadb"]').textContent).toBe('hasl1SlavehadbNoYesNo');
+    expect(rowOf('ha-plan-old-records-hamaster-hadb').textContent).toBe('hamasterMasterhadbYesYesYes');
+    expect(rowOf('ha-plan-old-records-hasl1-hadb').textContent).toBe('hasl1SlavehadbNoYesNo');
     expect(table.querySelector('[data-testid="ha-plan-old-records-in-use"]')).not.toBeNull();
     // Only listed here: nothing to agree to or type.
     expect(table.querySelector('input')).toBeNull();
@@ -560,10 +623,11 @@ it('asks to agree to remove an earlier node\'s records and for each dba password
     await toAgree();
     const box = container.querySelector('[data-testid="ha-plan-old-records"]');
     expect(box.querySelector('[data-testid="ha-plan-old-records-in-use"]')).toBeNull();
-    expect(container.querySelector('[data-testid="ha-plan-confirm"]')).toBeNull();
     expect(button('Start').disabled).toBe(true);
-    await type(box.querySelector('input[data-testid="ha-plan-old-records-dba-hadb"]'), 'dbapw');
-    await click(box.querySelector('[data-testid="ha-plan-old-records-confirm"]').closest('label') ?? box.querySelector('[data-testid="ha-plan-old-records-confirm"]'));
+    await type(tid('ha-plan-old-records-dba-hadb'), 'dbapw');
+    // Agreed with the other agreements, not in the table.
+    expect(tid('ha-plan-confirm').contains(tid('ha-plan-old-records-confirm'))).toBe(true);
+    await click(tid('ha-plan-old-records-confirm'));
     expect(button('Start').disabled).toBe(false);
     expect(mocks.start.mock.calls[0][1]).not.toHaveProperty('dbaPasswords');
     mocks.start.mockResolvedValueOnce({ uuid: 'r1', job_status: 'running' });
@@ -712,10 +776,10 @@ it('lists a full restart whose old master did not become active, and reaches its
   const banner = container.querySelector('[data-testid="ha-unfinished-st1"]');
   expect(banner.textContent).toContain('The old master did not become active');
   await click([...banner.querySelectorAll('button')].find((b) => b.textContent === 'Open'));
-  const stalled = container.querySelector('[data-testid="ha-job-stalled"]');
-  expect(stalled.querySelector('[data-testid="ha-job-stalled-undo"]').disabled).toBe(true);
-  await click(stalled.querySelector('input[type="checkbox"]'));
-  expect(stalled.querySelector('[data-testid="ha-job-stalled-undo"]').disabled).toBe(false);
+  expect(tid('ha-job-stalled')).not.toBeNull();
+  expect(tid('ha-job-stalled-undo').disabled).toBe(true);
+  await click(tid('ha-job-stalled-confirm'));
+  expect(tid('ha-job-stalled-undo').disabled).toBe(false);
 });
 
 it('shows the job that runs on the host when the start is refused as busy, with a way to open it', async () => {
@@ -860,7 +924,13 @@ it('says on the target, without a screen of jobs, that CMS could not list its he
   expect(tid('ha-wizard-prev').disabled).toBe(true);
 });
 
-it('reads the plan once it comes, keeps it going back to the request, and asks it again from the agreements', async () => {
+// From the agreements back to the options.
+const backToOptions = async () => {
+  for (let i = 0; i < 3; i += 1) await click(tid('ha-wizard-prev'));
+  expect(current()).toBe('options');
+};
+
+it('reads the plan once it comes, keeps it while going back and forth, and drops it once the request changed', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {
     await toSummary(haDb);
@@ -876,24 +946,29 @@ it('reads the plan once it comes, keeps it going back to the request, and asks i
     await click(tid('ha-wizard-prev'));
     expect(current()).toBe('request');
     expect(tid('ha-wizard-step-request').getAttribute('data-plan')).toBe('ready');
+    // A plan that came is not asked for again: no button for it, here or with the agreements.
+    expect(tid('ha-wizard-get-plan')).toBeNull();
     expect(tid('ha-wizard-next').disabled).toBe(false);
     await click(tid('ha-wizard-next'));
     await toAgree();
     expect(current()).toBe('agree');
-    mocks.start.mockResolvedValueOnce({ uuid: 'p2', job_status: 'running' });
-    mocks.status.mockResolvedValue({ uuid: 'p2', job_status: 'running', steps: [], output: '' });
-    await click(tid('ha-wizard-plan-again'));
-    expect(current()).toBe('request');
-    expect(tid('ha-wizard-step-request').getAttribute('data-plan')).toBe('running');
-    mocks.status.mockResolvedValue({ uuid: 'p2', job_status: 'success', phase: 'done', steps: [], output: '', plan });
-    await poll();
-    expect(current()).toBe('plan');
-    // Leaving the request backwards drops the plan (its inputs may change).
+    expect(button('Get the plan again')).toBeUndefined();
+
+    // Back to the options and forth with nothing changed: the plan stays, and the options are not checked again.
+    const checked = mocks.checkOptions.mock.calls.length;
+    await backToOptions();
+    await click(tid('ha-wizard-next'));
+    expect(tid('ha-wizard-step-request').getAttribute('data-plan')).toBe('ready');
+    expect(mocks.checkOptions).toHaveBeenCalledTimes(checked);
+    expect(mocks.start).toHaveBeenCalledTimes(1);
+
+    // Something of the request changed: the plan was of another request, and is dropped.
     await click(tid('ha-wizard-prev'));
-    await click(tid('ha-wizard-prev'));
-    expect(current()).toBe('options');
+    await type(tid('ha-transfer-limit-input'), '8');
     await click(tid('ha-wizard-next'));
     expect(tid('ha-wizard-step-request').getAttribute('data-plan')).toBe('none');
+    expect(tid('ha-wizard-next').disabled).toBe(true);
+    expect(tid('ha-wizard-get-plan').disabled).toBe(false);
   } finally {
     vi.useRealTimers();
   }
@@ -1013,7 +1088,7 @@ it('shows why CMS refused the plan before the node logins, with CMS\'s fix', asy
   mocks.start.mockResolvedValueOnce({ refused: true, error: 'job_dir_unwritable', message: 'cannot open /cubrid/tmp/ha_add_nodes/lock: No space left on device', error_action: 'Check the free space' });
   await click(button('Get the plan'));
   expect(container.querySelector('[data-testid="ha-start-refused"]').textContent)
-    .toBe('Cause: CMS cannot write the job folder on this hostTo do: Check the free spaceDetail: cannot open /cubrid/tmp/ha_add_nodes/lock: No space left on device');
+    .toContain('Cause: CMS cannot write the job folder on this hostTo do: Check the free spaceDetail: cannot open /cubrid/tmp/ha_add_nodes/lock: No space left on device');
   expect(mocks.status).not.toHaveBeenCalled();
   expect(current()).toBe('request');
   expect(nextButton().disabled).toBe(true);
@@ -1147,16 +1222,14 @@ it('takes a node IP only as IPv4, and checks the node over ssh at it', async () 
   await render(one);
   await click(nextButton());
   const r = container.querySelector('[data-testid="ha-new-node-1"]');
-  await type(labelled(r, 'Host (node name)'), 'ns1');
-  await type(labelled(r, 'OS user'), 'cubrid');
-  await type(labelled(r, 'OS password'), 'pw');
-  await type(labelled(r, 'IP address'), '10.0.0');
+  await fillNewNode(1, 'ns1');
+  await type(tid('ha-new-node-1-ssh-ip'), '10.0.0');
   expect(r.textContent).toContain('Not an IPv4 address');
-  expect([...r.querySelectorAll('button')].find((b) => b.textContent === 'Check connection').disabled).toBe(true);
-  await type(labelled(r, 'IP address'), '10.0.0.21');
-  await click([...r.querySelectorAll('button')].find((b) => b.textContent === 'Check connection'));
-  expect(mocks.check.mock.calls[0][1]).toEqual({ host: 'ns1', sshPort: 22, osUser: 'cubrid', ip: '10.0.0.21' });
-  await click([...r.querySelectorAll('input[type=checkbox]')].find((i) => i.closest('label')?.textContent.includes('server\'s key')));
+  expect(tid('ha-new-node-1-ssh-check').disabled).toBe(true);
+  await type(tid('ha-new-node-1-ssh-ip'), '10.0.0.21');
+  await click(tid('ha-new-node-1-ssh-check'));
+  expect(mocks.check.mock.calls[0][1]).toEqual({ host: 'ns1', sshPort: 22, osUser: 'cubrid', ip: '10.0.0.21', role: 'slave' });
+  await click(tid('ha-new-node-1-ssh-accept-key'));
   expect(mocks.check.mock.calls[1][1]).toMatchObject({ host: 'ns1', ip: '10.0.0.21', hostKeyFingerprint: 'SHA256:ns1' });
   expect(nextButton().disabled).toBe(false);
 });
@@ -1168,90 +1241,154 @@ it('drops a connection check\'s answer when the node\'s inputs changed meanwhile
   await render(one);
   await click(nextButton());
   const r = container.querySelector('[data-testid="ha-new-node-1"]');
-  await type(labelled(r, 'Host (node name)'), 'ns1');
-  await type(labelled(r, 'OS user'), 'cubrid');
-  const check = [...r.querySelectorAll('button')].find((b) => b.textContent === 'Check connection');
+  await fillNewNode(1, 'ns1');
+  const check = tid('ha-new-node-1-ssh-check');
   await click(check);
-  await type(labelled(r, 'Host (node name)'), 'ns2');
-  await act(async () => answer({ result: 'hostkey_unknown', hostkey_sha256: 'SHA256:ns1', remote_hostname: 'ns1' }));
+  // One check at a time: nothing else is started and the step is not left meanwhile.
+  expect(check.disabled).toBe(true);
+  expect(tid('ha-new-node-add').disabled).toBe(true);
+  expect(tid('ha-wizard-prev').disabled).toBe(true);
+  await type(tid('ha-new-node-1-ssh-host'), 'ns2');
+  await act(async () => answer({ result: 'hostkey_unknown', hostkey_sha256: 'SHA256:ns1' }));
   expect(r.textContent).not.toContain('SHA256:ns1');
   expect(check.disabled).toBe(false);
+  expect(tid('ha-wizard-prev').disabled).toBe(false);
 });
 
-it('sends the host name handling and the transfer limit, and plans again with the IPs given in the table before running', async () => {
+it('checks the options with the way picked for the host names, takes the IPs for its table, and sends them with the plan and the run', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {
+    const table = (ip) => [
+      { name: 'hamaster', ip: '10.0.0.1', used_by: ['ha_node', 'localhost'], ip_by_node: { hamaster: '10.0.0.1' }, problem: null, message: '' },
+      { name: 'ns1', ip, used_by: ['ha_node'], ip_by_node: { hamaster: '', ns1: '' }, problem: ip ? null : 'unresolved', message: '' },
+    ];
+    const cubridHosts = { name_resolution: 'cubrid_hosts', name_resolution_auto: 'os_hosts', full_restart: true };
+    mocks.checkOptions.mockImplementation(async (_h, body) => {
+      if (!body.nameResolution) return { uuid: 'options' };
+      return { uuid: body.hostsEntries ? 'options-ip' : 'options-hosts' };
+    });
+    reports['options-hosts'] = { result: 'fail', errors: [{ code: 'hosts_unresolved', node: '', message: 'ns1: no node finds it', action: '' }], warnings: [], info: { ...cubridHosts, hosts_table: table(null) } };
+    reports['options-ip'] = passed({ ...cubridHosts, hosts_table: table('10.0.0.21') });
     await toSummary(haDb);
     await click(button('Previous'));
-    const names = container.querySelector('[data-testid="ha-name-resolution"]');
-    expect(names.textContent).toContain('cubrid_hosts.conf on each node and sets use_user_hosts=yes');
-    await click([...names.querySelectorAll('button')].find((b) => b.textContent === '/etc/hosts (OS)'));
-    expect(names.textContent).toContain('register every node\'s host name on every node before running');
-    const limit = container.querySelector('[data-testid="ha-transfer-limit"] input');
+    // Checked once on coming to the options, with no way given: the one the script takes by itself is marked.
+    expect(mocks.checkOptions).toHaveBeenCalledTimes(1);
+    expect(mocks.checkOptions.mock.calls[0][1]).not.toHaveProperty('nameResolution');
+    expect(mocks.checkOptions.mock.calls[0][1]).not.toHaveProperty('action');
+    expect(tid('ha-name-resolution').getAttribute('data-picked')).toBe('os_hosts');
+    expect(tid('ha-name-resolution-os_hosts').textContent).toBe('/etc/hosts(OS)Current');
+    expect(tid('ha-name-resolution-cubrid_hosts').textContent).toBe('cubrid_hosts.conf');
+    expect(tid('ha-options-hosts')).toBeNull();
+
+    // The other way picked: checked at once, and its host name table comes with what the check decided.
+    await click(tid('ha-name-resolution-cubrid_hosts').querySelector('input'));
+    expect(mocks.checkOptions).toHaveBeenCalledTimes(2);
+    expect(mocks.checkOptions.mock.calls[1][1]).toMatchObject({ nameResolution: 'cubrid_hosts' });
+    expect(tid('ha-name-resolution-decided').textContent).toBe('The check decided on cubrid_hosts.conf. The whole group must be restarted.');
+    expect(tid('ha-options-checks-error-0').getAttribute('data-code')).toBe('hosts_unresolved');
+    expect(rowOf('ha-options-hosts-ns1').textContent).toContain('IP not found');
+    // An error of the check does not hold Next back; a half-typed IP does.
+    expect(nextButton().disabled).toBe(false);
+    await type(tid('ha-options-hosts-ip-ns1'), '10.0.0.');
+    expect(nextButton().disabled).toBe(true);
+    await type(tid('ha-options-hosts-ip-ns1'), '10.0.0.21');
+    expect(nextButton().disabled).toBe(false);
+    await click(tid('ha-options-check'));
+    expect(mocks.checkOptions.mock.calls[2][1]).toMatchObject({ nameResolution: 'cubrid_hosts', hostsEntries: [{ name: 'ns1', ip: '10.0.0.21' }] });
+    expect(tid('ha-options-checks').getAttribute('data-state')).toBe('done');
+    expect(tid('ha-options-checks-error-0')).toBeNull();
+
+    const limit = tid('ha-transfer-limit-input');
     expect(limit.value).toBe('16');
     await type(limit, '1.5');
     expect(nextButton().disabled).toBe(true);
     await type(limit, '0');
     await click(nextButton());
+    expect(tid('ha-wizard-summary-options').textContent).toBe('Optionscubrid_hosts.conf0 MB/s');
 
-    // The plan stops on a host name it cannot find; its table comes with it.
-    const table = [
-      { name: 'hamaster', ip: '10.0.0.1', used_by: ['ha_node', 'localhost'], ip_by_node: { hamaster: '10.0.0.1' }, consistent: true, problem: null, message: '' },
-      { name: 'ns1', ip: null, used_by: ['ha_node'], ip_by_node: { hamaster: '', ns1: '' }, consistent: true, problem: 'unresolved', message: '' },
-    ];
     mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
-    mocks.status.mockResolvedValue({ uuid: 'p1', job_status: 'fail', phase: 'done', error: 'hosts_unresolved', message: 'ns1: no node finds it', output: '', steps: [],
-      plan: { name_resolution: 'os_hosts', name_resolution_used: 'cubrid_hosts', hosts_table: table, steps: [] } });
-    await click(button('Get the plan'));
-    expect(mocks.start.mock.calls[0][1]).toMatchObject({ action: 'plan', nameResolution: 'os_hosts', transferLimitMbPerSec: 0 });
-    expect(mocks.start.mock.calls[0][1]).not.toHaveProperty('hostsEntries');
-    await poll();
-    const failed = container.querySelector('[data-testid="ha-plan-failed-hosts"]');
-    expect(failed.textContent).toContain('Give or correct the IPs in the table');
-    const ip = container.querySelector('[data-testid="ha-plan-failed-hosts-table-ip-ns1"]');
-    await type(ip, '10.0.0.');
-    expect(button('Get the plan again').disabled).toBe(true);
-    await type(ip, '10.0.0.21');
-    expect(button('Get the plan again').disabled).toBe(false);
-
-    mocks.start.mockResolvedValueOnce({ uuid: 'p2', job_status: 'running' });
-    mocks.status.mockResolvedValue({ uuid: 'p2', job_status: 'success', phase: 'done', steps: [], output: '',
+    mocks.status.mockResolvedValue({ uuid: 'p1', job_status: 'success', phase: 'done', steps: [], output: '',
       plan: { local: { host: 'hamaster', state: 'master' }, master_host: 'hamaster', db_names: ['hadb'], nodes: [], confirm_required: [], changes: [], steps: [],
-        name_resolution: 'os_hosts', name_resolution_used: 'cubrid_hosts',
-        hosts_table: [table[0], { ...table[1], ip: '10.0.0.21', used_by: ['ha_node', 'request'], ip_by_node: { hamaster: '', ns1: '' }, problem: null }] } });
-    await click(button('Get the plan again'));
-    expect(mocks.start.mock.calls[1][1].hostsEntries).toEqual([{ name: 'ns1', ip: '10.0.0.21' }]);
+        name_resolution: 'cubrid_hosts', name_resolution_used: 'cubrid_hosts', hosts_table: table('10.0.0.21') } });
+    await click(tid('ha-wizard-get-plan'));
+    const sent = { nameResolution: 'cubrid_hosts', transferLimitMbPerSec: 0, hostsEntries: [{ name: 'ns1', ip: '10.0.0.21' }] };
+    expect(mocks.start.mock.calls[0][1]).toMatchObject({ action: 'plan', ...sent });
     await poll();
     expect(current()).toBe('plan');
-    await toAgree();
-    expect(button('Start').disabled).toBe(false);
-
-    // A change after the plan (in its host name table) holds the run back until the plan is asked again with it.
-    await click(button('Previous'));
-    expect(tid('ha-plan-view-hosts').textContent).toBe('Hosts');
+    // The plan's table is to look at: the IPs are given with the options.
     await click(tid('ha-plan-view-hosts'));
-    await type(container.querySelector('[data-testid="ha-plan-hosts-ip-ns1"]'), '10.0.0.22');
-    expect(container.querySelector('[data-testid="ha-plan-hosts-edited"]')).not.toBeNull();
-    await click(tid('ha-plan-view-overview'));
-    await toAgree();
-    expect(button('Start').disabled).toBe(true);
-    expect(tid('ha-wizard-start-blocked').getAttribute('data-reasons')).toBe('stale');
-    expect(tid('ha-wizard-start-blocked-stale').textContent).toContain('IPs changed: get the plan again before running.');
-    // Straight to where the IPs are corrected.
-    await click(tid('ha-wizard-start-blocked-stale-fix'));
-    expect(current()).toBe('plan');
-    expect(tid('ha-wizard-step-plan').getAttribute('data-tab')).toBe('hosts');
-    await type(container.querySelector('[data-testid="ha-plan-hosts-ip-ns1"]'), '10.0.0.21');
+    expect(tid('ha-plan-hosts').querySelector('input, button')).toBeNull();
     await toAgree();
     expect(button('Start').disabled).toBe(false);
 
     mocks.start.mockResolvedValueOnce({ uuid: 'r1', job_status: 'running' });
     mocks.status.mockResolvedValue({ uuid: 'r1', job_status: 'running', phase: 'run', steps: [], output: '' });
     await click(button('Start'));
-    expect(mocks.start.mock.calls[2][1]).toMatchObject({ action: 'run', nameResolution: 'os_hosts', transferLimitMbPerSec: 0, hostsEntries: [{ name: 'ns1', ip: '10.0.0.21' }] });
+    expect(mocks.start.mock.calls[1][1]).toMatchObject({ action: 'run', ...sent });
   } finally {
     vi.useRealTimers();
   }
+});
+
+it('sends no host name handling once the script\'s own way is picked back, and drops the IPs typed for the other', async () => {
+  const cubridHosts = { name_resolution: 'cubrid_hosts', name_resolution_auto: 'os_hosts', full_restart: true };
+  mocks.checkOptions.mockImplementation(async (_h, body) => ({ uuid: body.nameResolution ? 'options-hosts' : 'options' }));
+  reports['options-hosts'] = passed({ ...cubridHosts, hosts_table: [{ name: 'ns1', ip: null, used_by: ['ha_node'], ip_by_node: {}, problem: 'unresolved', message: '' }] });
+  await toSummary(haDb);
+  await click(button('Previous'));
+  await click(tid('ha-name-resolution-cubrid_hosts').querySelector('input'));
+  await type(tid('ha-options-hosts-ip-ns1'), '10.0.0.21');
+  await click(tid('ha-name-resolution-os_hosts').querySelector('input'));
+  expect(mocks.checkOptions).toHaveBeenCalledTimes(3);
+  expect(mocks.checkOptions.mock.calls[2][1]).not.toHaveProperty('nameResolution');
+  expect(mocks.checkOptions.mock.calls[2][1]).not.toHaveProperty('hostsEntries');
+  expect(tid('ha-options-hosts')).toBeNull();
+  expect(tid('ha-name-resolution-decided').textContent).toBe('The check decided on /etc/hosts(OS).');
+  await click(nextButton());
+  mocks.start.mockResolvedValueOnce({ refused: true, error: 'x' });
+  await click(tid('ha-wizard-get-plan'));
+  expect(mocks.start.mock.calls[0][1]).not.toHaveProperty('nameResolution');
+  expect(mocks.start.mock.calls[0][1]).not.toHaveProperty('hostsEntries');
+});
+
+it('lets no way be picked for the host names while the options are checked, nor when the check did not run', async () => {
+  let answer;
+  await toSummary(haDb);
+  await click(button('Previous'));
+  mocks.follow.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+  await click(tid('ha-options-check'));
+  const radios = () => [...tid('ha-name-resolution').querySelectorAll('input')].map((i) => i.disabled);
+  expect(tid('ha-options-checks').getAttribute('data-state')).toBe('running');
+  expect(radios()).toEqual([true, true]);
+  expect(nextButton().disabled).toBe(true);
+  // It did not run: why, and the check offered again; the script's way is not known, so none is picked.
+  await act(async () => answer({ notRun: { error: 'busy', lock_owner: { job: 'add_nodes', action: 'run', status: 'running' } } }));
+  expect(tid('ha-options-checks').getAttribute('data-state')).toBe('notRun');
+  expect(tid('ha-options-checks-reason').textContent).toBe('Another HA job is running on this host');
+  expect(radios()).toEqual([true, true]);
+  expect(nextButton().disabled).toBe(false);
+  await click(tid('ha-options-check'));
+  expect(radios()).toEqual([false, false]);
+  expect(tid('ha-name-resolution').getAttribute('data-picked')).toBe('os_hosts');
+});
+
+it('leaves no way back to /etc/hosts on a group that uses cubrid_hosts.conf, and asks for nothing by itself', async () => {
+  reports.options = passed({ name_resolution: 'cubrid_hosts', name_resolution_auto: 'cubrid_hosts', full_restart: false, hosts_table: [{ name: 'ns1', ip: '10.0.0.21', used_by: ['ha_node'], ip_by_node: { hamaster: '10.0.0.21' }, problem: null, message: '' }] });
+  await toSummary(haDb);
+  await click(button('Previous'));
+  expect(tid('ha-name-resolution').getAttribute('data-picked')).toBe('cubrid_hosts');
+  expect(tid('ha-name-resolution-cubrid_hosts').textContent).toBe('cubrid_hosts.confCurrent');
+  expect(tid('ha-name-resolution-os_hosts').querySelector('input').disabled).toBe(true);
+  expect(tid('ha-name-resolution-decided').textContent).toBe('The check decided on cubrid_hosts.conf.');
+  // Its table is there to give or correct an IP.
+  expect(tid('ha-options-hosts-ip-ns1').value).toBe('10.0.0.21');
+  // Picking what is already taken sends nothing.
+  await click(tid('ha-name-resolution-cubrid_hosts').querySelector('input'));
+  expect(mocks.checkOptions).toHaveBeenCalledTimes(1);
+  await click(nextButton());
+  mocks.start.mockResolvedValueOnce({ refused: true, error: 'x' });
+  await click(tid('ha-wizard-get-plan'));
+  expect(mocks.start.mock.calls[0][1]).not.toHaveProperty('nameResolution');
 });
 
 it('sends the service heartbeat choice, and runs the full restart the plan asks for only once agreed', async () => {
@@ -1259,10 +1396,10 @@ it('sends the service heartbeat choice, and runs the full restart the plan asks 
   try {
     await toSummary(haDb);
     await click(button('Previous'));
-    const hb = container.querySelector('[data-testid="ha-service-heartbeat"]');
-    expect(hb.textContent).toContain('cubrid service start also starts heartbeat');
-    await click(container.querySelector('[data-testid="ha-service-heartbeat-no"]'));
-    expect(hb.textContent).toContain('run cubrid heartbeat start separately');
+    const hb = () => tid('ha-service-heartbeat').closest('tr').textContent;
+    expect(hb()).toContain('cubrid service start also starts heartbeat');
+    await click(tid('ha-service-heartbeat-no').querySelector('input'));
+    expect(hb()).toContain('run cubrid heartbeat start separately');
     await click(nextButton());
 
     const full = {
@@ -1293,7 +1430,8 @@ it('sends the service heartbeat choice, and runs the full restart the plan asks 
     expect(tid('ha-plan-full-restart').getAttribute('data-part')).toBe('agree');
     expect(tid('ha-full-restart-stop')).toBeNull();
     expect(button('Start').disabled).toBe(true);
-    await click(container.querySelector('[data-testid="ha-plan-full-restart"] input[type="checkbox"]'));
+    // Agreed with the other agreements, beside what it restarts.
+    await click(tid('ha-full-restart-confirm'));
     expect(button('Start').disabled).toBe(false);
     // The automatic undo: off at first; on, what an undo stops (the group again) and what is not undone, with CMS's reasons.
     const auto = () => container.querySelector('[data-testid="ha-auto-rollback"]');
@@ -1324,7 +1462,7 @@ it('sends the service heartbeat choice, and runs the full restart the plan asks 
   }
 });
 
-it('leaves no earlier plan to start a run from when the plan asked again does not come, and asks the next one\'s agreements again', async () => {
+it('drops what was agreed on a plan with it when the request changes, and has nothing to start from when the next plan does not come', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {
     await toSummary(haDb);
@@ -1332,23 +1470,26 @@ it('leaves no earlier plan to start a run from when the plan asked again does no
       confirm_required: ['confirm_new_node_db_restart'], changes: [], steps: [] };
     mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
     mocks.status.mockResolvedValue({ uuid: 'p1', job_status: 'success', phase: 'done', steps: [], output: '', plan });
-    await click(button('Get the plan'));
+    await click(tid('ha-wizard-get-plan'));
     await poll();
     await toAgree();
     await click(tid('ha-plan-confirm-confirm_new_node_db_restart'));
     expect(button('Start').disabled).toBe(false);
     const asked = mocks.start.mock.calls.length;
 
-    // Asked again: until its answer comes, the earlier plan is not there to go on with.
-    let fail;
-    mocks.start.mockReturnValueOnce(new Promise((resolve, reject) => { fail = reject; }));
-    await click(button('Get the plan again'));
+    // The request changes: the earlier plan is not there to go on with.
+    await backToOptions();
+    await type(tid('ha-transfer-limit-input'), '8');
+    await click(tid('ha-wizard-next'));
     expect(current()).toBe('request');
     expect(tid('ha-wizard-step-request').getAttribute('data-plan')).toBe('none');
     expect(tid('ha-wizard-next').disabled).toBe(true);
     expect(tid('ha-wizard-start')).toBeNull();
 
-    // No answer in time: said on the request, and still nothing to start.
+    // The next plan gets no answer in time: said on the request, and still nothing to start.
+    let fail;
+    mocks.start.mockReturnValueOnce(new Promise((resolve, reject) => { fail = reject; }));
+    await click(tid('ha-wizard-get-plan'));
     await act(async () => fail(Object.assign(new Error('timeout of 60000ms exceeded'), { code: 'ECONNABORTED' })));
     expect(tid('ha-start-error').textContent).toBe('No answer in time: get the plan again');
     expect(current()).toBe('request');
@@ -1357,10 +1498,10 @@ it('leaves no earlier plan to start a run from when the plan asked again does no
     expect(tid('ha-wizard-start')).toBeNull();
     expect(mocks.start).toHaveBeenCalledTimes(asked + 1);
 
-    // The next plan: what was agreed on the earlier one does not count for it.
+    // The one after: what was agreed on the earlier plan does not count for it.
     mocks.start.mockResolvedValueOnce({ uuid: 'p2', job_status: 'running' });
     mocks.status.mockResolvedValue({ uuid: 'p2', job_status: 'success', phase: 'done', steps: [], output: '', plan });
-    await click(button('Get the plan'));
+    await click(tid('ha-wizard-get-plan'));
     await poll();
     await toAgree();
     expect(tid('ha-plan-confirm-confirm_new_node_db_restart').checked).toBe(false);
@@ -1370,7 +1511,7 @@ it('leaves no earlier plan to start a run from when the plan asked again does no
   }
 });
 
-it('turns the automatic undo off when the plan asked again no longer offers it, and runs without it', async () => {
+it('turns the automatic undo off when the next plan no longer offers it, and runs without it', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {
     await toSummary(haDb);
@@ -1387,7 +1528,11 @@ it('turns the automatic undo off when the plan asked again no longer offers it, 
 
     mocks.start.mockResolvedValueOnce({ uuid: 'p2', job_status: 'running' });
     mocks.status.mockResolvedValue({ uuid: 'p2', job_status: 'success', phase: 'done', steps: [], output: '', plan: planOf(false) });
-    await click(button('Get the plan again'));
+    // Another request, so another plan.
+    await backToOptions();
+    await type(tid('ha-transfer-limit-input'), '8');
+    await click(tid('ha-wizard-next'));
+    await click(tid('ha-wizard-get-plan'));
     await poll();
     await toAgree();
     expect(container.querySelector('[data-testid="ha-auto-rollback"]')).toBeNull();
@@ -1417,7 +1562,8 @@ it('says why a plan is refused when new host names need the full restart but HA 
     // In English the what-to-do line is CMS's own (sshLabels.ownTodo false).
     expect(refusal.textContent).toContain('To do: Run again with HA started and without restart_later');
     expect(refusal.textContent).toContain('Detail: the existing nodes hamaster get new host names');
-    expect(container.querySelector('[data-testid="ha-plan-failed"]').firstChild.textContent).toBe('The plan failed: restart_needed_for_names');
+    expect(tid('ha-plan-failed').textContent).toContain('The plan failedrestart_needed_for_names');
+    expect(tid('ha-plan-failed').getAttribute('data-error')).toBe('restart_needed_for_names');
     expect(current()).toBe('request');
     expect(nextButton().disabled).toBe(true);
   } finally {
@@ -1437,7 +1583,7 @@ it('lists the nodes whose account or paths differ from this server in one table 
     await poll();
     const table = container.querySelector('[data-testid="ha-plan-env-mismatch"]');
     expect(table.textContent).toContain('The job does not run while one differs.');
-    expect(container.querySelector('[data-testid="ha-plan-env-mismatch-ns1"]').textContent).toBe('ns1$HOME/home/other/home/cubrid');
+    expect(rowOf('ha-plan-env-mismatch-ns1').textContent).toBe('ns1$HOME/home/other/home/cubrid');
     expect(container.querySelector('[data-testid="ha-plan-node-check-ns1"]')).toBeNull();
     expect(container.querySelector('[data-testid="ha-plan-failed"]').textContent).not.toContain('$HOME differs');
   } finally {
@@ -1457,7 +1603,7 @@ it('asks to get the plan again when its answer came late, and looks for a run wh
     expect(text()).toContain('No answer in time: get the plan again');
     expect(container.querySelector('[data-testid="ha-start-late"]')).toBeNull();
     expect(mocks.held).not.toHaveBeenCalled();
-    expect(button('Get the plan').disabled).toBe(false);
+    expect(tid('ha-wizard-get-plan').disabled).toBe(false);
     // A plan's start does not hold the window.
     expect(onStartingRun).not.toHaveBeenCalledWith(true);
 
@@ -1466,7 +1612,7 @@ it('asks to get the plan again when its answer came late, and looks for a run wh
       uuid: 'p1', job_status: 'success', phase: 'done', steps: [], output: '',
       plan: { local: { host: 'hamaster', state: 'master' }, master_host: 'hamaster', db_names: ['hadb'], nodes: [], convert: null, confirm_required: [], node_paths: [], changes: [], warnings: [], steps: [] },
     });
-    await click(button('Get the plan'));
+    await click(tid('ha-wizard-get-plan'));
     await poll();
     await toAgree();
     expect(button('Start').disabled).toBe(false);
@@ -1483,7 +1629,8 @@ it('asks to get the plan again when its answer came late, and looks for a run wh
     expect(onStartingRun).toHaveBeenLastCalledWith(true);
     await act(async () => { await vi.advanceTimersByTimeAsync(3100); });
     await poll();
-    expect(container.querySelector('[data-testid="ha-job-steps"]').textContent).toContain('Check this serverrunning');
+    expect(container.querySelector('[data-testid="ha-job-steps"]').textContent).toContain('Check this server');
+    expect(tid('ha-job-steps-1').getAttribute('data-state')).toBe('running');
     expect(onRunChange.mock.calls.map((c) => c[0])).toContain('r9');
     expect(onStartingRun).toHaveBeenLastCalledWith(false);
     // This server did not get the job to keep: said so.
@@ -1511,4 +1658,25 @@ it('shows a kept job as its result without asking CMS, and offers no undo from i
   expect(tid('ha-job-steps').textContent).toContain('Check this server');
   for (const call of [mocks.status, mocks.held, mocks.jobs, mocks.heartbeat]) expect(call).not.toHaveBeenCalled();
   expect(onRunChange).not.toHaveBeenCalled();
+});
+
+it('puts its buttons in the window\'s bottom row when given one, and none before the row is there', async () => {
+  mocks.heartbeat.mockResolvedValue(heartbeat('master'));
+  buttonRow = null;
+  await render(haOne);
+  expect(document.querySelector('[data-testid="ha-wizard-next"]')).toBeNull();
+  buttonRow = document.createElement('div');
+  document.body.appendChild(buttonRow);
+  try {
+    await render(haOne);
+    expect(buttonRow.querySelector('[data-testid="ha-wizard-prev"]')).not.toBeNull();
+    expect(buttonRow.querySelector('[data-testid="ha-wizard-next"]').disabled).toBe(false);
+    expect(container.querySelector('[data-testid="ha-wizard-next"]')).toBeNull();
+    await act(async () => buttonRow.querySelector('[data-testid="ha-wizard-next"]').click());
+    expect(current()).toBe('new-nodes');
+  } finally {
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    buttonRow.remove();
+  }
 });

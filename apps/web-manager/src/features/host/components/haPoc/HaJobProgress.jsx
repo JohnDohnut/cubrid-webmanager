@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { hostApi } from '../../hostApi';
 import { useCM } from '../../../../constants/useCM';
 import { Button } from '../../../../components/ds/foundation/Button';
-import { ENDED_UNWELL, LATE_LOOKUP_MS, LATE_LOOKUP_STEP_MS, NOT_WATCHED, isAnswerLate, isJobGone, POLL_FAILURE_NOTICE, NO_LEFTOVERS, hasUndoLeft, endLeftovers, errorText, jobNotes, nodeFindings, fullRestartPhases, spaceItems, isJobLive, isPromoteStep, notStartedMessage, refusalText, rollbackNotStarted, rollbackWarnings, rollbackCancelInfo, undoneResult, jobRunNotes, stepTitle, stoppedStep, takeCmsAnswer } from './haPocShared';
+import { ENDED_UNWELL, LATE_LOOKUP_MS, LATE_LOOKUP_STEP_MS, NOT_WATCHED, isAnswerLate, isJobGone, POLL_FAILURE_NOTICE, NO_LEFTOVERS, hasUndoLeft, endLeftovers, errorText, jobNotes, nodeFindings, fullRestartPhases, spaceItems, isJobLive, isPromoteStep, notStartedMessage, refusalText, rollbackNotStarted, rollbackWarnings, rollbackCancelInfo, undoneResult, jobRunNotes, stepTitle, stoppedStep, takeCmsAnswer, jobViewFills } from './haPocShared';
 import { DataTable, Group, KV, Notice, Pick } from './haParts';
 import FailureSummary, { UndoneNote } from './FailureSummary';
 import { JobBand, PhaseLine } from './JobBand';
@@ -338,7 +338,7 @@ export default function HaJobProgress({
     : null;
   const lead = PS || RS;
   // The steps or the log take the height that is left and scroll inside; the window does not.
-  const fills = view === 'steps' || view === 'log';
+  const fills = jobViewFills(view);
   const given = (v) => v !== undefined && v !== null && v !== '';
   const undoBusyText = undoBusy ?? (notStarted === 'busy' ? { message: notStartedMessage(job) } : null);
   const undoButton = RS && canUndo && !blocked && !stalled && (

@@ -46,7 +46,7 @@ it('lists the nodes with where each login stands, shows the picked one\'s card, 
   ));
   await render('bulk');
   expect(q('ha-peers-item-bulk').getAttribute('data-selected')).toBe('true');
-  expect(q('ha-peers-item-bulk').textContent).toBe(L.sshPagerBulk);
+  expect(q('ha-peers-item-bulk').textContent).toContain(L.sshPagerBulk);
   expect(q('card')).toBeNull();
   expect(q('ha-peers-item-haslave').getAttribute('data-state')).toBe('confirmed');
   expect(q('ha-peers-item-harep').getAttribute('data-state')).toBe('failed');
@@ -72,7 +72,7 @@ it('takes a node off the list by the button beside its item, without picking it'
       <SshNodePager nodes={nodes} selected={1} onSelect={onSelect} onRemove={onRemove} testId="ha-new-nodes" renderCard={() => null} />
     </Provider>,
   ));
-  expect(q('ha-new-nodes-remove-haslave').textContent).toBe(L.removeReplica);
+  expect(q('ha-new-nodes-remove-haslave').getAttribute('aria-label')).toBe(`${L.removeReplica} haslave`);
   // Beside the item, not inside it.
   expect(q('ha-new-nodes-item-2').contains(q('ha-new-nodes-remove-2'))).toBe(false);
   await act(async () => q('ha-new-nodes-remove-2').click());

@@ -10,7 +10,6 @@ export const hostApi = {
   haAddNodesCheckServer: (hostUid, body) => apiClient.post(`/${hostUid}/ha/add-nodes/check-server`, body, { timeout: HA_START_TIMEOUT_MS }),
   haAddNodesCheckNode: (hostUid, body) => apiClient.post(`/${hostUid}/ha/add-nodes/check-node`, body, { timeout: HA_START_TIMEOUT_MS }),
   haAddNodesCheckOptions: (hostUid, body) => apiClient.post(`/${hostUid}/ha/add-nodes/check-options`, body, { timeout: HA_START_TIMEOUT_MS }),
-  haAddNodesCheck: (hostUid, body) => apiClient.post(`/${hostUid}/ha/add-nodes/check-connection`, body),
   haAddNodesStart: (hostUid, body) => apiClient.post(`/${hostUid}/ha/add-nodes/start`, body, { timeout: HA_START_TIMEOUT_MS }),
   haAddNodesJobs: (hostUid) => apiClient.post(`/${hostUid}/ha/add-nodes/jobs`, {}),
   // The HA jobs running on the host's CMS (CMS action jobs).
