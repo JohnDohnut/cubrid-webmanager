@@ -224,9 +224,13 @@ export default function HaJobProgress({
       const res = await hostApi.haAddNodesRollback(hostUid, job.uuid, { newNodes: kept(nodes?.newNodes), existingNodes: kept(nodes?.existingNodes) }, abandon, ...extra);
       if (res?.login_failed) {
         setUndoLoginFailure(res);
-        const failed = (Array.isArray(res.node_checks) ? res.node_checks : []).filter((c) => c.code && c.code !== 'ok').map((c) => c.node);
+        // The refused nodes' passwords are asked again. A node not logged in to (not_started) was not refused: only one
+        // refused before stays asked, as the password entered for it since is not kept.
+        const failed = (Array.isArray(res.node_checks) ? res.node_checks : [])
+          .filter((c) => c.code && c.code !== 'ok' && (c.code !== 'not_started' || retryHosts.includes(c.node)))
+          .map((c) => c.node);
         setRetryHosts(failed);
-        if (askHosts.length > 0 || failed.length > 0) setRelogOpen(true);
+        if (askHosts.some((h) => !abandon.includes(h)) || failed.length > 0) setRelogOpen(true);
         return;
       }
       setUndoLoginFailure(null);

@@ -526,6 +526,41 @@ it('shows a failed node login on undo per node and asks those passwords again', 
   expect([...dialog.querySelectorAll('label')].map((l) => l.textContent.trim())).toEqual(['hasl1 OS password']);
 });
 
+it('asks on undo only the passwords of refused nodes again, not of the nodes CMS did not log in to', async () => {
+  const notTried = (node) => ({ node, code: 'not_started', message: `${node}: not logged in`, action: '' });
+  const refused = { login_failed: true, error: 'auth_failed', message: 'hasl1: Permission denied',
+    node_checks: [{ node: 'hasl1', code: 'auth_failed', message: 'hasl1: Permission denied', action: '' }, notTried('haxs1')] };
+  const noneTried = { login_failed: true, error: 'job_dir_unwritable', message: 'cannot write the lock', node_checks: [notTried('hasl1'), notTried('haxs1')] };
+  mocks.rollback.mockReset();
+  mocks.rollback.mockResolvedValueOnce(noneTried).mockResolvedValueOnce(refused).mockResolvedValueOnce(noneTried);
+  const job = { uuid: 'u1', job_status: 'interrupted', phase: 'done', steps: [], log: '' };
+  const nodes = { newNodes: [{ role: 'slave', host: 'haxs1', osPassword: 'a' }], existingNodes: [{ host: 'hasl1', osPassword: 'b' }] };
+  const { Provider } = await import('react-redux');
+  const { configureStore } = await import('@reduxjs/toolkit');
+  const store = configureStore({ reducer: { user: () => ({ preferences: { uiLocale: 'en' } }) } });
+  const W = CM.haAddSlave;
+  await act(async () => root.render(<Provider store={store}><HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} rollbackNodes={nodes} causes={W.sshCauses} sshLabels={W.sshLabels} /></Provider>));
+  const dialog = () => document.querySelector('[data-testid="ha-relog-modal"]');
+  const asked = () => [...dialog().querySelectorAll('label')].map((l) => l.textContent.trim());
+  const undoIn = (el) => [...el.querySelectorAll('button')].find((b) => b.textContent === 'Undo');
+  // No node refused: no password is asked.
+  await act(async () => undoIn(container).click());
+  expect(mocks.rollback).toHaveBeenCalledTimes(1);
+  expect(dialog()).toBeNull();
+  // One refused: only its password.
+  await act(async () => undoIn(container).click());
+  expect(asked()).toEqual(['hasl1 OS password']);
+  // Entered again, but CMS did not get to log in: it is still asked, the others are not.
+  const input = dialog().querySelector('input[type=password]');
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(input, 'new');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await act(async () => undoIn(dialog()).click());
+  expect(mocks.rollback).toHaveBeenCalledTimes(3);
+  expect(asked()).toEqual(['hasl1 OS password']);
+});
+
 it('does not say nothing changed when CMS gives no list, nor repeat the message as the detail', async () => {
   const job = { uuid: 'u1', job_status: 'rollback_blocked', phase: 'done', step_no: 12, step_count: 21, error: 'connection_lost',
     message: 'connection to haslave broke', steps: [{ no: 12, stage: 'S13', id: 'restore', title: 'Restore', node: 'haslave', db: 'hadb', state: 'failed', detail: 'connection to haslave broke' }], log: '' };
