@@ -1,5 +1,7 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import { Provider } from 'react-redux';
+import { configureStore } from '@reduxjs/toolkit';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ rollback: vi.fn(), cancel: vi.fn(), status: vi.fn() }));
@@ -8,11 +10,15 @@ vi.hoisted(() => {
 });
 vi.mock('../../../../api/apiClient', () => ({ default: { defaults: { headers: { common: {} } } } }));
 vi.mock('../../hostApi', () => ({ hostApi: { haAddNodesRollback: mocks.rollback, haAddNodesCancel: mocks.cancel, haAddNodesStatus: mocks.status } }));
+// An icon's name is text in the page: left out, so that a box's text is its words.
+vi.mock('../../../../components/ds/foundation/Icon', () => ({ Icon: () => null }));
 import HaJobProgress from './HaJobProgress';
 import { jobAfterParts } from './haPocShared';
 import { CM } from '../../../../constants/cmLabels';
 import { CM_KO } from '../../../../constants/cmLabels.ko';
 
+// The tables read the locale from the store.
+const enStore = configureStore({ reducer: { user: () => ({ preferences: { uiLocale: 'en' } }) } });
 let container;
 let root;
 
@@ -20,7 +26,8 @@ beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   container = document.createElement('div');
   document.body.appendChild(container);
-  root = createRoot(container);
+  const reactRoot = createRoot(container);
+  root = { render: (el) => reactRoot.render(<Provider store={enStore}>{el}</Provider>), unmount: () => reactRoot.unmount() };
 });
 
 afterEach(async () => {
@@ -46,7 +53,7 @@ it('names the node and database of each step, and lists what could not be undone
     log: '',
   };
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} />));
-  expect(container.textContent).toContain('Step 3 / 4, Send the backup (nodeX1 · hadb)');
+  expect(container.textContent).toContain('Step 3 / 4 · Send the backup (nodeX1 · hadb)');
   expect(container.querySelector('[data-testid="ha-stage-group-backup"]').textContent)
     .toBe('Backup and transfer3S10Send the backupnodeX1hadbfailednodeX1: a test transfer failed');
   expect(container.querySelector('[data-testid="ha-job-unrestored"]').textContent)
@@ -61,7 +68,7 @@ it('says a started run this server could not keep will not be in the job list on
 });
 
 it('says what a running job waits for and for how long, and nothing once it ended', async () => {
-  const job = { uuid: 'u1', job_status: 'running', phase: 'run', step_no: 5, step_count: 9, waiting_for: 'master_server', waiting_node: 'nodeA', waiting_sec: 754, steps: [], log: '' };
+  const job = { uuid: 'u1', job_status: 'running', phase: 'run', step_no: 5, step_count: 9, waiting_for: 'master_server', waiting_node: 'nodeA', now: 1767000754, waiting_since: 1767000000, steps: [], log: '' };
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM_KO.haSlavePoc} />));
   expect(container.querySelector('[data-testid="ha-job-waiting"]').textContent).toBe('옛 Master nodeA의 DB 서버 실행 대기 중(경과 12분)');
   for (const id of ['master_server', 'master_active', 'ha_start', 'start_command', 'promoted_active']) {
@@ -181,7 +188,7 @@ it('says a rollback that did not start, keeps the job as it was, and offers the 
   const show = (j) => act(async () => root.render(<Provider store={store}><HaJobProgress hostUid="h1" job={j} setJob={setJob} L={CM.haSlavePoc} W={CM.haAddSlave} causes={CM.haAddSlave.sshCauses} rollbackNodes={nodes} /></Provider>));
   await show(job);
   expect(container.querySelector('[data-testid="ha-job-rollback-not-started"]').textContent)
-    .toBe('The rollback did not start (Another HA job is running on this host). The job is left as it was.');
+    .toBe(`The rollback did not start (Another HA job is running on this host). The job is left as it was.${CM.haAddSlave.sshCauses.busy.todo}`);
   expect(container.querySelector('[data-testid="ha-job-busy"]').textContent).toContain('the rollback did not start (busy: another job runs on this server: running j3)');
   const undo = () => container.querySelector('[data-testid="ha-job-undo"]');
   expect(undo().textContent).toBe('Roll back again in a moment');
@@ -236,9 +243,9 @@ it('shows an undo step not tried as waiting for the next undo, apart from one th
       { no: 11, stage: 'S13', id: 'restore', title: 'Restore', node: 'hasl2', state: 'some_new_state' },
     ] };
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} />));
-  const stateOf = (text) => [...container.querySelectorAll('[data-testid="ha-job-steps"] li span')].find((s) => s.textContent === text);
-  expect(stateOf('rollback_not_tried').className).toContain('text-amber-600');
-  expect(stateOf('rollback_failed').className).toContain('text-rose-500');
+  const stateOf = (text) => [...container.querySelectorAll('[data-testid="ha-job-steps"] li span')].find((s) => s.textContent === text).parentElement;
+  expect(stateOf('rollback_not_tried').className).toContain('text-amber-700!');
+  expect(stateOf('rollback_failed').className).toContain('text-rose-700!');
   // A state this screen does not know shows as it is, without a color.
   expect(stateOf('some_new_state').className).not.toMatch(/text-(rose|amber|emerald)/);
 });
@@ -255,15 +262,16 @@ it('words the stopped undo by why it stopped (CMS blocked_reason), and asks agai
   const store = configureStore({ reducer: { user: () => ({ preferences: { uiLocale: 'en' } }) } });
   const render = (j, L = CM.haSlavePoc) => act(async () => root.render(<Provider store={store}><HaJobProgress hostUid="h1" job={j} setJob={setJob} L={L} rollbackNodes={nodes} /></Provider>));
   const box = () => container.querySelector('[data-testid="ha-job-blocked"]');
+  const title = () => box().querySelector('p').textContent;
   const todo = () => container.querySelector('[data-testid="ha-job-blocked-todo"]').textContent;
 
   await render(job, CM_KO.haSlavePoc);
-  expect(box().querySelector('h4').textContent).toBe('되돌리기가 멈춤: 노드에 연결할 수 없음');
+  expect(title()).toBe('되돌리기가 멈춤: 노드에 연결할 수 없음');
   expect(todo()).toBe('네트워크와 노드를 확인한 뒤 다시 되돌리기를 누름(그 노드의 OS 비밀번호를 다시 넣음)');
   expect(box().textContent).not.toContain('ps -ef');
 
   await render(job);
-  expect(box().querySelector('h4').textContent).toBe('The undo stopped: the node cannot be reached');
+  expect(title()).toBe('The undo stopped: the node cannot be reached');
   await act(async () => container.querySelector('[data-testid="ha-job-blocked-undo"]').click());
   const dialog = document.querySelector('[data-testid="ha-relog-modal"]');
   expect(dialog.textContent).toContain('haxn OS password');
@@ -271,21 +279,21 @@ it('words the stopped undo by why it stopped (CMS blocked_reason), and asks agai
   await act(async () => [...dialog.querySelectorAll('button')].find((b) => b.textContent === 'Cancel').click());
 
   await render({ ...base, blocked_reason: 'no_answer' }, CM_KO.haSlavePoc);
-  expect(box().querySelector('h4').textContent).toBe('되돌리기가 멈춤: 노드가 답하지 않음');
+  expect(title()).toBe('되돌리기가 멈춤: 노드가 답하지 않음');
   expect(todo()).toContain('ps -ef');
 
   // a job file from before CMS said why: no answer
   for (const reason of [undefined, '']) {
     await render({ ...base, blocked_reason: reason }, CM_KO.haSlavePoc);
-    expect(box().querySelector('h4').textContent).toBe('되돌리기가 멈춤: 노드가 답하지 않음');
+    expect(title()).toBe('되돌리기가 멈춤: 노드가 답하지 않음');
   }
 
   await render({ ...base, blocked_reason: 'still_running' }, CM_KO.haSlavePoc);
-  expect(box().querySelector('h4').textContent).toBe('되돌리기가 멈춤: 노드에서 명령이 아직 실행 중임');
+  expect(title()).toBe('되돌리기가 멈춤: 노드에서 명령이 아직 실행 중임');
   expect(todo()).toBe('그 노드에서 명령이 끝난 뒤(그 노드에서 ps -ef로 확인) 다시 되돌리기를 누름');
 
   await render({ ...base, blocked_reason: 'something_new' }, CM_KO.haSlavePoc);
-  expect(box().querySelector('h4').textContent).toBe(CM_KO.haSlavePoc.blockedTitle);
+  expect(title()).toBe(CM_KO.haSlavePoc.blockedTitle);
   expect(todo()).toBe(CM_KO.haSlavePoc.blockedTodo);
 });
 
@@ -300,7 +308,7 @@ it('words a blocked job with nothing undone yet as not undone, with the undo as 
     job = j;
     root.render(<HaJobProgress hostUid="h1" job={j} setJob={setJob} L={L} causes={CM.haAddSlave.sshCauses} sshLabels={CM.haAddSlave.sshLabels} rollbackNodes={nodes} />);
   });
-  const title = () => container.querySelector('[data-testid="ha-job-blocked"] h4').textContent;
+  const title = () => container.querySelector('[data-testid="ha-job-blocked"] p').textContent;
   const todo = () => container.querySelector('[data-testid="ha-job-blocked-todo"]').textContent;
   const undo = () => container.querySelector('[data-testid="ha-job-blocked-undo"]');
 
@@ -369,13 +377,13 @@ it('says where a failed run stopped, why, what to do, what may still run and wha
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} causes={W.sshCauses} sshLabels={W.sshLabels} rollbackNodes={{ newNodes: [], existingNodes: [] }} />));
   const q = (id) => container.querySelector(`[data-testid="${id}"]`);
   expect(q('ha-failure').textContent).toContain('Failed: stopped here');
-  expect(q('ha-failure-step').textContent).toBe('Stopped at: Step 21 / 40 (S13) Restore · haxs1 · hadb');
+  expect(q('ha-failure-step').textContent).toBe('Step 21 / 40 (S13) Restore · haxs1 · hadb');
   expect(q('ha-failure').textContent).toContain('Stopped without undoing');
   expect(q('ha-failure-cause').textContent)
-    .toBe('Cause: The node did not answer in time — haxs1: no answer in 30 sCommand: cubrid restoreslave -s master hadb'
-      + 'To do: Check haxs1Detail: restoreslave: timed out');
+    .toContain('CauseThe node did not answer in timehaxs1: no answer in 30 sCommandcubrid restoreslave -s master hadb'
+      + 'To doCheck haxs1Detailrestoreslave: timed out');
   expect(q('ha-failure-running').textContent).toContain('haxs1 · restoreslave hadb');
-  expect([...container.querySelectorAll('[data-testid="ha-failure-changed-haxs1"]')].map((r) => r.textContent))
+  expect([...container.querySelectorAll('[data-testid="ha-failure-changed-haxs1"]')].map((r) => r.closest('tr').textContent))
     .toEqual(['haxs1S11file · new_config/c/cubrid_ha.conf', 'S12folder · keep_old_db/d/hadb-> /d/hadb.ha_add_nodes_u1 (may not have happened)']);
   // The undo of what it left is offered.
   expect([...container.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Cancel', 'Undo']);
@@ -387,7 +395,7 @@ it('says where a cancelled run stopped, and that nothing changed', async () => {
   const W = CM.haAddSlave;
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} causes={W.sshCauses} sshLabels={W.sshLabels} />));
   expect(container.querySelector('[data-testid="ha-failure"]').textContent).toContain('Cancelled: stopped here');
-  expect(container.querySelector('[data-testid="ha-failure-step"]').textContent).toBe('Stopped at: Step 3 / 9 (S9) Back up · hamaster · hadb');
+  expect(container.querySelector('[data-testid="ha-failure-step"]').textContent).toBe('Step 3 / 9 (S9) Back up · hamaster · hadb');
   expect(container.querySelector('[data-testid="ha-failure-changed"]').textContent).toContain('Nothing changed');
   expect(container.querySelector('[data-testid="ha-failure-running"]')).toBeNull();
 });
@@ -408,7 +416,7 @@ it('says what the automatic undo did, without the change list or a cancel\'s "no
     job_status: 'rollback_failed', error: 'ssh_failed', undone: 'partly', auto_rollback_result: 'rollback_failed',
     rollback_failed_node: 'ns1', rollback_failed_command: 'undo_file /c/cubrid_ha.conf', rollback_failed_output: 'permission denied',
   })).toEqual({ undone: 'failed', text: 'The automatic undo did not finish.', changed: false });
-  expect(container.querySelector('[data-testid="ha-failure-undo-failed"]').textContent).toBe('Undo failed at: ns1 · undo_file /c/cubrid_ha.confpermission denied');
+  expect(container.querySelector('[data-testid="ha-failure-undo-failed"]').textContent).toBe('ns1 · undo_file /c/cubrid_ha.confpermission denied');
   // Cancelled during the automatic undo: said so (what is left is in the undo's cancel box).
   expect((await show({ job_status: 'rollback_cancelled', error: 'cancelled', undone: 'partly', auto_rollback_result: 'rollback_cancelled', rollback_remaining: 'ns1 undo_file /c/x' })).undone)
     .toBe('cancelled');
@@ -430,7 +438,7 @@ it('says what the automatic undo did, without the change list or a cancel\'s "no
       { no: 3, stage: 'S3', id: 'send_backup', title: 'Send the backup', node: 'ns1', db: 'hadb', state: 'failed' },
     ],
   });
-  expect(container.querySelector('[data-testid="ha-failure-step"]').textContent).toBe('Stopped at: Step 3 / 5 (S3) Send the backup · ns1 · hadb');
+  expect(container.querySelector('[data-testid="ha-failure-step"]').textContent).toBe('Step 3 / 5 (S3) Send the backup · ns1 · hadb');
   // An undo asked afterwards (action rollback) is not the run's own: no line.
   expect(await show({ action: 'rollback', job_status: 'rolled_back', error: '', undone: 'no' })).toMatchObject({ undone: null });
 });
@@ -516,7 +524,7 @@ it('does not say nothing changed when CMS gives no list, nor repeat the message 
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} causes={W.sshCauses} sshLabels={W.sshLabels} />));
   expect(container.querySelector('[data-testid="ha-failure-changed"]').textContent).toContain('CMS gave no list of what changed');
   expect(container.querySelector('[data-testid="ha-failure-changed"]').textContent).not.toContain('Nothing changed');
-  expect(container.querySelector('[data-testid="ha-failure-cause"]').textContent).not.toContain('Detail:');
+  expect(container.querySelector('[data-testid="ha-failure-cause"]').textContent).not.toContain('Detail');
   expect(container.querySelector('[data-testid="ha-failure-cause"]').textContent).toContain('what changed is still there');
 });
 
@@ -552,7 +560,7 @@ it('shows the full restart phases and its downtime, and undoes a stalled old mas
     ] };
   const nodes = { newNodes: [{ host: 'nodeX1', osPassword: 'pw' }], existingNodes: [{ host: 'nodeB', osPassword: 'pw' }] };
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={setJob} L={CM.haSlavePoc} rollbackNodes={nodes} />));
-  expect(container.querySelector('[data-testid="ha-job-full-restart"]').textContent).toBe('Full restart:Stop→Start the old master→Wait until active→Start the others');
+  expect(container.querySelector('[data-testid="ha-job-full-restart"]').textContent).toBe('Stop→Start the old master→Wait until active→Start the others');
   expect(container.querySelector('[data-testid="ha-job-full-phase-waitActive"]').dataset.state).toBe('failed');
   expect(container.querySelector('[data-testid="ha-job-full-downtime"]').textContent).toBe('Whole service down for 42 s');
   expect(container.querySelector('[data-testid="ha-stage-group-fullRestart"]').textContent).toContain('Full restart');
@@ -579,9 +587,14 @@ it('shows per node and database whether it replicates from the master, with the 
       { node: 'nodeX1', db_name: 'hadb3', replication_verified: true, basis: 'applied_lsa', target_lsa: '70|0', master_eof_lsa: '70|0', copied_append_lsa: '70|0', applied_final_lsa: '70|0', copy_delay_pages: '0', apply_delay_pages: '0', message: '' },
     ] };
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} causes={CM.haAddSlave.sshCauses} sshLabels={CM.haAddSlave.sshLabels} />));
-  expect(container.querySelector('[data-testid="ha-job-repl-check-nodeX1-hadb"]').textContent).toBe('nodeX1hadbNot verified-120|4096130|0118|0110|512210replication record (type 39) at 112|80 not applied yet');
-  expect(container.querySelector('[data-testid="ha-job-repl-check-nodeX1-hadb2"]').textContent).toContain('VerifiedNo replication record to apply up to the target');
-  expect(container.querySelector('[data-testid="ha-job-repl-check-nodeX1-hadb3"]').textContent).toContain('VerifiedThe applied position reached the target');
+  // A column per node and database: its cells from the top.
+  const check = (id) => {
+    const at = container.querySelector(`[data-testid="ha-job-repl-check-${id}"]`).closest('th').cellIndex;
+    return [...container.querySelectorAll('[data-testid="ha-job-repl-checks"] tr')].map((row) => row.cells[at].textContent).join('');
+  };
+  expect(check('nodeX1-hadb')).toBe('nodeX1 · hadbNot verified-120|4096130|0118|0110|512210replication record (type 39) at 112|80 not applied yet');
+  expect(check('nodeX1-hadb2')).toContain('VerifiedNo replication record to apply up to the target');
+  expect(check('nodeX1-hadb3')).toContain('VerifiedThe applied position reached the target');
   expect(container.querySelector('[data-testid="ha-failure-cause"]').textContent).toContain('did not catch up with the master in time');
 });
 
@@ -595,12 +608,12 @@ it('says what to do by the code in Korean, keeping CMS\'s own line below as its 
   const K = CM_KO.haAddSlave;
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM_KO.haSlavePoc} causes={K.sshCauses} sshLabels={K.sshLabels} />));
   const cause = container.querySelector('[data-testid="ha-failure-cause"]').textContent;
-  expect(cause).toContain(`할 일: ${K.sshCauses.no_answer.todo}`);
-  expect(container.querySelector('[data-testid="ha-failure-cms-todo"]').textContent).toBe('상세: Check haxs1');
+  expect(cause).toContain(`할 일${K.sshCauses.no_answer.todo}`);
+  expect(container.querySelector('[data-testid="ha-failure-cms-todo"]').textContent).toBe('Check haxs1');
 
   const W = CM.haAddSlave;
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} causes={W.sshCauses} sshLabels={W.sshLabels} />));
-  expect(container.querySelector('[data-testid="ha-failure-cause"]').textContent).toContain('To do: Check haxs1');
+  expect(container.querySelector('[data-testid="ha-failure-cause"]').textContent).toContain('To doCheck haxs1');
   expect(container.querySelector('[data-testid="ha-failure-cms-todo"]')).toBeNull();
 
   // Per node, as a failed login shows it.
@@ -629,7 +642,7 @@ it('offers to leave a node gone for good out of an undo that stopped, asks first
   const show = () => act(async () => root.render(<Provider store={store}><HaJobProgress hostUid="h1" job={job} setJob={setJob} L={CM.haSlavePoc} rollbackNodes={nodes} /></Provider>));
   await show();
   const offer = container.querySelector('[data-testid="ha-job-abandon"]');
-  expect([...offer.querySelectorAll(':scope > [data-testid^="ha-job-abandon-"]')].map((r) => r.querySelector('b').textContent)).toEqual(['haxs1', 'hasl1']);
+  expect([...offer.querySelectorAll('div[data-testid^="ha-job-abandon-"]')].map((r) => r.querySelector('b').textContent)).toEqual(['haxs1', 'hasl1']);
   await act(async () => offer.querySelector('[data-testid="ha-job-abandon-haxs1-open"]').click());
   const dialog = document.querySelector('[data-testid="ha-abandon-modal"]');
   expect(dialog.querySelector('[data-testid="ha-abandon-items"]').textContent).toBe('Left on this nodedir · /d/hadb');
@@ -656,8 +669,9 @@ it('leaves out a node whose name does not resolve on the CMS host only once the 
     nodes: [{ host: 'hamaster', role: 'master' }, { host: 'haxs1', role: 'slave', new: true }],
   };
   const setJob = (fn) => { job = typeof fn === 'function' ? fn(job) : fn; };
-  mocks.rollback.mockReset().mockResolvedValueOnce({ refused: true, error: 'abandon_node_unchecked', message: 'haxs1 does not resolve on this server', error_action: 'Check it' })
-    .mockResolvedValueOnce({ uuid: 'u1' });
+  mocks.rollback.mockReset().mockResolvedValue({ uuid: 'u1' });
+  // The undo is taken, and its first status says that it did not start, the job as it was before.
+  const before = job;
   const nodes = { newNodes: [{ role: 'slave', host: 'haxs1', osPassword: 'a' }], existingNodes: [] };
   const { Provider } = await import('react-redux');
   const { configureStore } = await import('@reduxjs/toolkit');
@@ -669,8 +683,11 @@ it('leaves out a node whose name does not resolve on the CMS host only once the 
   await act(async () => dialog.querySelector('input[type="checkbox"]').click());
   await act(async () => dialog.querySelector('[data-testid="ha-abandon-go"]').click());
   expect(mocks.rollback).toHaveBeenLastCalledWith('h1', 'u1', { newNodes: [], existingNodes: [] }, ['haxs1']);
+  job = { ...before, rollback_not_started: 'abandon_node_unchecked', rollback_not_started_message: 'haxs1 does not resolve on this server' };
   await show();
-  expect(job.requestError).toContain('could not be checked that it is gone');
+  const refusal = container.querySelector('[data-testid="ha-job-rollback-not-started"]').textContent;
+  expect(refusal).toContain('could not be checked that it is gone');
+  expect(refusal).toContain('haxs1 does not resolve on this server');
   const ask = container.querySelector('[data-testid="ha-job-abandon-unchecked"]');
   expect(ask.textContent).toContain('I checked from another machine that haxs1 is gone for good');
   const go = container.querySelector('[data-testid="ha-job-abandon-unchecked-go"]');
@@ -691,7 +708,8 @@ it('shows CMS\'s notes on a job: a cancel not taken, a stalled start, the utilit
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={ended} setJob={() => {}} L={CM.haSlavePoc} />));
   expect(q('ha-job-cancel-ignored')).not.toBeNull();
   expect(q('ha-job-fr-changed').textContent).toBe('What runs besides HA changed after the plan on: haslave, harep');
-  expect([...q('ha-job-file-errors').querySelectorAll('span')].map((x) => x.textContent)).toEqual(['CMS could not read the job\'s files:', 'the log cannot be read: Permission denied']);
+  expect([...q('ha-job-file-errors').querySelectorAll('span')].map((x) => x.textContent)).toEqual(['the log cannot be read: Permission denied']);
+  expect(q('ha-job-file-errors').textContent).toContain('CMS could not read the job\'s files:');
   const stalled = {
     uuid: 'a3', action: 'run', job_status: 'fail', phase: 'done', steps: [], log: '', error: 'master_start_stalled',
     stalled_takeover: 'hanew master 2026-12-14 15:00:01', stalled_stopped_nodes: 'hanew', stalled_unstopped: 'haslave',
@@ -882,7 +900,7 @@ it('names a check that got no answer in time by the precheck_failed cause, with 
   const job = { uuid: 'u1', action: 'plan', job_status: 'fail', phase: 'done', steps: [], log: '', error: 'precheck_failed', message: 'cannot read the free room of /home/cubrid/bk: no answer in time' };
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} causes={CM.haAddSlave.sshCauses} sshLabels={CM.haAddSlave.sshLabels} />));
   expect(container.querySelector('[data-testid="ha-failure-cause"]').textContent)
-    .toContain('Cause: The check of this host failed — cannot read the free room of /home/cubrid/bk: no answer in time');
+    .toContain('CauseThe check of this host failedcannot read the free room of /home/cubrid/bk: no answer in time');
 });
 
 it('lists the warnings of a rollback that undid everything, after an undo on request or an automatic one', async () => {
@@ -907,7 +925,7 @@ it('lists the earlier node\'s records when the run stopped over them, what it re
     old_records: [{ node: 'hamaster', role: 'master', db: 'hadb', host: 'hax', folder: '/c/hadb_hax', folder_exists: true, copied_log_path: '/c/hadb_hax', row: true, replication_running: false }],
   };
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} causes={CM.haAddSlave.sshCauses} />));
-  expect(container.querySelector('[data-testid="ha-job-old-records-hamaster-hadb"]').textContent).toBe('hamasterMasterhadbYesYesNo');
+  expect(container.querySelector('[data-testid="ha-job-old-records-hamaster-hadb"]').closest('tr').textContent).toBe('hamasterMasterhadbYesYesNo');
   expect(container.querySelector('[data-testid="ha-job-old-records"] input')).toBeNull();
   expect(container.querySelector('[data-testid="ha-job-old-records-removed"]')).toBeNull();
 
@@ -1221,7 +1239,7 @@ it('keeps the failure\'s command and detail for the details, and the to-do there
 
 it('shows the databases booting while the run waits, and after it what a cancelled start left running and its warnings', async () => {
   const q = (id) => container.querySelector(`[data-testid="${id}"]`);
-  const waiting = { uuid: 'u1', job_status: 'running', phase: 'run', waiting_for: 'master_server', waiting_node: 'hamaster', waiting_sec: 120, boot_state: 'recovering', recovery_percent: 45, recovery_phase: 'REDO', steps: [], log: '' };
+  const waiting = { uuid: 'u1', job_status: 'running', phase: 'run', waiting_for: 'master_server', waiting_node: 'hamaster', now: 1767000120, waiting_since: 1767000000, boot_state: 'recovering', recovery_percent: 45, recovery_phase: 'REDO', steps: [], log: '' };
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={waiting} setJob={() => {}} L={CM_KO.haSlavePoc} view="progress" />));
   expect(q('ha-job-boot').textContent).toBe('그 노드의 DB 부팅: 복구 중(REDO 45%)');
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ ...waiting, boot_state: 'starting', recovery_percent: undefined }} setJob={() => {}} L={CM.haSlavePoc} view="progress" />));

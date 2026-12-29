@@ -1,43 +1,39 @@
 import React from 'react';
-import { Typography } from '../../../../components/ds/foundation/Typography';
+import { DataTable, Group, State } from './haParts';
 import { rowsOf } from './haPocShared';
 
-const cell = 'py-0.5 pr-4 align-top';
+const VALUES = ['target_lsa', 'master_eof_lsa', 'copied_append_lsa', 'applied_final_lsa', 'copy_delay_pages', 'apply_delay_pages'];
 
 /**
- * POC (HA): whether each node replicates from the master after the job (status replication_checks):
- * per node and database, verified or not, the master's log end it was judged against (target_lsa) and
- * where the node copied and applied to (LSA "pageid|offset"), the delays in pages, what the result was judged by
- * (basis: applied_lsa, the applied position reached the target; no_replication_records, nothing to apply up to
- * it), and CMS's message as it is.
+ * POC (HA): whether each node replicates from the master after the job (status replication_checks), a column per node
+ * and database: verified or not, what the result was judged by (basis: applied_lsa, the applied position reached the
+ * target; no_replication_records, nothing to apply up to it), the master's log end it was judged against
+ * (target_lsa) and where the node copied and applied to (LSA "pageid|offset"), the delays in pages, and CMS's
+ * message as it is.
  */
 export default function ReplicationChecks({ checks, L }) {
   const rows = rowsOf(checks);
   if (rows.length === 0) return null;
+  const [node, db, result, basis, ...rest] = L.replCols;
+  const message = rest[VALUES.length];
+  const lines = [
+    [result, (c) => <State variant={c.replication_verified ? 'emerald' : 'rose'} label={L.replVerified[c.replication_verified ? 'yes' : 'no']} />],
+    [basis, (c) => (c.basis ? (L.replBasis[c.basis] ?? c.basis) : '-')],
+    ...VALUES.map((key, i) => [rest[i], (c) => <span className="font-mono">{c[key] === undefined || c[key] === null || c[key] === '' ? '-' : String(c[key])}</span>]),
+    [message, (c) => <span className="break-words">{c.message || '-'}</span>],
+  ];
   return (
-    <div className="flex flex-col gap-1 text-13" data-testid="ha-job-repl-checks">
-      <Typography variant="label">{L.replChecksTitle}</Typography>
-      <table className="w-full border-collapse">
-        <thead>
-          <tr className="text-left text-slate-500">
-            {L.replCols.map((h) => <th key={h} className={`${cell} font-medium`}>{h}</th>)}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((c, i) => (
-            <tr key={`${c.node}|${c.db_name}|${i}`} className="border-t border-slate-100 dark:border-white/5" data-testid={`ha-job-repl-check-${c.node}-${c.db_name}`}>
-              <td className={`${cell} font-mono`}>{c.node || '-'}</td>
-              <td className={`${cell} font-mono`}>{c.db_name || '-'}</td>
-              <td className={`${cell} ${c.replication_verified ? 'text-emerald-600' : 'text-rose-500'}`}>{L.replVerified[c.replication_verified ? 'yes' : 'no']}</td>
-              <td className={cell}>{c.basis ? (L.replBasis[c.basis] ?? c.basis) : '-'}</td>
-              {['target_lsa', 'master_eof_lsa', 'copied_append_lsa', 'applied_final_lsa', 'copy_delay_pages', 'apply_delay_pages'].map((key) => (
-                <td key={key} className={`${cell} font-mono`}>{c[key] === undefined || c[key] === null || c[key] === '' ? '-' : String(c[key])}</td>
-              ))}
-              <td className={`${cell} text-slate-500 break-all`}>{c.message || ''}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <Group title={L.replChecksTitle} data-testid="ha-job-repl-checks">
+      <DataTable
+        columns={[
+          { header: `${node} · ${db}`, accessor: 'line', width: '210px' },
+          ...rows.map((c, i) => ({
+            header: <span className="font-mono" data-testid={`ha-job-repl-check-${c.node}-${c.db_name}`}>{c.node || '-'} · {c.db_name || '-'}</span>,
+            accessor: `check${i}`,
+          })),
+        ]}
+        data={lines.map(([line, valueOf]) => ({ rowKey: line, line, ...Object.fromEntries(rows.map((c, i) => [`check${i}`, valueOf(c)])) }))}
+      />
+    </Group>
   );
 }

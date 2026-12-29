@@ -2,8 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { hostApi } from '../../hostApi';
 import { Checkbox } from '../../../../components/ds/forms/Checkbox';
 import { Button } from '../../../../components/ds/foundation/Button';
-import { Typography } from '../../../../components/ds/foundation/Typography';
-import { ENDED_UNWELL, LATE_LOOKUP_MS, LATE_LOOKUP_STEP_MS, NOT_WATCHED, isAnswerLate, isJobGone, POLL_FAILURE_NOTICE, STATE_STYLE, NO_LEFTOVERS, hasUndoLeft, endLeftovers, errorText, jobNotes, nodeFindings, fullRestartPhases, spaceItems, isJobLive, isPromoteStep, notStartedMessage, refusalText, rollbackNotStarted, rollbackWarnings, rollbackCancelInfo, jobRunNotes, stepTitle, takeCmsAnswer } from './haPocShared';
+import { ENDED_UNWELL, LATE_LOOKUP_MS, LATE_LOOKUP_STEP_MS, NOT_WATCHED, isAnswerLate, isJobGone, POLL_FAILURE_NOTICE, NO_LEFTOVERS, hasUndoLeft, endLeftovers, errorText, jobNotes, nodeFindings, fullRestartPhases, spaceItems, isJobLive, isPromoteStep, notStartedMessage, refusalText, rollbackNotStarted, rollbackWarnings, rollbackCancelInfo, jobRunNotes, stateVariant, stepTitle, takeCmsAnswer } from './haPocShared';
+import { Group, KV, Notice, State } from './haParts';
 import FailureSummary from './FailureSummary';
 import { useHaJobPolling } from './useHaJobPolling';
 import StageSteps from './StageSteps';
@@ -34,12 +34,12 @@ const RESULT_VIEWS = new Set(['all', 'result', 'summary', 'details', 'after']);
  * (its state, why it failed, the undo with what it needs agreed), 'details'
  * (the lists of what it found and changed) and 'after' (the restarts still
  * needed, what the end left, the old databases kept); both into 'replication'
- * (its replication checks; see jobAfterParts). `lead`: put first on the
- * state's line (the wizard's buttons for those parts).
+ * (its replication checks; see jobAfterParts). `lead`: put above it all
+ * (the wizard's tabs for those parts); `actions`: at the end of the state's line (its buttons).
  */
 export default function HaJobProgress({
   hostUid, job, setJob, L, W, rollbackNodes = null, passwordsKnown = true, promoting = false, causes = {}, sshLabels,
-  view = 'all', lead: leadNode = null,
+  view = 'all', lead: leadNode = null, actions = null,
 }) {
   const [relogOpen, setRelogOpen] = useState(false);
   // CMS could not log in to every node for the undo: shown per node, and the passwords asked again.
@@ -59,9 +59,10 @@ export default function HaJobProgress({
   const [undoBusy, setUndoBusy] = useState(null);
   // Undo over the files changed again after the job (CMS changed_after_job), agreed for this undo.
   const [overwriteAgreed, setOverwriteAgreed] = useState(false);
-  // Nodes left out of the undo whose name does not resolve on the CMS host (abandon_node_unchecked): left out only
-  // once the user agrees they checked elsewhere that the nodes are gone, for that undo only.
-  const [uncheckedAsk, setUncheckedAsk] = useState(null);
+  // The nodes the last undo asked for left out. When it did not start since their names do not resolve on the CMS host
+  // (abandon_node_unchecked), they are left out only once the user agrees they checked elsewhere that the nodes are
+  // gone, for that undo only.
+  const [abandonSent, setAbandonSent] = useState([]);
   const [uncheckedAgreed, setUncheckedAgreed] = useState(false);
   // An undo whose answer came late: the job's state before it, looked at again until the undo shows.
   const [undoLate, setUndoLate] = useState(null);
@@ -133,6 +134,7 @@ export default function HaJobProgress({
   const interrupted = job?.job_status === 'interrupted';
   // A rollback that did not start: CMS left the job as it was (its state and buttons) and says why.
   const notStarted = live ? '' : rollbackNotStarted(job);
+  const uncheckedAsk = notStarted === 'abandon_node_unchecked' && abandonSent.length > 0;
   const refusedUndo = (code) => !live && (notStarted === code || (job?.action === 'rollback' && job?.error === code));
   // An undo refused because another job runs on the host (busy): offered again for a moment later.
   const busyUndo = refusedUndo('busy');
@@ -174,7 +176,7 @@ export default function HaJobProgress({
       };
       setOverwriteAgreed(false);
       setUncheckedAgreed(false);
-      setUncheckedAsk(null);
+      setAbandonSent(abandon);
       const extra = Object.keys(opts).length > 0 ? [opts] : [];
       const res = await hostApi.haAddNodesRollback(hostUid, job.uuid, { newNodes: kept(nodes?.newNodes), existingNodes: kept(nodes?.existingNodes) }, abandon, ...extra);
       if (res?.login_failed) {
@@ -192,8 +194,7 @@ export default function HaJobProgress({
         return;
       }
       setUndoBusy(null);
-      if (res?.refused && res.error === 'abandon_node_unchecked') setUncheckedAsk(abandon);
-      // Refused (a node left out still answers, or could not be checked) or the job gone: the job's state stays as it was.
+      // Refused or the job gone: the job's state stays as it was.
       if (tookAnswer(res)) return;
       // What CMS said of the run before (its wait, a rollback that did not start, its failure) goes: the undo's own
       // answers say it again. Its nodes, databases and plan stay shown until the first answer.
@@ -272,7 +273,9 @@ export default function HaJobProgress({
   const leftovers = live ? NO_LEFTOVERS : endLeftovers(job);
   const findings = nodeFindings(job);
   const notes = jobNotes(job);
-  const box = 'flex flex-col gap-1 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10 text-13';
+  const mono = 'block font-mono break-all';
+  // How long the job has waited, by CMS's own clock (now, waiting_since: epoch seconds).
+  const waitedMin = job?.waiting_since ? Math.floor(Math.max(0, Number(job.now) - Number(job.waiting_since)) / 60) || 0 : 0;
   const P = PROGRESS_VIEWS.has(view);
   const R = RESULT_VIEWS.has(view);
   // Where a running job is (its step, what it waits for, the cancel) also beside its replication checks.
@@ -292,242 +295,113 @@ export default function HaJobProgress({
     ? { unrestored: Array.isArray(job.unrestored) ? job.unrestored.length : 0, left: leftStarting.length, warnings: warnings.length }
     : null;
   const lead = PS || RS;
+  const given = (v) => v !== undefined && v !== null && v !== '';
+  const undoBusyText = undoBusy ?? (notStarted === 'busy' ? { message: notStartedMessage(job) } : null);
+  const state = (
+    <span className="inline-flex flex-wrap items-center gap-2" data-testid="ha-job-status" data-status={job.job_status ?? ''} data-phase={job.phase ?? ''}>
+      {job.job_status && <State variant={stateVariant(job.job_status)} label={job.job_status} pulse={live} />}
+      {job.phase ? <span className="text-13">{L.phase}: {job.phase}</span> : null}
+    </span>
+  );
+  const undoButton = RS && canUndo && !blocked && !stalled && (
+    <Button size="sm" variant="secondary" onClick={() => startUndo()} disabled={undoing || Boolean(undoLate) || (changedFiles.length > 0 && !overwriteAgreed)} data-testid="ha-job-undo">
+      {busyUndo || undoBusy ? L.undoAgainLater : L.rollback}
+    </Button>
+  );
+  const coverRows = covers ? [
+    Array.isArray(job.db_names) && job.db_names.length > 0 && [L.databases, job.db_names.join(', ')],
+    Array.isArray(job.nodes) && job.nodes.length > 0 && [L.nodes, job.nodes.map((n) => `${n.host} (${n.role}${n.new ? `, ${L.newNode}` : ''})`).join(', ')],
+  ].filter(Boolean) : [];
+  // What is said of the job in one line each, with its state.
+  const lines = [
+    // What a running job waits for, with no time limit (CMS waiting_for, waiting_node): its way out is Cancel.
+    PW && live && L.waitingFor[job.waiting_for] && (
+      <span key="waiting" data-testid="ha-job-waiting">{L.waitingFor[job.waiting_for](waitedMin, job.waiting_node || '-')}</span>
+    ),
+    PS && runNotes.boot && (
+      <span key="boot" data-testid="ha-job-boot">{L.bootLine(L.bootState[runNotes.boot.state] ?? runNotes.boot.state, runNotes.boot.percent, runNotes.boot.phase)}</span>
+    ),
+    RS && given(job.downtime_sec) && <span key="down">{L.downtime(job.downtime_sec)}</span>,
+    RS && given(job.full_restart_downtime_sec) && <span key="fullDown" data-testid="ha-job-full-downtime">{L.fullDowntime(job.full_restart_downtime_sec)}</span>,
+    RS && interrupted && rollbackNodes && <span key="interrupted" data-testid="ha-job-interrupted">{L.interruptedNote}</span>,
+    notes.cancelIgnored && <span key="cancelIgnored" data-testid="ha-job-cancel-ignored">{L.cancelIgnored}</span>,
+    info && notes.frChanged.length > 0 && <span key="frChanged" data-testid="ha-job-fr-changed">{L.frChanged(notes.frChanged.join(', '))}</span>,
+    lead && notes.stalledTakeover && (
+      <span key="takeover" data-testid="ha-job-stalled-takeover">{L.stalledTakeover(notes.stalledTakeover.host, notes.stalledTakeover.state, notes.stalledTakeover.at)}</span>
+    ),
+    inDetails && (inDetails.unrestored + inDetails.left + inDetails.warnings) > 0 && (
+      <span key="inDetails" data-testid="ha-job-in-details" data-unrestored={inDetails.unrestored} data-left={inDetails.left} data-warnings={inDetails.warnings}>{L.moreInDetails(inDetails)}</span>
+    ),
+    RS && undoLate && <span key="undoLate" data-testid="ha-job-undo-late">{L.undoLate}</span>,
+    job.requestError && <span key="requestError" className="font-semibold text-rose-700 dark:text-rose-300">{job.requestError}</span>,
+    job.registryError && <span key="registryError" data-testid="ha-job-registry-error">{L.registryError(job.registryError)}</span>,
+    job.job_status === NOT_WATCHED && <span key="notWatched" data-testid="ha-job-not-watched">{L.notWatchedNote}</span>,
+    RS && isJobGone(job) && <span key="gone" data-testid="ha-job-gone">{L.goneNote}</span>,
+  ].filter(Boolean);
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-3 text-13">
-        {leadNode}
-        <span data-testid="ha-job-status" data-status={job.job_status ?? ''} data-phase={job.phase ?? ''}>
-          {L.status}: <span className={STATE_STYLE[job.job_status] ?? ''}>{job.job_status}</span>
-          {job.phase ? ` · ${L.phase}: ${job.phase}` : ''}
-        </span>
-        {PW && <Button size="sm" variant="secondary" onClick={() => (job.phase === 'rollback' ? setCancelUndoAsk(true) : cancel())} disabled={!live || cancelUndoAsk || cancelling} data-testid="ha-job-cancel">{L.cancel}</Button>}
-        {RS && canUndo && !blocked && !stalled && (
-          <Button size="sm" variant="secondary" onClick={() => startUndo()} disabled={undoing || Boolean(undoLate) || (changedFiles.length > 0 && !overwriteAgreed)} data-testid="ha-job-undo">
-            {busyUndo || undoBusy ? L.undoAgainLater : L.rollback}
-          </Button>
-        )}
-      </div>
+    <div className="flex flex-col gap-4">
+      {leadNode}
+      {PW ? (
+        <Group title={L.status}>
+          <KV
+            labelWidth="120px"
+            rows={[
+              [L.status, (
+                <span className="flex flex-wrap items-center gap-3">
+                  {state}
+                  <Button size="sm" variant="secondary" onClick={() => (job.phase === 'rollback' ? setCancelUndoAsk(true) : cancel())} disabled={!live || cancelUndoAsk || cancelling} data-testid="ha-job-cancel">{L.cancel}</Button>
+                  {undoButton}
+                  {actions && <span className="ml-auto">{actions}</span>}
+                </span>
+              )],
+              job.step_no && job.step_count && [L.steps, (
+                `${L.stepOf(job.step_no, job.step_count)} · ${promoting && isPromoteStep(current) ? `${L.promoteGroup} · ` : ''}${currentTitle}${where ? ` (${where})` : ''}`
+              )],
+              PS && phases.length > 0 && [L.fullPhaseTitle, (
+                <span className="flex flex-wrap items-center gap-2" data-testid="ha-job-full-restart">
+                  {phases.map((p, i) => (
+                    <span key={p.phase} className="flex items-center gap-2" data-testid={`ha-job-full-phase-${p.phase}`} data-state={p.state}>
+                      {i > 0 && <span>{'→'}</span>}
+                      <State variant={stateVariant(p.state)} label={L.fullPhases[p.phase]} pulse={p.state === 'running'} />
+                    </span>
+                  ))}
+                </span>
+              )],
+              ...coverRows,
+            ]}
+          />
+          {lines}
+        </Group>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center gap-3 text-14 text-slate-900 dark:text-slate-100">
+            {state}
+            <span className="ml-auto flex gap-2">{undoButton}{actions}</span>
+          </div>
+          {(lines.length > 0 || coverRows.length > 0) && (
+            <Group title={L.status}>
+              {coverRows.length > 0 && <KV labelWidth="120px" rows={coverRows} />}
+              {lines}
+            </Group>
+          )}
+        </>
+      )}
       {PW && cancelUndoAsk && live && job.phase === 'rollback' && (
-        <div className={box} data-testid="ha-job-cancel-undo-ask">
+        <Notice title={L.cancelUndoGo} data-testid="ha-job-cancel-undo-ask">
           <span>{L.cancelUndoAsk}</span>
           <div className="flex gap-2">
             <Button size="sm" variant="secondary" onClick={() => setCancelUndoAsk(false)} data-testid="ha-job-cancel-undo-keep">{L.cancelUndoKeep}</Button>
             <Button size="sm" variant="danger" onClick={cancel} data-testid="ha-job-cancel-undo-go">{L.cancelUndoGo}</Button>
           </div>
-        </div>
+        </Notice>
       )}
-      {RS && undoCancelled && (
-        <div className={box} data-testid="ha-job-undo-cancelled">
-          <Typography variant="label">{L.undoCancelledTitle}</Typography>
-          {(undoCancelled.step || undoCancelled.node) && (
-            <span data-testid="ha-job-undo-cancelled-at">{L.undoCancelledAt([undoCancelled.step, undoCancelled.node].filter(Boolean).join(' · '))}</span>
-          )}
-          {undoCancelled.remaining.length > 0 && (
-            <div className="flex flex-col gap-0.5" data-testid="ha-job-undo-cancelled-remaining">
-              <span className="font-semibold">{L.undoCancelledRemaining}</span>
-              {undoCancelled.remaining.map((r) => <span key={r} className="font-mono break-all">{r}</span>)}
-            </div>
-          )}
-          {undoCancelled.leftStarting.length > 0 && (
-            <div className="flex flex-col gap-0.5 text-rose-700 dark:text-rose-300" data-testid="ha-job-undo-cancelled-starting">
-              <span className="font-semibold">{L.undoCancelledStarting}</span>
-              {undoCancelled.leftStarting.map((r) => <span key={r} className="font-mono break-all">{r}</span>)}
-            </div>
-          )}
-        </div>
-      )}
-      {RS && changedFiles.length > 0 && (
-        <div className="flex flex-col gap-1 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10 text-13" data-testid="ha-job-changed-files">
-          <Typography variant="label">{L.changedFilesTitle}</Typography>
-          {changedFiles.map((f) => <span key={f} className="font-mono break-all">{f}</span>)}
-          {canUndo && (
-            <Checkbox label={L.overwriteChangedConfirm} checked={overwriteAgreed} onChange={(e) => setOverwriteAgreed(e.target.checked)} data-testid="ha-job-overwrite-changed-confirm" />
-          )}
-        </div>
-      )}
-      {RD && changedKept.length > 0 && (
-        <div className="flex flex-col gap-1 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10 text-13" data-testid="ha-job-changed-kept">
-          <Typography variant="label">{L.changedKeptTitle}</Typography>
-          {changedKept.map((f) => <span key={f} className="font-mono break-all">{f}</span>)}
-        </div>
-      )}
-      {info && runNotes.runWarnings.length > 0 && (
-        <div className={box} data-testid="ha-job-run-warnings">
-          <Typography variant="label">{L.runWarningsTitle}</Typography>
-          {runNotes.runWarnings.map((w) => <span key={w} className="break-words">{w}</span>)}
-        </div>
-      )}
-      {/* A cancelled start's processes (those a cancelled undo lists are shown with it there). */}
-      {RD && leftStarting.length > 0 && (
-        <div className={box} data-testid="ha-job-left-starting">
-          <Typography variant="label">{L.leftStartingTitle}</Typography>
-          <span className="text-amber-700 dark:text-amber-300">{undoneSince ? L.leftStartingAfterUndo : L.leftStartingNote}</span>
-          {leftStarting.map((x) => (
-            <span key={`${x.host}|${x.program}|${x.pid}|${x.db}`} className="font-mono break-all">
-              {x.unknown ? L.leftStartingUnknown(x.host) : `${x.host}: ${[x.program, x.pid, x.db].filter(Boolean).join(' ')}`}
-            </span>
-          ))}
-        </div>
-      )}
-      {RD && warnings.length > 0 && (
-        <div className="flex flex-col gap-1 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10 text-13" data-testid="ha-job-rollback-warnings">
-          <Typography variant="label">{L.rollbackWarningsTitle}</Typography>
-          {warnings.map((w) => <span key={w} className="break-words">{w}</span>)}
-        </div>
-      )}
-      {notes.cancelIgnored && <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-job-cancel-ignored">{L.cancelIgnored}</span>}
-      {info && notes.frChanged.length > 0 && <span className="text-13" data-testid="ha-job-fr-changed">{L.frChanged(notes.frChanged.join(', '))}</span>}
-      {lead && notes.stalledTakeover && (
-        <span className="text-13 text-rose-600 dark:text-rose-300" data-testid="ha-job-stalled-takeover">{L.stalledTakeover(notes.stalledTakeover.host, notes.stalledTakeover.state, notes.stalledTakeover.at)}</span>
-      )}
-      {RD && notes.fileErrors.length > 0 && (
-        <div className="flex flex-col gap-0.5 text-13 text-rose-600 dark:text-rose-300" data-testid="ha-job-file-errors">
-          <span>{L.jobFilesUnread}</span>
-          {notes.fileErrors.map((e) => <span key={e} className="font-mono break-all">{e}</span>)}
-        </div>
-      )}
-      {[['ha-job-stalled-unstopped', L.stalledUnstopped, notes.stalledUnstopped], ['ha-job-stalled-stopped', L.stalledStopped, notes.stalledStopped],
-        ['ha-job-sa-utilities', L.saUtilitiesTitle, notes.saUtilities],
-        ['ha-job-nodes-not-seen', L.nodesNotSeenTitle, findings.notSeen, true], ['ha-job-port-blocked', L.portBlockedTitle, findings.blocked, true],
-        ['ha-job-self-started', L.selfStartedTitle, findings.selfStarted, true]]
-        // What the run finds on the nodes as it goes on is on its progress too.
-        .filter(([, , items, asItGoes]) => (RD || (asItGoes && PS)) && items.length > 0)
-        .map(([testId, title, items]) => (
-          <div key={testId} className="flex flex-col gap-1 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10 text-13" data-testid={testId}>
-            <Typography variant="label">{title}</Typography>
-            {items.map((x) => <span key={x} className="font-mono break-all">{x}</span>)}
-          </div>
-        ))}
-      {RA && (leftovers.backups.length > 0 || leftovers.listeners.length > 0) && (
-        <div className="flex flex-col gap-1 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10 text-13" data-testid="ha-job-end-left">
-          <Typography variant="label">{L.endLeftTitle}</Typography>
-          {leftovers.backups.length > 0 && (
-            <span data-testid="ha-job-backup-left">
-              {L.backupLeft}:
-              {leftovers.backups.map((b) => <span key={b} className="block font-mono break-all">{b}</span>)}
-            </span>
-          )}
-          {leftovers.listeners.length > 0 && (
-            <span data-testid="ha-job-listener-left">
-              {L.listenerLeft}:
-              {leftovers.listeners.map((x) => <span key={x} className="block font-mono break-all">{x}</span>)}
-            </span>
-          )}
-        </div>
-      )}
-      {/* What an earlier node of the same name left: listed when the job stopped over it; what the run removed, and
-          after an undo that it was not put back. */}
-      {RS && OLD_RECORD_ERRORS.has(job.error) && <OldRecords rows={job.old_records} L={L} testId="ha-job-old-records" />}
-      {RD && <OldRecordsRemoved job={job} L={L} testId="ha-job-old-records-removed" />}
-      {RS && interrupted && rollbackNodes && <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-job-interrupted">{L.interruptedNote}</span>}
-      {RS && blocked && (
-        <div className="flex flex-col gap-2 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10 text-13" data-testid="ha-job-blocked">
-          <Typography variant="h4">{blockedWhy?.title ?? (notYetUndone ? L.notYetUndoneTitle : L.blockedTitle)}</Typography>
-          {(job.blocked_node || job.blocked_command) && (
-            <span data-testid="ha-job-blocked-where">
-              <b className="font-mono">{job.blocked_node || '-'}</b>{job.blocked_command ? <> · <code className="font-mono break-all">{job.blocked_command}</code></> : null}
-            </span>
-          )}
-          <span className="text-amber-700 dark:text-amber-300" data-testid="ha-job-blocked-todo">{blockedWhy?.todo ?? (notYetUndone ? L.notYetUndoneTodo : L.blockedTodo)}</span>
-          {rollbackNodes && (
-            <div>
-              <Button size="sm" variant="secondary" onClick={() => startUndo()} disabled={live || undoing} data-testid="ha-job-blocked-undo">{notYetUndone ? L.rollback : L.blockedRetry}</Button>
-            </div>
-          )}
-        </div>
-      )}
-      {PW && job.step_no && job.step_count ? (
-        <span className="text-13">
-          {L.stepOf(job.step_no, job.step_count)}, {promoting && isPromoteStep(current) ? `${L.promoteGroup} · ` : ''}{currentTitle}{where ? ` (${where})` : ''}
-        </span>
-      ) : null}
-      {/* What a running job waits for, with no time limit (CMS waiting_for, waiting_node, waiting_sec): its way out is Cancel. */}
-      {PW && live && L.waitingFor[job.waiting_for] && (
-        <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-job-waiting">
-          {L.waitingFor[job.waiting_for](Math.floor((Number(job.waiting_sec) || 0) / 60), job.waiting_node || '-')}
-        </span>
-      )}
-      {PS && runNotes.boot && (
-        <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-job-boot">
-          {L.bootLine(L.bootState[runNotes.boot.state] ?? runNotes.boot.state, runNotes.boot.percent, runNotes.boot.phase)}
-        </span>
-      )}
-      {PS && phases.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 text-13" data-testid="ha-job-full-restart">
-          <span className="font-medium">{L.fullPhaseTitle}:</span>
-          {phases.map((p, i) => (
-            <span key={p.phase} className="flex items-center gap-2" data-testid={`ha-job-full-phase-${p.phase}`} data-state={p.state}>
-              {i > 0 && <span className="text-slate-400">{'→'}</span>}
-              <span className={STATE_STYLE[p.state] ?? ''}>{L.fullPhases[p.phase]}</span>
-            </span>
-          ))}
-        </div>
-      )}
-      {covers && Array.isArray(job.db_names) && job.db_names.length > 0 && (
-        <span className="text-13">{L.databases}: {job.db_names.join(', ')}</span>
-      )}
-      {RS && notStarted && (
-        <span className="text-13 text-rose-600 dark:text-rose-300" data-testid="ha-job-rollback-not-started">{L.rollbackNotStarted(causes[notStarted]?.cause ?? notStarted)}</span>
-      )}
-      {RS && W && !live && job.error === 'busy' && notStarted !== 'busy' && !undoBusy && <BusyOwner busy={job} W={W} testId="ha-job-busy" />}
-      {/* The rollback refused as busy: CMS's words for it. */}
-      {RS && W && notStarted === 'busy' && !undoBusy && (
-        <BusyOwner busy={{ message: notStartedMessage(job) }} W={W} testId="ha-job-busy" />
-      )}
-      {RS && undoBusy && (W ? <BusyOwner busy={undoBusy} W={W} testId="ha-job-undo-busy" /> : (
-        <span className="text-13 text-rose-600 dark:text-rose-300 break-all" data-testid="ha-job-undo-busy">{undoBusy.message}</span>
-      ))}
-      {/* A known cause (or CMS's own action line): the node, the cause and what to do; otherwise CMS's text. */}
-      {/* (The top-level `action` is plan/run; what to do is `error_action`.) */}
-      {!RS ? null : ENDED_UNWELL.has(job.job_status) && sshLabels ? (
-        <FailureSummary job={job} L={L} causes={causes} sshLabels={sshLabels} part={view === 'summary' ? 'summary' : 'all'} />
-      ) : job.error && sshLabels && (causes[job.error] || job.error_action) ? (
-        <SshProblem node={job.step_node} code={job.error} message={job.message} hint={job.error_action} causes={causes} labels={sshLabels} testId="ha-job-problem" />
-      ) : (job.error || job.message) && (
-        <span className="text-13 text-rose-500">{[job.error, job.message].filter(Boolean).join(': ')}</span>
-      )}
-      {inDetails && (inDetails.unrestored + inDetails.left + inDetails.warnings) > 0 && (
-        <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-job-in-details" data-unrestored={inDetails.unrestored} data-left={inDetails.left} data-warnings={inDetails.warnings}>
-          {L.moreInDetails(inDetails)}
-        </span>
-      )}
-      {view === 'details' && ENDED_UNWELL.has(job.job_status) && sshLabels && (
-        <FailureSummary job={job} L={L} causes={causes} sshLabels={sshLabels} part="details" />
-      )}
-      {RS && job.downtime_sec !== undefined && job.downtime_sec !== null && job.downtime_sec !== '' && (
-        <span className="text-13">{L.downtime(job.downtime_sec)}</span>
-      )}
-      {RS && job.full_restart_downtime_sec !== undefined && job.full_restart_downtime_sec !== null && job.full_restart_downtime_sec !== '' && (
-        <span className="text-13" data-testid="ha-job-full-downtime">{L.fullDowntime(job.full_restart_downtime_sec)}</span>
-      )}
-      {RS && stalled && (
-        <div className="flex flex-col gap-2 p-3 rounded border border-rose-300 bg-rose-50 dark:bg-rose-500/10 text-13" data-testid="ha-job-stalled">
-          <Typography variant="h4">{L.stalledTitle}</Typography>
-          <span>{L.stalledNote}</span>
-          {rollbackNodes && (
-            <>
-              <Checkbox label={L.stalledConfirm} checked={stallUndoAgreed} onChange={(e) => setStallUndoAgreed(e.target.checked)} data-testid="ha-job-stalled-confirm" />
-              <div>
-                <Button size="sm" variant="secondary" onClick={() => startUndo()} disabled={!stallUndoAgreed || undoing} data-testid="ha-job-stalled-undo">{L.stalledUndo}</Button>
-              </div>
-            </>
-          )}
-        </div>
-      )}
-      {covers && Array.isArray(job.nodes) && job.nodes.length > 0 && (
-        <span className="text-13">{L.nodes}: {job.nodes.map((n) => `${n.host} (${n.role}${n.new ? `, ${L.newNode}` : ''})`).join(', ')}</span>
-      )}
-      {RS && undoLate && <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-job-undo-late">{L.undoLate}</span>}
-      {job.requestError && <span className="text-13 text-rose-500">{job.requestError}</span>}
-      {job.registryError && <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-job-registry-error">{L.registryError(job.registryError)}</span>}
       {/* Its state cannot be read (host disconnected, CMS restarted, the job gone): what failed, and the ways out. */}
       {PW && live && (job.pollFailures || 0) >= POLL_FAILURE_NOTICE && (
-        <div className="flex flex-col gap-2 p-3 rounded border border-rose-300 bg-rose-50 dark:bg-rose-500/10 text-13" data-testid="ha-job-poll-failing">
-          <span className="text-rose-600 dark:text-rose-300">{L.pollFailing(job.pollFailures, job.pollError)}</span>
+        <Notice variant="danger" title={L.pollFailing(job.pollFailures, job.pollError)} data-testid="ha-job-poll-failing">
           <span>{L.pollFailingHint}</span>
           {stopAsked ? (
             <div className="flex flex-col gap-2" data-testid="ha-job-stop-confirm">
-              <span className="text-amber-700 dark:text-amber-300">{L.stopWatchingConfirm}</span>
+              <span>{L.stopWatchingConfirm}</span>
               <div className="flex gap-2">
                 <Button size="sm" variant="secondary" onClick={() => setStopAsked(false)} data-testid="ha-job-stop-no">{L.keepWatching}</Button>
                 <Button size="sm" variant="secondary" onClick={() => setJob((prev) => ({ ...prev, job_status: NOT_WATCHED }))} data-testid="ha-job-stop-yes">{L.stopWatchingYes}</Button>
@@ -538,12 +412,207 @@ export default function HaJobProgress({
               <Button size="sm" variant="secondary" onClick={() => setStopAsked(true)} data-testid="ha-job-stop">{L.stopWatching}</Button>
             </div>
           )}
-        </div>
+        </Notice>
       )}
-      {job.job_status === NOT_WATCHED && <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-job-not-watched">{L.notWatchedNote}</span>}
-      {RS && isJobGone(job) && <span className="text-13 text-amber-700 dark:text-amber-300" data-testid="ha-job-gone">{L.goneNote}</span>}
+      {/* An undo that did not start: why, what to do and CMS's words for it (those of another job running, busy: below). */}
+      {RS && notStarted && (
+        <Notice variant="danger" title={L.rollbackNotStarted(causes[notStarted]?.cause ?? notStarted)} data-testid="ha-job-rollback-not-started">
+          {causes[notStarted]?.todo && <span>{causes[notStarted].todo}</span>}
+          {notStarted !== 'busy' && notStartedMessage(job) && <span className="text-13 break-words">{notStartedMessage(job)}</span>}
+        </Notice>
+      )}
+      {RS && uncheckedAsk && (
+        <Notice title={L.rollback} data-testid="ha-job-abandon-unchecked">
+          <Checkbox label={L.abandonUncheckedConfirm(abandonSent.join(', '))} checked={uncheckedAgreed} onChange={(e) => setUncheckedAgreed(e.target.checked)} data-testid="ha-job-abandon-unchecked-confirm" />
+          <div>
+            <Button size="sm" variant="secondary" onClick={() => startUndo(abandonSent)} disabled={!uncheckedAgreed || undoing} data-testid="ha-job-abandon-unchecked-go">{L.rollback}</Button>
+          </div>
+        </Notice>
+      )}
+      {RS && W && !live && job.error === 'busy' && !undoBusyText && <BusyOwner busy={job} W={W} testId="ha-job-busy" />}
+      {RS && undoBusyText && (W ? <BusyOwner busy={undoBusyText} W={W} testId={undoBusy ? 'ha-job-undo-busy' : 'ha-job-busy'} /> : undoBusy && (
+        <span className="text-14 break-all" data-testid="ha-job-undo-busy">{undoBusy.message}</span>
+      ))}
       {RS && undoLoginFailure && sshLabels && (
         <NodeLoginFailure failure={undoLoginFailure} causes={causes} labels={sshLabels} title={L.loginFailedTitle} testId="ha-undo-login-failed" />
+      )}
+      {RS && changedFiles.length > 0 && (
+        <Notice title={L.changedFilesTitle} data-testid="ha-job-changed-files">
+          {changedFiles.map((f) => <span key={f} className={mono}>{f}</span>)}
+          {canUndo && (
+            <Checkbox label={L.overwriteChangedConfirm} checked={overwriteAgreed} onChange={(e) => setOverwriteAgreed(e.target.checked)} data-testid="ha-job-overwrite-changed-confirm" />
+          )}
+        </Notice>
+      )}
+      {RS && blocked && (
+        <Notice title={blockedWhy?.title ?? (notYetUndone ? L.notYetUndoneTitle : L.blockedTitle)} data-testid="ha-job-blocked">
+          {(job.blocked_node || job.blocked_command) && (
+            <span data-testid="ha-job-blocked-where">
+              <b className="font-mono">{job.blocked_node || '-'}</b>{job.blocked_command ? <> · <code className="font-mono break-all">{job.blocked_command}</code></> : null}
+            </span>
+          )}
+          <span data-testid="ha-job-blocked-todo">{blockedWhy?.todo ?? (notYetUndone ? L.notYetUndoneTodo : L.blockedTodo)}</span>
+          {rollbackNodes && (
+            <div>
+              <Button size="sm" variant="secondary" onClick={() => startUndo()} disabled={live || undoing} data-testid="ha-job-blocked-undo">{notYetUndone ? L.rollback : L.blockedRetry}</Button>
+            </div>
+          )}
+        </Notice>
+      )}
+      {RS && stalled && (
+        <Notice variant="danger" title={L.stalledTitle} data-testid="ha-job-stalled">
+          <span>{L.stalledNote}</span>
+          {rollbackNodes && (
+            <>
+              <Checkbox label={L.stalledConfirm} checked={stallUndoAgreed} onChange={(e) => setStallUndoAgreed(e.target.checked)} data-testid="ha-job-stalled-confirm" />
+              <div>
+                <Button size="sm" variant="secondary" onClick={() => startUndo()} disabled={!stallUndoAgreed || undoing} data-testid="ha-job-stalled-undo">{L.stalledUndo}</Button>
+              </div>
+            </>
+          )}
+        </Notice>
+      )}
+      {RS && undoCancelled && (
+        <Notice title={L.undoCancelledTitle} data-testid="ha-job-undo-cancelled">
+          {(undoCancelled.step || undoCancelled.node) && (
+            <span data-testid="ha-job-undo-cancelled-at">{L.undoCancelledAt([undoCancelled.step, undoCancelled.node].filter(Boolean).join(' · '))}</span>
+          )}
+          {undoCancelled.remaining.length > 0 && (
+            <div data-testid="ha-job-undo-cancelled-remaining">
+              <span className="font-semibold">{L.undoCancelledRemaining}</span>
+              {undoCancelled.remaining.map((x) => <span key={x} className={mono}>{x}</span>)}
+            </div>
+          )}
+          {undoCancelled.leftStarting.length > 0 && (
+            <div data-testid="ha-job-undo-cancelled-starting">
+              <span className="font-semibold">{L.undoCancelledStarting}</span>
+              {undoCancelled.leftStarting.map((x) => <span key={x} className={mono}>{x}</span>)}
+            </div>
+          )}
+        </Notice>
+      )}
+      {/* A known cause (or CMS's own action line): the node, the cause and what to do; otherwise CMS's text. */}
+      {/* (The top-level `action` is plan/run; what to do is `error_action`.) */}
+      {!RS ? null : ENDED_UNWELL.has(job.job_status) && sshLabels ? (
+        <FailureSummary job={job} L={L} causes={causes} sshLabels={sshLabels} part={view === 'summary' ? 'summary' : 'all'} />
+      ) : job.error && sshLabels && (causes[job.error] || job.error_action) ? (
+        <SshProblem node={job.step_node} code={job.error} message={job.message} hint={job.error_action} causes={causes} labels={sshLabels} testId="ha-job-problem" />
+      ) : (job.error || job.message) && (
+        <span className="text-14 text-rose-700 dark:text-rose-300">{[job.error, job.message].filter(Boolean).join(': ')}</span>
+      )}
+      {/* What an earlier node of the same name left: listed when the job stopped over it; what the run removed, and
+          after an undo that it was not put back. */}
+      {RS && OLD_RECORD_ERRORS.has(job.error) && <OldRecords rows={job.old_records} L={L} testId="ha-job-old-records" />}
+      {RS && abandonable.length > 0 && (
+        <Notice title={L.abandonButton} data-testid="ha-job-abandon">
+          <span>{L.abandonOffer}</span>
+          {abandonable.map((h) => (
+            <div key={h} className="flex items-center gap-3" data-testid={`ha-job-abandon-${h}`}>
+              <b className="font-mono">{h}</b>
+              <Button size="sm" variant="secondary" onClick={() => setAbandonAsk(h)} disabled={undoing} data-testid={`ha-job-abandon-${h}-open`}>{L.abandonButton}</Button>
+            </div>
+          ))}
+        </Notice>
+      )}
+      {view === 'details' && ENDED_UNWELL.has(job.job_status) && sshLabels && (
+        <FailureSummary job={job} L={L} causes={causes} sshLabels={sshLabels} part="details" />
+      )}
+      {RD && Array.isArray(job.unrestored) && job.unrestored.length > 0 && (
+        <Notice variant="danger" title={L.unrestored} data-testid="ha-job-unrestored">
+          {job.unrestored.map((item) => (
+            <span key={`${item.node}|${item.kind}|${item.path}`} className={mono}>{item.node} · {item.kind} · {item.path}</span>
+          ))}
+        </Notice>
+      )}
+      {RD && (abandonedNodes.length > 0 || abandonedItems.length > 0) && (
+        <Notice title={L.abandonedTitle(abandonedNodes.join(', '))} data-testid="ha-job-abandoned">
+          {abandonedItems.length > 0
+            ? abandonedItems.map((a) => <span key={`${a.node}|${a.kind}|${a.path}`} className={mono}>{a.node} · {a.kind} · {a.path}</span>)
+            : <span>{L.abandonedNone}</span>}
+          {masterHost && abandonedNodes.includes(masterHost) && <span className="font-semibold">{L.abandonMasterNote}</span>}
+        </Notice>
+      )}
+      {RD && warnings.length > 0 && (
+        <Notice title={L.rollbackWarningsTitle} data-testid="ha-job-rollback-warnings">
+          {warnings.map((w) => <span key={w} className="break-words">{w}</span>)}
+        </Notice>
+      )}
+      {info && runNotes.runWarnings.length > 0 && (
+        <Notice title={L.runWarningsTitle} data-testid="ha-job-run-warnings">
+          {runNotes.runWarnings.map((w) => <span key={w} className="break-words">{w}</span>)}
+        </Notice>
+      )}
+      {/* A cancelled start's processes (those a cancelled undo lists are shown with it there). */}
+      {RD && leftStarting.length > 0 && (
+        <Notice title={L.leftStartingTitle} data-testid="ha-job-left-starting">
+          <span>{undoneSince ? L.leftStartingAfterUndo : L.leftStartingNote}</span>
+          {leftStarting.map((x) => (
+            <span key={`${x.host}|${x.program}|${x.pid}|${x.db}`} className={mono}>
+              {x.unknown ? L.leftStartingUnknown(x.host) : `${x.host}: ${[x.program, x.pid, x.db].filter(Boolean).join(' ')}`}
+            </span>
+          ))}
+        </Notice>
+      )}
+      {[['ha-job-changed-kept', L.changedKeptTitle, changedKept], ['ha-job-file-errors', L.jobFilesUnread, notes.fileErrors],
+        ['ha-job-stalled-unstopped', L.stalledUnstopped, notes.stalledUnstopped], ['ha-job-stalled-stopped', L.stalledStopped, notes.stalledStopped],
+        ['ha-job-sa-utilities', L.saUtilitiesTitle, notes.saUtilities],
+        ['ha-job-nodes-not-seen', L.nodesNotSeenTitle, findings.notSeen, true], ['ha-job-port-blocked', L.portBlockedTitle, findings.blocked, true],
+        ['ha-job-self-started', L.selfStartedTitle, findings.selfStarted, true]]
+        // What the run finds on the nodes as it goes on is on its progress too.
+        .filter(([, , items, asItGoes]) => (RD || (asItGoes && PS)) && items.length > 0)
+        .map(([testId, title, items]) => (
+          <Notice key={testId} title={title} data-testid={testId}>
+            {items.map((x) => <span key={x} className={mono}>{x}</span>)}
+          </Notice>
+        ))}
+      {RD && <OldRecordsRemoved job={job} L={L} testId="ha-job-old-records-removed" />}
+      {RA && (leftovers.backups.length > 0 || leftovers.listeners.length > 0) && (
+        <Notice title={L.endLeftTitle} data-testid="ha-job-end-left">
+          {leftovers.backups.length > 0 && (
+            <span data-testid="ha-job-backup-left">
+              {L.backupLeft}:
+              {leftovers.backups.map((b) => <span key={b} className={mono}>{b}</span>)}
+            </span>
+          )}
+          {leftovers.listeners.length > 0 && (
+            <span data-testid="ha-job-listener-left">
+              {L.listenerLeft}:
+              {leftovers.listeners.map((x) => <span key={x} className={mono}>{x}</span>)}
+            </span>
+          )}
+        </Notice>
+      )}
+      {RA && restartPending.length > 0 && (
+        <Notice title={L.restartPendingTitle} data-testid="ha-job-restart-pending">
+          <span>{L.restartPendingNote}</span>
+          {restartPending.map((x) => (
+            <span key={x.host} data-testid={`ha-job-restart-pending-${x.host}`}>
+              <b className="font-mono">{x.host}</b>: {(Array.isArray(x.reasons) ? x.reasons : []).map((code) => L.restartReason[code] ?? code).join(', ')}
+              {x.detail ? <span className="block text-13 break-all">{x.detail}</span> : null}
+            </span>
+          ))}
+        </Notice>
+      )}
+      {RA && keptPaths.length > 0 && (
+        <Group title={L.keptDbPaths}>
+          {keptPaths.map((path) => <code key={path} className={mono}>{path}</code>)}
+        </Group>
+      )}
+      {REPLICATION_VIEWS.has(view) && <ReplicationChecks checks={job.replication_checks} L={L} />}
+
+      {PS && (
+        <div ref={stepsRef} className={`relative rounded-xl border border-slate-200 dark:border-white/10 ${view === 'steps' ? 'h-44 overflow-auto' : 'overflow-hidden'}`}>
+          <StageSteps steps={steps} groups={L.stageGroups} titles={L.stepTitles} promoting={promoting} states testId="ha-job-steps" />
+        </div>
+      )}
+      {PL && (
+        <pre
+          ref={logRef}
+          className="font-mono text-12 bg-slate-900 text-slate-100 p-3 rounded-xl h-60 overflow-auto whitespace-pre-wrap"
+          data-testid="ha-job-log"
+        >
+          {job.log}
+        </pre>
       )}
 
       {relogOpen && (
@@ -567,47 +636,6 @@ export default function HaJobProgress({
           }}
         />
       )}
-
-      {PS && (
-        <>
-          {view !== 'steps' && <Typography variant="label">{L.steps}</Typography>}
-          {view === 'steps' ? (
-            <div ref={stepsRef} className="relative h-64 overflow-auto rounded border border-slate-200 dark:border-white/10 p-3">
-              <StageSteps steps={steps} groups={L.stageGroups} titles={L.stepTitles} promoting={promoting} states testId="ha-job-steps" />
-            </div>
-          ) : (
-            <StageSteps steps={steps} groups={L.stageGroups} titles={L.stepTitles} promoting={promoting} states testId="ha-job-steps" />
-          )}
-        </>
-      )}
-
-      {RD && Array.isArray(job.unrestored) && job.unrestored.length > 0 && (
-        <div className="flex flex-col gap-1 text-13 p-3 rounded border border-rose-300 bg-rose-50 dark:bg-rose-500/10" data-testid="ha-job-unrestored">
-          <Typography variant="label">{L.unrestored}</Typography>
-          {job.unrestored.map((item) => (
-            <span key={`${item.node}|${item.kind}|${item.path}`} className="font-mono">{item.node} · {item.kind} · {item.path}</span>
-          ))}
-        </div>
-      )}
-      {RS && uncheckedAsk && !live && (
-        <div className={box} data-testid="ha-job-abandon-unchecked">
-          <Checkbox label={L.abandonUncheckedConfirm(uncheckedAsk.join(', '))} checked={uncheckedAgreed} onChange={(e) => setUncheckedAgreed(e.target.checked)} data-testid="ha-job-abandon-unchecked-confirm" />
-          <div>
-            <Button size="sm" variant="secondary" onClick={() => startUndo(uncheckedAsk)} disabled={!uncheckedAgreed || undoing} data-testid="ha-job-abandon-unchecked-go">{L.rollback}</Button>
-          </div>
-        </div>
-      )}
-      {RS && abandonable.length > 0 && (
-        <div className="flex flex-col gap-1 text-13 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10" data-testid="ha-job-abandon">
-          <span className="text-amber-700 dark:text-amber-300">{L.abandonOffer}</span>
-          {abandonable.map((h) => (
-            <div key={h} className="flex items-center gap-3" data-testid={`ha-job-abandon-${h}`}>
-              <b className="font-mono">{h}</b>
-              <Button size="sm" variant="secondary" onClick={() => setAbandonAsk(h)} disabled={undoing} data-testid={`ha-job-abandon-${h}-open`}>{L.abandonButton}</Button>
-            </div>
-          ))}
-        </div>
-      )}
       {abandonAsk && (
         <AbandonNodeModal
           node={abandonAsk}
@@ -617,47 +645,6 @@ export default function HaJobProgress({
           onCancel={() => setAbandonAsk(null)}
           onConfirm={() => { const node = abandonAsk; setAbandonAsk(null); startUndo([node]); }}
         />
-      )}
-      {RD && (abandonedNodes.length > 0 || abandonedItems.length > 0) && (
-        <div className="flex flex-col gap-1 text-13 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10" data-testid="ha-job-abandoned">
-          <Typography variant="label">{L.abandonedTitle(abandonedNodes.join(', '))}</Typography>
-          {abandonedItems.length > 0
-            ? abandonedItems.map((a) => <span key={`${a.node}|${a.kind}|${a.path}`} className="font-mono break-all">{a.node} · {a.kind} · {a.path}</span>)
-            : <span className="text-slate-500">{L.abandonedNone}</span>}
-          {masterHost && abandonedNodes.includes(masterHost) && <span className="text-rose-600 dark:text-rose-300">{L.abandonMasterNote}</span>}
-        </div>
-      )}
-      {RA && restartPending.length > 0 && (
-        <div className="flex flex-col gap-1 text-13 p-3 rounded border border-amber-300 bg-amber-50 dark:bg-amber-500/10" data-testid="ha-job-restart-pending">
-          <Typography variant="label">{L.restartPendingTitle}</Typography>
-          <span className="text-amber-700 dark:text-amber-300">{L.restartPendingNote}</span>
-          {restartPending.map((r) => (
-            <span key={r.host} data-testid={`ha-job-restart-pending-${r.host}`}>
-              <b className="font-mono">{r.host}</b>: {(Array.isArray(r.reasons) ? r.reasons : []).map((code) => L.restartReason[code] ?? code).join(', ')}
-              {r.detail ? <span className="block text-slate-500 break-all">{r.detail}</span> : null}
-            </span>
-          ))}
-        </div>
-      )}
-      {REPLICATION_VIEWS.has(view) && <ReplicationChecks checks={job.replication_checks} L={L} />}
-      {RA && keptPaths.length > 0 && (
-        <div className="flex flex-col gap-1 text-13">
-          <Typography variant="label">{L.keptDbPaths}</Typography>
-          {keptPaths.map((path) => <code key={path} className="font-mono">{path}</code>)}
-        </div>
-      )}
-
-      {PL && (
-        <>
-          {view !== 'log' && <Typography variant="label">{L.log}</Typography>}
-          <pre
-            ref={logRef}
-            className="font-mono text-12 bg-slate-900 text-slate-100 p-3 rounded h-80 overflow-auto whitespace-pre-wrap"
-            data-testid="ha-job-log"
-          >
-            {job.log}
-          </pre>
-        </>
       )}
     </div>
   );
