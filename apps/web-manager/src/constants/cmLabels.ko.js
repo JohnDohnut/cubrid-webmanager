@@ -2012,6 +2012,7 @@ export const CM_KO = {
       user_hosts_in_use: { cause: '노드가 이미 cubrid_hosts.conf로 호스트명을 찾고 있어 모든 노드의 cubrid_hosts.conf에 호스트명을 씁니다.', todo: '조치할 것은 없습니다.' },
       hosts_loopback: { cause: '호스트명의 주소가 loopback(127.x)뿐이라 다른 노드에서 연결할 수 없습니다.', todo: '노드의 실제 주소를 넣은 뒤 다시 시도하세요.' },
       hosts_ip_shared: { cause: '여러 호스트명의 주소가 같습니다.', todo: '호스트명마다 다른 주소를 넣은 뒤 다시 시도하세요.' },
+      no_ssh_config: { cause: '작업에 필요한 노드의 로그인 정보가 없습니다.', todo: '모든 노드의 계정과 비밀번호를 입력한 뒤 다시 시도하세요.' },
       name_lookup_failed: { cause: '노드에서 호스트명의 주소를 조회하지 못했습니다.', todo: '메시지를 확인한 뒤 다시 점검하세요.' },
       peer_not_tried: { cause: '노드의 HA가 아직 꺼져 있어 새 cubrid_hosts.conf로 다른 노드의 호스트명을 확인하지 못했습니다.', todo: '조치할 것은 없습니다. HA를 시작할 때 확인합니다.' },
       port_listener_left: { cause: '노드에서 포트 확인용 프로그램을 종료하지 못했습니다.', todo: '조치할 것은 없습니다. 90초 뒤 저절로 종료됩니다.' },
