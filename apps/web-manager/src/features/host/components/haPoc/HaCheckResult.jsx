@@ -56,19 +56,25 @@ export default function HaCheckResult({ state, errors = NONE, warnings = NONE, n
       {warnings.length > 0 && <State variant="amber" label={labels.warningCount(warnings.length)} />}
     </span>
   );
+  let body = null;
+  if ((done || running) && found) {
+    body = <HaCheckTable errors={errors} warnings={warnings} causes={causes} labels={labels} testId={testId} />;
+  } else if (running) {
+    body = <div className="h-20" />; // room for the spinner
+  } else if (state === 'notRun' && notRun) {
+    body = (
+      <>
+        <span className="font-semibold text-slate-900 dark:text-slate-100" data-testid={`${testId}-reason`}>{notRun.reason}</span>
+        {notRun.items?.length > 0 && <KV rows={notRun.items} labelWidth="90px" />}
+      </>
+    );
+  }
   return (
     <div className="relative" data-testid={testId} data-state={state ?? ''}>
-      <Group title={labels.title} right={badges}>
-        {(done || running) && found && <HaCheckTable errors={errors} warnings={warnings} causes={causes} labels={labels} testId={testId} />}
-        {/* Room for the spinner. */}
-        {running && !found && <div className="h-20" />}
-        {state === 'notRun' && notRun && (
-          <>
-            <span className="font-semibold text-slate-900 dark:text-slate-100" data-testid={`${testId}-reason`}>{notRun.reason}</span>
-            {notRun.items?.length > 0 && <KV rows={notRun.items} labelWidth="90px" />}
-          </>
-        )}
-      </Group>
+      {body ? <Group title={labels.title} right={badges}>{body}</Group> : (
+        // Nothing to show: the title alone, where Group has it, without a box.
+        <div className="flex items-center gap-3 px-5 text-14 font-semibold text-slate-700 dark:text-slate-300" data-testid={`${testId}-title`}>{labels.title}{badges}</div>
+      )}
       <ContentLoadingOverlay show={running} label={runningLabel} testId={`${testId}-running`} />
     </div>
   );

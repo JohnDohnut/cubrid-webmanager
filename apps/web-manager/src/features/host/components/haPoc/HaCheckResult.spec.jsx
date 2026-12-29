@@ -32,7 +32,7 @@ afterEach(async () => {
 });
 const show = (props) => act(async () => root.render(inStore(<HaCheckResult causes={causes} labels={labels} testId="c" {...props} />)));
 const q = (id) => container.querySelector(`[data-testid="${id}"]`);
-const title = () => container.querySelector('legend').textContent;
+const title = () => (q('c-title') ?? container.querySelector('legend')).textContent;
 const cells = (id) => [...q(id).closest('tr').querySelectorAll('td')].map((td) => td.textContent);
 
 describe('HaCheckResult', () => {
@@ -42,6 +42,9 @@ describe('HaCheckResult', () => {
     expect(container.querySelector('table')).toBeNull();
     await show({ state: 'done' });
     expect(title()).toBe(`${labels.title}${labels.passed}`);
+    // The title is all there is: no empty box.
+    expect(container.querySelector('fieldset')).toBeNull();
+    expect(q('c').children).toHaveLength(1);
   });
 
   it('shows the errors, then the warnings, with what NCA says of a code before what the script says', async () => {
