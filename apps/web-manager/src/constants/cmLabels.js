@@ -1698,7 +1698,6 @@ export const CM = {
     transferLimit: 'Transfer limit (MB/s, 0 = no limit)',
     transferLimitInvalid: 'An integer from 0 to 99999',
     planNameRes: (used) => `Host name handling: ${used}`,
-    planNameResChanged: (asked, used) => `${asked} was chosen, but ${used} is used: a node already has use_user_hosts=yes.`,
     hostsTitle: 'Host names and IPs',
     hostsNote: 'The IP each node finds for each host name. Correct an IP, or give one for a name not found, then get the plan again.',
     hostsReadOnly: 'Shown only: with /etc/hosts the job does not write these.',

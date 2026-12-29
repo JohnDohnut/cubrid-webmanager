@@ -122,9 +122,6 @@ export default function PlanView({ plan, W, L, agreed, onAgree, dbaPasswords = {
                 plan.name_resolution_used && [W.nameResTitle, (
                   <span data-testid="ha-plan-name-res">
                     {nameLabel(plan.name_resolution_used)}
-                    {plan.name_resolution && plan.name_resolution !== plan.name_resolution_used && (
-                      <span className="block text-13">{W.planNameResChanged(nameLabel(plan.name_resolution), nameLabel(plan.name_resolution_used))}</span>
-                    )}
                   </span>
                 )],
               ]}
