@@ -782,7 +782,7 @@ export default function HaAddNodesWizard({ hostUid, onRunChange, onStartingRun, 
   // In the window's button row; without one, after the step.
   const inRow = (buttons) => (buttonRow === undefined ? <div className="flex shrink-0 items-start justify-end gap-3">{buttons}</div> : buttonRow && createPortal(buttons, buttonRow));
   const onProgress = shownStep >= STEP_PROGRESS && runJob;
-  const paneScrolls = onProgress && jobViewFills(shownStep === STEP_RESULT ? resultShown : progressShown);
+  const paneScrolls = onProgress && jobViewFills(shownStep === STEP_RESULT ? resultShown : progressShown, runJob);
 
   return (
     <div className="flex h-[760px] max-h-[calc(90vh-176px)] flex-col gap-5">
