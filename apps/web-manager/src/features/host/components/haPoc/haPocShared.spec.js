@@ -51,7 +51,7 @@ it('takes table fields that are not arrays, or hold null entries, as rows withou
   const { rowsOf, warningsBesideTables } = await import('./haPocShared');
   expect(rowsOf({})).toEqual([]);
   expect(rowsOf([null, { a: 1 }, 'x'])).toEqual([{ a: 1 }]);
-  expect(warningsBesideTables({ env_diffs: {}, ha_param_diffs: [null], hosts_table: 'x', archive_check: { databases: null }, warnings: ['w', null] })).toEqual(['w']);
+  expect(warningsBesideTables({ env_diffs: {}, ha_param_diffs: [null], hosts_table: 'x', archive_check: { databases: null }, warnings: ['w', null] })).toEqual([{ message: 'w' }]);
 });
 
 it('names a step by its id in Korean, and keeps CMS\'s title for an id it does not know or in English', async () => {
