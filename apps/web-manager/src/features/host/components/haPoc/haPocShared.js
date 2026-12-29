@@ -407,7 +407,7 @@ export const rowsOf = (value) => (Array.isArray(value) ? value.filter((row) => r
 /**
  * The plan's warning lines without the ones its tables already show (the differences from this
  * server, the master's archive check, the host name problems): CMS writes each of those also as a
- * line, in the form rebuilt here. A line in another form stays.
+ * line, in the form rebuilt here. A line in another form stays. Each as { code, node, message }.
  */
 export const warningsBesideTables = (plan) => {
   const notSet = (v) => v || 'not set';
@@ -417,7 +417,9 @@ export const warningsBesideTables = (plan) => {
     ...rowsOf(plan.archive_check?.databases).filter((a) => a.status === 'warn').map((a) => `${a.db} on ${plan.archive_check.master}: ${a.message}`),
     ...rowsOf(plan.hosts_table).filter((h) => h.problem).map((h) => `${h.name}: ${h.message}`),
   ]);
-  return (Array.isArray(plan.warnings) ? plan.warnings : []).filter((text) => typeof text === 'string' && !shown.has(text));
+  // A CMS without warning_items gives the lines only (warnings).
+  const items = plan.warning_items ?? (Array.isArray(plan.warnings) ? plan.warnings : []).map((message) => ({ message }));
+  return rowsOf(items).filter(({ message }) => typeof message === 'string' && !shown.has(message));
 };
 
 /**

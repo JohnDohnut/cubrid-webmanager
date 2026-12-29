@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import PlanView from './PlanView';
 import { PLAN_SECTIONS, planSectionsOf } from './planSections';
 import { CM } from '../../../../constants/cmLabels';
+import { CM_KO } from '../../../../constants/cmLabels.ko';
 
 let container;
 let root;
@@ -191,7 +192,17 @@ it('leaves out the warning lines its tables already show, and keeps the others',
     'hadb: primary keys not checked (not logged in)',
   ];
   await act(async () => root.render(inStore(<PlanView plan={{ ...hostsPlan, warnings }} W={CM.haAddSlave} L={CM.haSlavePoc} agreed={[]} onAgree={vi.fn()} />)));
-  expect(container.querySelector('[data-testid="ha-plan-warnings"]').textContent).toBe('hadb: primary keys not checked (not logged in)');
+  expect(q('ha-plan-warnings').querySelectorAll('tbody tr')).toHaveLength(1);
+  expect(q('ha-plan-warnings').querySelector('tbody').textContent).toContain('hadb: primary keys not checked (not logged in)');
+
+  // With warning_items: what NCA says of the code, the node and what to do too; the same lines are left out.
+  const codes = ['env_differs', 'ha_param_differs', 'archive_warning', 'name_lookup_failed', 'pk_not_logged_in'];
+  const items = warnings.map((message, i) => ({ code: codes[i], node: 'nodeA', message }));
+  await act(async () => root.render(inStore(<PlanView plan={{ ...hostsPlan, warnings, warning_items: items }} W={CM_KO.haAddSlave} L={CM_KO.haSlavePoc} agreed={[]} onAgree={vi.fn()} />)));
+  const rows = q('ha-plan-warnings').querySelectorAll('tbody tr');
+  expect(rows).toHaveLength(1);
+  const { cause, todo } = CM_KO.haAddSlave.sshCauses.pk_not_logged_in;
+  expect([...rows[0].cells].map((c) => c.textContent)).toEqual(['경고', 'nodeA', `${cause}hadb: primary keys not checked (not logged in)`, todo]);
 });
 
 const fullPlan = {

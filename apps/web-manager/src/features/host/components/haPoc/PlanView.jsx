@@ -4,6 +4,7 @@ import HostsTable from './HostsTable';
 import DiffTable from './DiffTable';
 import FullRestartBox from './FullRestartBox';
 import { DataTable, Group, KV, Notice, Pairs, Pick, State } from './haParts';
+import { HaCheckTable } from './HaCheckResult';
 import { isPromoteStep, oldRecordRows, oldRecordsInUse, rowsOf, warningsBesideTables } from './haPocShared';
 import OldRecords from './OldRecords';
 import HaSubViewTabs from './HaSubViewTabs';
@@ -238,8 +239,8 @@ export default function PlanView({ plan, W, L, agreed, onAgree, dbaPasswords = {
       )}
       {show('checks') && warnings.length > 0 && (
         <Notice title={W.planTabs.checks}>
-          <div className="flex flex-col gap-1" data-testid="ha-plan-warnings">
-            {warnings.map((text) => <span key={text} className="break-words">{text}</span>)}
+          <div data-testid="ha-plan-warnings">
+            <HaCheckTable warnings={warnings} causes={W.sshCauses} labels={W.checkResult} testId="ha-plan-check" />
           </div>
         </Notice>
       )}
