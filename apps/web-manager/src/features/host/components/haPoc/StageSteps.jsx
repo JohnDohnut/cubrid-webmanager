@@ -30,7 +30,7 @@ const ICON = {
   rose: ['error', 'text-rose-600 dark:text-rose-400'],
 };
 const markOf = (state) => {
-  if (state === 'running') return <Spinner size="20px" className="text-amber-500" />;
+  if (state === 'running') return <Spinner size="20px" className="text-amber-600 dark:text-amber-500" />;
   const [icon, ink] = ICON[stateVariant(state)] ?? [state === 'rolled_back' ? 'undo' : 'radio_button_unchecked', 'text-slate-500 dark:text-slate-400'];
   return <Icon name={icon} size="20px" className={ink} />;
 };
