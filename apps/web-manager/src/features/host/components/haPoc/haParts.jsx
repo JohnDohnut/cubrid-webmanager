@@ -77,7 +77,7 @@ export const State = ({ variant = 'slate', label, pulse = false }) => (
 /** Something to look at, to agree to, or that failed. `variant`: warning or danger. The rest goes on its box (data-testid). */
 export const Notice = ({ variant = 'warning', title, children, ...props }) => (
   <div {...props}>
-    <InfoBanner variant={variant} title={title}>
+    <InfoBanner variant={variant} title={title} fill>
       <div className={`flex flex-col gap-2 ${TONE.text}`}>{children}</div>
     </InfoBanner>
   </div>
