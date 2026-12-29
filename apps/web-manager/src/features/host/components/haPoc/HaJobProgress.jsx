@@ -337,8 +337,8 @@ export default function HaJobProgress({
     ? { unrestored: Array.isArray(job.unrestored) ? job.unrestored.length : 0, left: leftStarting.length, warnings: warnings.length }
     : null;
   const lead = PS || RS;
-  // The steps or the log take the height that is left and scroll inside; the window does not.
-  const fills = jobViewFills(view);
+  // A running job's steps or the log take the height that is left and scroll inside; the window does not.
+  const fills = jobViewFills(view, job);
   const given = (v) => v !== undefined && v !== null && v !== '';
   const undoBusyText = undoBusy ?? (notStarted === 'busy' ? { message: notStartedMessage(job) } : null);
   const undoButton = RS && canUndo && !blocked && !stalled && (
@@ -418,7 +418,9 @@ export default function HaJobProgress({
       )}
       {/* Its state cannot be read (host disconnected, CMS restarted, the job gone): what failed, and the ways out. */}
       {PW && live && (job.pollFailures || 0) >= POLL_FAILURE_NOTICE && (
-        <Notice variant="danger" title={L.pollFailing(job.pollFailures, job.pollError)} data-testid="ha-job-poll-failing">
+        <Notice variant="danger" title={L.pollFailing(job.pollFailures)} data-testid="ha-job-poll-failing">
+          {/* Under the title, which the banner would capitalize. */}
+          {job.pollError && <span className="break-words">{job.pollError}</span>}
           <span>{L.pollFailingHint}</span>
           {stopAsked ? (
             <div className="flex flex-col gap-2" data-testid="ha-job-stop-confirm">
@@ -437,7 +439,8 @@ export default function HaJobProgress({
       )}
       {/* An undo that did not start: why, what to do and CMS's words for it (those of another job running, busy: below). */}
       {RS && notStarted && (
-        <Notice variant="danger" title={L.rollbackNotStarted(causes[notStarted]?.cause ?? notStarted)} data-testid="ha-job-rollback-not-started">
+        <Notice variant="danger" title={L.rollbackNotStarted(causes[notStarted]?.cause)} data-testid="ha-job-rollback-not-started">
+          {!causes[notStarted]?.cause && <b className="font-mono">{notStarted}</b>}
           {causes[notStarted]?.todo && <span>{causes[notStarted].todo}</span>}
           {notStarted !== 'busy' && notStartedMessage(job) && <span className="text-13 break-words">{notStartedMessage(job)}</span>}
         </Notice>

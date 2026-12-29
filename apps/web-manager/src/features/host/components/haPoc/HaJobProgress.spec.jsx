@@ -1305,3 +1305,29 @@ it('hands the undo button to the window\'s button row, and nothing when there is
   await show({ ...job, changes: [] });
   expect(row()).toEqual(['view']);
 });
+
+it('scrolls a running job\'s steps inside their box, and shows an ended job\'s steps all', async () => {
+  const { jobViewFills } = await import('./haPocShared');
+  const steps = [{ no: 1, stage: 'S1', id: 'precheck', title: 'Check this server', node: '', db: '', state: 'running' }];
+  const boxClass = async (job_status, state) => {
+    await act(async () => root.render(<HaJobProgress hostUid="h1" job={{ uuid: 'u1', job_status, phase: 'run', steps: [{ ...steps[0], state }], log: '' }} setJob={() => {}} L={CM.haSlavePoc} view="steps" />));
+    return container.querySelector('[data-testid="ha-job-steps"]').closest('.relative').className;
+  };
+  expect(await boxClass('running', 'running')).toContain('overflow-auto');
+  expect(await boxClass('fail', 'failed')).not.toContain('overflow-auto');
+  const [live, over] = [{ uuid: 'u1', job_status: 'running' }, { uuid: 'u1', job_status: 'fail' }];
+  expect([jobViewFills('steps', live), jobViewFills('steps', over), jobViewFills('log', over), jobViewFills('summary', live)]).toEqual([true, false, true, false]);
+});
+
+it('keeps a code NCA has no words for, and what the state could not be read for, out of the notice titles', async () => {
+  const L = CM.haSlavePoc;
+  const show = (job) => act(async () => root.render(<HaJobProgress hostUid="h1" job={{ uuid: 'u1', steps: [], log: '', ...job }} setJob={() => {}} L={L} causes={{}} rollbackNodes={{ newNodes: [], existingNodes: [] }} />));
+  await show({ job_status: 'fail', phase: 'done', rollback_not_started: 'brand_new_code', rollback_not_started_message: 'CMS says why' });
+  const refused = container.querySelector('[data-testid="ha-job-rollback-not-started"]');
+  expect([...refused.querySelectorAll('p')][0].textContent).toBe('The rollback did not start. The job is left as it was.');
+  expect(refused.textContent).toContain('brand_new_codeCMS says why');
+  await show({ job_status: 'running', phase: 'run', pollFailures: 9, pollError: 'no such job: r9' });
+  const failing = container.querySelector('[data-testid="ha-job-poll-failing"]');
+  expect([...failing.querySelectorAll('p')][0].textContent).toBe("The job's state could not be read 9 times in a row.");
+  expect(failing.textContent).toContain('no such job: r9');
+});

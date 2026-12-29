@@ -421,8 +421,11 @@ export const sshNodeMark = (node) => {
   return state === 'confirmed' ? 'ok' : null;
 };
 
-/** A job's view that fills the height it is given and scrolls inside it (the step list, the log): nothing around it scrolls then. */
-export const jobViewFills = (view) => view === 'steps' || view === 'log';
+/**
+ * A job's view that fills the height it is given and scrolls inside it (the log, a running job's step list): nothing
+ * around it scrolls then. An ended job's steps are all shown, and what is around them scrolls.
+ */
+export const jobViewFills = (view, job) => view === 'log' || (view === 'steps' && isJobLive(job));
 
 /** The rows of a table CMS gives: an array, without the entries that are not objects (null and the like). */
 export const rowsOf = (value) => (Array.isArray(value) ? value.filter((row) => row && typeof row === 'object') : []);
