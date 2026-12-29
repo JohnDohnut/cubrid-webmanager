@@ -1916,7 +1916,7 @@ export const CM_KO = {
     planRunning: '계획을 만드는 중',
     planFailed: '계획 실패',
     // ownTodo: the "what to do" line in these words by CMS's code, CMS's own line kept below as its detail.
-    sshLabels: { cause: '원인', todo: '할 일', detail: '상세', ownTodo: true },
+    sshLabels: { cause: '원인', todo: '할 일', detail: '상세', ownTodo: true, notTried: (nodes) => `로그인을 시도하지 않은 노드: ${nodes}` },
     // CMS 오류 코드(v5 목록). CMS가 action을 주면 그것을 할 일로 씀.
     sshCauses: {
       confirm_full_restart: { cause: '전체 재시작을 확인하지 않음', todo: '계획에서 확인한 뒤 다시 실행함' },

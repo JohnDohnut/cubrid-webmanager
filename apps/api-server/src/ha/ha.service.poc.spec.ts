@@ -202,6 +202,9 @@ describe('HaService HA node add POC', () => {
     expect(await service.checkNode('user', 'h1', node('nx1'))).toEqual({ result: 'auth_failed', message: 'nx1: login refused', error_action: 'Check the password', node_checks: checks });
     cmsClient.postAuthenticated.mockResolvedValue(refusal('busy', 'busy: u0', { lock_owner: { uuid: 'u0' } }));
     expect(await service.checkNode('user', 'h1', node('nx1'))).toMatchObject({ busy: true, lock_owner: { uuid: 'u0', hostUid: 'h1' } });
+    // Not tried: CMS's own cause, not the node's line.
+    cmsClient.postAuthenticated.mockResolvedValue(refusal('job_dir_unwritable', 'cannot write lock', { node_checks: [{ node: 'nx1', code: 'not_started', message: 'nx1: not logged in', action: '' }] }, 'Free room'));
+    expect(await service.checkNode('user', 'h1', node('nx1'))).toMatchObject({ result: 'job_dir_unwritable', message: 'cannot write lock', error_action: 'Free room' });
     cmsClient.postAuthenticated.mockResolvedValue(refusal('script_unsafe', 'why'));
     expect(await service.checkNode('user', 'h1', node('nx1'))).toEqual({ refused: true, error: 'script_unsafe', message: 'why', error_action: '' });
   });

@@ -9,7 +9,9 @@ vi.hoisted(() => {
 });
 vi.mock('../../../../api/apiClient', () => ({ default: { defaults: { headers: { common: {} } } } }));
 import SshTargetCard from './SshTargetCard';
+import { NodeLoginFailure } from './SshProblem';
 import { CM } from '../../../../constants/cmLabels';
+import { CM_KO } from '../../../../constants/cmLabels.ko';
 
 let container;
 let root;
@@ -84,4 +86,24 @@ it('says a different CUBRID version per node', async () => {
 it('says the new node\'s replication log folder differs from this host\'s (cases 5, 6)', async () => {
   await render({ result: 'copy_log_path_mismatch', message: 'haxs1: /a/b, this server /c/d' });
   expect(problem().textContent).toBe('haxs1 · Cause: The new node\'s replication log folder differs from this host\'sTo do: Give the new node the same replication log folder as this host, or run this on the masterDetail: haxs1: /a/b, this server /c/d');
+});
+
+const notTried = (name) => ({ node: name, code: 'not_started', message: `${name}: not logged in: ns1 was refused first`, action: '' });
+const renderFailure = (failure, K) => act(async () => root.render(<NodeLoginFailure failure={failure} causes={K.sshCauses} labels={K.sshLabels} title="t" testId="nl" />));
+const textOf = (id) => container.querySelector(`[data-testid="nl${id}"]`)?.textContent;
+
+it.each([
+  ['en', CM.haAddSlave, 'Login not tried: hasl1, harep'],
+  ['ko', CM_KO.haAddSlave, '로그인을 시도하지 않은 노드: hasl1, harep'],
+])('names the nodes CMS did not try apart from the one it refused (%s)', async (_, K, line) => {
+  await renderFailure({ error: 'login_failed', node_checks: [notTried('hasl1'), { node: 'ns1', code: 'auth_failed', message: 'ns1: refused', action: '' }, notTried('harep')] }, K);
+  expect(textOf('-ns1')).toContain(K.sshCauses.auth_failed.cause);
+  expect(textOf('-hasl1')).toBeUndefined();
+  expect(textOf('-not-tried')).toBe(line);
+});
+
+it('shows the cause of the request itself when no node was tried', async () => {
+  await renderFailure({ error: 'job_dir_unwritable', message: 'cannot write the lock', error_action: '', node_checks: [notTried('hasl1')] }, W);
+  expect(textOf('')).toContain(W.sshCauses.job_dir_unwritable.cause);
+  expect(textOf('')).not.toContain(W.sshCauses.not_started.cause);
 });

@@ -30,7 +30,10 @@ export default function SshProblem({ node, code, message, hint, causes, labels, 
  * to do. `failure`: { error, message, error_action, node_checks } (each node check has its own `action`).
  */
 export function NodeLoginFailure({ failure, causes, labels, title, testId }) {
-  const failed = (Array.isArray(failure.node_checks) ? failure.node_checks : []).filter((c) => c.code && c.code !== 'ok');
+  const checks = Array.isArray(failure.node_checks) ? failure.node_checks : [];
+  // not_started: CMS stopped before it logged in to that node, so the cause is another node's or the request's own.
+  const notTried = checks.filter((c) => c.code === 'not_started').map((c) => c.node);
+  const failed = checks.filter((c) => c.code && c.code !== 'ok' && c.code !== 'not_started');
   return (
     <div className="flex flex-col gap-2 p-3 rounded border border-rose-300 bg-rose-50 dark:bg-rose-500/10" data-testid={testId}>
       <span className="text-13 font-medium text-rose-600 dark:text-rose-300">{title}</span>
@@ -39,6 +42,7 @@ export function NodeLoginFailure({ failure, causes, labels, title, testId }) {
           <SshProblem key={c.node} node={c.node} code={c.code} message={c.message} hint={c.action} causes={causes} labels={labels} testId={`${testId}-${c.node}`} />
         ))
         : <SshProblem code={failure.error} message={failure.message} hint={failure.error_action} causes={causes} labels={labels} />}
+      {notTried.length > 0 && <span className="text-13" data-testid={`${testId}-not-tried`}>{labels.notTried(notTried.join(', '))}</span>}
     </div>
   );
 }

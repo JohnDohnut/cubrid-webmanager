@@ -334,8 +334,9 @@ export class HaService extends BaseService {
       }
     }) as Record<string, unknown>;
     if (!res.login_failed && !(res.refused && keys.hostkey_sha256)) return res;
-    // CMS's own code only says a login failed (login_failed): why is on the node's line.
-    const failed = (res.node_checks as { code?: string; message?: string; action?: string }[] | undefined)?.find((c) => c?.code && c.code !== 'ok');
+    // CMS's own code only says a login failed (login_failed): why is on the node's line. A node it did not try
+    // (not_started) does not say why: CMS's own code does.
+    const failed = (res.node_checks as { code?: string; message?: string; action?: string }[] | undefined)?.find((c) => c?.code && c.code !== 'ok' && c.code !== 'not_started');
     return {
       result: failed?.code ?? res.error,
       message: failed?.message ?? res.message,
