@@ -14,40 +14,6 @@ export class HeartbeatListDto {
   dbmodeall: string;
 }
 
-/**
- * POC (HA slave add, run on the master): ssh connection check from this host
- * (the master) to the new slave or a replica (CMS ha_task, action check_ssh). The
- * password goes only into the request with the host key the user
- * confirmed; it is not saved, and the log hides it (its key contains "pass").
- */
-export class HaSshCheckDto {
-  @IsString()
-  @IsNotEmpty()
-  host: string;
-
-  @IsInt()
-  @Min(1)
-  @Max(65535)
-  sshPort: number;
-
-  @IsString()
-  @IsNotEmpty()
-  osUser: string;
-
-  @IsOptional()
-  @IsString()
-  osPassword?: string;
-
-  @IsOptional()
-  @IsString()
-  hostKeyFingerprint?: string;
-
-  /** The node's IPv4 address: CMS logs in to it there (and checks its host key there); its name stays `host`. */
-  @IsOptional()
-  @IsIP('4')
-  ip?: string;
-}
-
 /** POC: one node reached over ssh (a new node or an existing one), checked with its confirmed host key. */
 export class HaSshNodeDto {
   @IsString()
@@ -83,6 +49,73 @@ export class HaNewNodeDto extends HaSshNodeDto {
   role: 'slave' | 'replica';
 }
 
+/**
+ * POC (HA node add): the check of one node (CMS ha_task, action check_node): one to add with its role, an existing one
+ * without. The first call has no key and no password and gets the node's host key; the next one has the key the user
+ * confirmed and the password, which is not saved and which the log hides (its key contains "pass").
+ */
+export class HaCheckNodeDto {
+  @IsString()
+  @IsNotEmpty()
+  host: string;
+
+  @IsInt()
+  @Min(1)
+  @Max(65535)
+  sshPort: number;
+
+  @IsString()
+  @IsNotEmpty()
+  osUser: string;
+
+  @IsOptional()
+  @IsString()
+  osPassword?: string;
+
+  @IsOptional()
+  @IsString()
+  hostKeyFingerprint?: string;
+
+  /** The node's IPv4 address: CMS logs in to it there (and checks its host key there); its name stays `host`. */
+  @IsOptional()
+  @IsIP('4')
+  ip?: string;
+
+  @IsOptional()
+  @IsIn(['slave', 'replica'])
+  role?: 'slave' | 'replica';
+
+  /** Single host only: the databases to put in HA. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(64)
+  @IsString({ each: true })
+  @IsNotEmpty({ each: true })
+  dbNames?: string[];
+}
+
+/** POC (HA node add): the check of this host (CMS ha_task, action check_server); it needs no node's login. */
+export class HaCheckServerDto {
+  /** Single host only: the databases to put in HA. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(64)
+  @IsString({ each: true })
+  @IsNotEmpty({ each: true })
+  dbNames?: string[];
+
+  /**
+   * The databases to look for tables without a primary key in (HA does not replicate them). The server adds the
+   * login of each one the user is logged in to now; never a saved login alone.
+   */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(64)
+  @IsString({ each: true })
+  @IsNotEmpty({ each: true })
+  checkDbNames?: string[];
+}
+
 /** POC (HA node add): a host name and the IPv4 address the nodes are to find for it (cubrid_hosts.conf). */
 export class HaHostsEntryDto {
   @IsString()
@@ -94,16 +127,10 @@ export class HaHostsEntryDto {
 }
 
 /**
- * POC (HA node add, CMS ha_task job add_nodes): new slaves and replicas for this
- * host's HA group in one job. `plan` checks every node and returns what run
- * would do, changing nothing; `run` does it. A single (non-HA) host is first
- * promoted to an HA master with `dbNames`. The restart confirmations go only
- * with run (the ones the plan asked for).
+ * POC (HA node add): the nodes and options of a node add, for the check of the options (CMS ha_task, action
+ * check_options). A single (non-HA) host is first promoted to an HA master with `dbNames`.
  */
-export class HaAddNodesDto {
-  @IsIn(['plan', 'run'])
-  action: 'plan' | 'run';
-
+export class HaCheckOptionsDto {
   @IsArray()
   @ArrayNotEmpty()
   @ArrayMaxSize(32)
@@ -128,6 +155,56 @@ export class HaAddNodesDto {
 
   @IsOptional()
   @IsBoolean()
+  rollbackConvert?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  startHa?: boolean;
+
+  /**
+   * cubrid_hosts: the job writes cubrid_hosts.conf on every node, for them to find each other by host name.
+   * Without it the script keeps the way the group has now.
+   */
+  @IsOptional()
+  @IsIn(['cubrid_hosts'])
+  nameResolution?: 'cubrid_hosts';
+
+  /** The addresses the user gave or corrected in the plan's host name table. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(256)
+  @ValidateNested({ each: true })
+  @Type(() => HaHostsEntryDto)
+  hostsEntries?: HaHostsEntryDto[];
+
+  /** On a failure or cancel the run undoes what it changed (off: it stops there and reports); the plan says what that does. */
+  @IsOptional()
+  @IsBoolean()
+  autoRollback?: boolean;
+
+  /** Whether the nodes the job sets up get heartbeat in cubrid.conf [service] service= (CMS's default: yes). */
+  @IsOptional()
+  @IsBoolean()
+  serviceHeartbeat?: boolean;
+
+  /** MB per second for each backup sent to a new node; 0: no limit. Without it CMS's default applies. */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(99999)
+  transferLimitMbPerSec?: number;
+}
+
+/**
+ * POC (HA node add): new slaves and replicas for this host's HA group in one job. `plan` checks every node and returns
+ * what run would do, changing nothing; `run` does it. The confirmations go only with run (the ones the plan asked for).
+ */
+export class HaAddNodesDto extends HaCheckOptionsDto {
+  @IsIn(['plan', 'run'])
+  action: 'plan' | 'run';
+
+  @IsOptional()
+  @IsBoolean()
   confirmMasterRestart?: boolean;
 
   @IsOptional()
@@ -138,30 +215,6 @@ export class HaAddNodesDto {
   @IsBoolean()
   confirmNewNodeDbRestart?: boolean;
 
-  @IsOptional()
-  @IsBoolean()
-  rollbackConvert?: boolean;
-
-  @IsOptional()
-  @IsBoolean()
-  startHa?: boolean;
-
-  /**
-   * How the nodes find each other's addresses by host name: cubrid_hosts (the job writes
-   * cubrid_hosts.conf on every node; CMS's default) or os_hosts (the OS: /etc/hosts or DNS, set up by the user).
-   */
-  @IsOptional()
-  @IsIn(['cubrid_hosts', 'os_hosts'])
-  nameResolution?: 'cubrid_hosts' | 'os_hosts';
-
-  /** The addresses the user gave or corrected in the plan's host name table. */
-  @IsOptional()
-  @IsArray()
-  @ArrayMaxSize(256)
-  @ValidateNested({ each: true })
-  @Type(() => HaHostsEntryDto)
-  hostsEntries?: HaHostsEntryDto[];
-
   /**
    * Adding to a running group with new host names restarts every node (stop, then start from the old master).
    * run only: the user agreed to that now.
@@ -169,11 +222,6 @@ export class HaAddNodesDto {
   @IsOptional()
   @IsBoolean()
   confirmFullRestart?: boolean;
-
-  /** On a failure or cancel the run undoes what it changed (off: it stops there and reports); the plan says what that does. */
-  @IsOptional()
-  @IsBoolean()
-  autoRollback?: boolean;
 
   /**
    * run only: remove what an earlier node of a name being added left on the nodes (the plan's old_records, agreed),
@@ -190,18 +238,6 @@ export class HaAddNodesDto {
   @ValidateNested({ each: true })
   @Type(() => HaDbaPasswordDto)
   dbaPasswords?: HaDbaPasswordDto[];
-
-  /** Whether the nodes the job sets up get heartbeat in cubrid.conf [service] service= (CMS's default: yes). */
-  @IsOptional()
-  @IsBoolean()
-  serviceHeartbeat?: boolean;
-
-  /** MB per second for each backup sent to a new node; 0: no limit. Without it CMS's default applies. */
-  @IsOptional()
-  @IsInt()
-  @Min(0)
-  @Max(99999)
-  transferLimitMbPerSec?: number;
 
   /**
    * plan only: the databases to look for tables without a primary key in
