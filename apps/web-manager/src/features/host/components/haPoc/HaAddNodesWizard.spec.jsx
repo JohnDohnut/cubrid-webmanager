@@ -1142,7 +1142,8 @@ it('keeps a resumed run whose state cannot be read, says so after a few tries, a
     expect(container.querySelector('[data-testid="ha-job-poll-failing"]')).toBeNull();
     for (let i = 0; i < 4; i += 1) await act(async () => { await vi.advanceTimersByTimeAsync(1100); });
     const notice = container.querySelector('[data-testid="ha-job-poll-failing"]');
-    expect(notice.textContent).toContain("The job's state could not be read 5 times in a row: no such job: r9");
+    expect(notice.textContent).toContain("The job's state could not be read 5 times in a row.");
+    expect(notice.textContent).toContain('no such job: r9');
     await click([...notice.querySelectorAll('button')].find((b) => b.textContent === 'Stop watching'));
     // Asked first: it may still run; kept watching when the user says so.
     expect(notice.querySelector('[data-testid="ha-job-stop-confirm"]').textContent).toContain('The job may still be running. Stop watching it here?');
@@ -1253,6 +1254,74 @@ it('drops a connection check\'s answer when the node\'s inputs changed meanwhile
   expect(r.textContent).not.toContain('SHA256:ns1');
   expect(check.disabled).toBe(false);
   expect(tid('ha-wizard-prev').disabled).toBe(false);
+});
+
+it('does not take a node as confirmed when its check gave no result, and keeps its key to confirm again', async () => {
+  mocks.heartbeat.mockResolvedValue(heartbeat('master'));
+  mocks.check.mockImplementation(okCheck);
+  await render(one);
+  await click(nextButton());
+  await fillNewNode(1, 'ns1');
+  await click(tid('ha-new-node-1-ssh-check'));
+  // Logged in and the node's check started, but its state could not be read.
+  mocks.follow.mockResolvedValueOnce({ notRun: { message: 'timeout of 30000ms exceeded' } });
+  await click(tid('ha-new-node-1-ssh-accept-key'));
+  expect(tid('ha-new-node-1-ssh-result').getAttribute('data-result')).toBe('');
+  expect(tid('ha-new-node-1-ssh-result').textContent).toBe('Unable to confirm');
+  expect(tid('ha-new-node-1-ssh-problem')).toBeNull();
+  expect(tid('ha-new-node-1-ssh-checks').getAttribute('data-state')).toBe('notRun');
+  expect(tid('ha-new-node-1-ssh-checks-reason').textContent).toBe('timeout of 30000ms exceeded');
+  expect(tid('ha-new-node-1-ssh-accept-key').checked).toBe(false);
+  expect(tid('ha-new-nodes-item-1').getAttribute('data-state')).toBe('todo');
+  expect(nextButton().disabled).toBe(true);
+  // Confirmed again: the same key, and this time the check's result.
+  await click(tid('ha-new-node-1-ssh-accept-key'));
+  expect(mocks.check.mock.calls.at(-1)[1]).toMatchObject({ osPassword: 'pw', hostKeyFingerprint: 'SHA256:ns1' });
+  expect(tid('ha-new-node-1-ssh-result').getAttribute('data-result')).toBe('ok');
+  expect(nextButton().disabled).toBe(false);
+
+  // A first round CMS refuses (another job runs): no result either, and no failure of the login.
+  mocks.check.mockResolvedValueOnce({ busy: true, error: 'busy', message: 'busy', lock_owner: { uuid: 'o1', job: 'add_nodes', action: 'run', status: 'running' } });
+  await click(tid('ha-new-node-1-ssh-check'));
+  expect(tid('ha-new-node-1-ssh-result').textContent).toBe('Unable to confirm');
+  expect(tid('ha-new-node-1-ssh-problem')).toBeNull();
+  expect(tid('ha-new-node-1-ssh-checks-reason').textContent).toBe('Another HA job is running on this host');
+});
+
+it('asks no further node once the window is closed during a check of every node', async () => {
+  mocks.heartbeat.mockResolvedValue(heartbeat('master'));
+  let answer;
+  mocks.check.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+  await render(one);
+  await click(nextButton());
+  await fillNewNode(1, 'ns1');
+  await click(tid('ha-new-node-add'));
+  await fillNewNode(2, 'ns2');
+  await click(tid('ha-new-nodes-item-bulk'));
+  await click(tid('ha-bulk-new-check'));
+  expect(mocks.check).toHaveBeenCalledTimes(1);
+  await remount();
+  await act(async () => answer({ result: 'hostkey_unknown', hostkey_sha256: 'SHA256:ns1' }));
+  expect(mocks.check).toHaveBeenCalledTimes(1);
+});
+
+it('asks for no way once the script itself takes the one picked, without checking the options again', async () => {
+  mocks.checkOptions.mockImplementation(async (_h, body) => ({ uuid: body.nameResolution ? 'options-hosts' : 'options' }));
+  // The answer to the check with cubrid_hosts.conf asked for: the script now takes it by itself.
+  reports['options-hosts'] = passed({ name_resolution: 'cubrid_hosts', name_resolution_auto: 'cubrid_hosts', full_restart: true });
+  await toSummary(haDb);
+  await click(button('Previous'));
+  await click(tid('ha-name-resolution-cubrid_hosts').querySelector('input'));
+  expect(mocks.checkOptions).toHaveBeenCalledTimes(2);
+  expect(tid('ha-name-resolution').getAttribute('data-picked')).toBe('cubrid_hosts');
+  expect(tid('ha-options-checks').getAttribute('data-state')).toBe('done');
+  await click(nextButton());
+  await click(button('Previous'));
+  expect(mocks.checkOptions).toHaveBeenCalledTimes(2);
+  await click(nextButton());
+  mocks.start.mockResolvedValueOnce({ refused: true, error: 'x' });
+  await click(tid('ha-wizard-get-plan'));
+  expect(mocks.start.mock.calls[0][1]).not.toHaveProperty('nameResolution');
 });
 
 it('checks the options with the way picked for the host names, takes the IPs for its table, and sends them with the plan and the run', async () => {
@@ -1433,6 +1502,16 @@ it('sends the service heartbeat choice, and runs the full restart the plan asks 
     // Agreed with the other agreements, beside what it restarts.
     await click(tid('ha-full-restart-confirm'));
     expect(button('Start').disabled).toBe(false);
+    // Back on the options they are checked with the heartbeat choice made after their first check.
+    const optionsAndBack = async () => {
+      for (let i = 0; i < 3; i += 1) await click(tid('ha-wizard-prev'));
+      expect(current()).toBe('options');
+      for (let i = 0; i < 3; i += 1) await click(nextButton());
+      expect(current()).toBe('agree');
+    };
+    await optionsAndBack();
+    const checked = mocks.checkOptions.mock.calls.length;
+    expect(checked).toBe(2);
     // The automatic undo: off at first; on, what an undo stops (the group again) and what is not undone, with CMS's reasons.
     const auto = () => container.querySelector('[data-testid="ha-auto-rollback"]');
     expect(auto().querySelector('input').checked).toBe(false);
@@ -1449,6 +1528,10 @@ it('sends the service heartbeat choice, and runs the full restart the plan asks 
       .toBe('The job folder on this host cannot be written: nothing is undone until there is room againthe job folder cannot be written');
     expect(auto().querySelector('[data-testid="ha-auto-rollback-not-undone-changed_after_job"]').textContent)
       .toBe('Files the job changed were changed again after it: undone only when you agree to undo over thema file was changed again');
+
+    // The undo is not part of what the options' check is asked with: back on the options nothing is checked again.
+    await optionsAndBack();
+    expect(mocks.checkOptions).toHaveBeenCalledTimes(checked);
 
     // No choice to leave it for later: the run takes the agreed restart.
     expect(container.querySelector('[data-testid="ha-full-restart-later"]')).toBeNull();

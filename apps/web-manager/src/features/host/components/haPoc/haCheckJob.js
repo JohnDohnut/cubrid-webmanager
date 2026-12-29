@@ -7,8 +7,11 @@ import { causeOnlyText } from './haPocShared';
 const POLL_MS = 1000;
 const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
-/** Why a check gave no result, from the answer that says so (a refused start, or a job that ended without one). */
-const notRunOf = (res) => ({ error: res?.error, message: res?.message, error_action: res?.error_action, lock_owner: res?.lock_owner });
+/**
+ * Why a check gave no result, from the answer that says so: a refused start, or a job that ended without one (also
+ * with a result file that could not be read: check_error).
+ */
+const notRunOf = (res) => ({ error: res?.error, message: res?.message ?? res?.check_error, error_action: res?.error_action, lock_owner: res?.lock_owner });
 
 /**
  * A check followed from its start answer `res` to its end: { report } (check.json: result, errors, warnings, info),

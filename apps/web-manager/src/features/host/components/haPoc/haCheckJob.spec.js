@@ -42,6 +42,12 @@ it('says why a check gave no result: not started, ended without a report, or its
   await vi.advanceTimersByTimeAsync(1000);
   expect(await out).toEqual({ notRun: { error: 'ssh_failed', message: 'no route', error_action: 'check the network', lock_owner: undefined } });
 
+  // A result file that is there but cannot be read: said as the cause.
+  mocks.status.mockResolvedValueOnce({ uuid: 'c3', job_status: 'fail', check_error: 'the check.json file cannot be parsed' });
+  out = followCheck('h1', { uuid: 'c3' }, () => false);
+  await vi.advanceTimersByTimeAsync(1000);
+  expect((await out).notRun.message).toBe('the check.json file cannot be parsed');
+
   mocks.status.mockReset();
   mocks.status.mockRejectedValue(new Error('Network Error'));
   out = followCheck('h1', { uuid: 'c2' }, () => false);

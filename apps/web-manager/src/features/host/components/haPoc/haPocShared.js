@@ -408,11 +408,13 @@ export const isSshConfirmed = (node) => node.accepted
 // A login's results that are not a failure: done, or the key to confirm (the first round).
 const NOT_A_PROBLEM = new Set(['ok', 'hostkey_unknown']);
 
+/** A connection check that failed: the request itself, or a result that is a failure. One without a result did not. */
+export const sshCheckFailed = (check) => Boolean(check?.error || (check?.result && !NOT_A_PROBLEM.has(check.result)));
+
 /** Where a node's login stands: confirmed (key accepted, logged in), failed (the last check), or still to do. */
 export const sshNodeState = (node) => {
   if (isSshConfirmed(node)) return 'confirmed';
-  if (node.check?.error || (node.check?.result && !NOT_A_PROBLEM.has(node.check.result))) return 'failed';
-  return 'todo';
+  return sshCheckFailed(node.check) ? 'failed' : 'todo';
 };
 /** What a node's tab is marked with: an error (its login failed, or its check found errors), all well, or nothing yet. */
 export const sshNodeMark = (node) => {

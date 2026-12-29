@@ -2297,6 +2297,7 @@ export const CM_KO = {
     sshStateConfirmed: '확인됨',
     sshStateTodo: '확인 전',
     sshStateFailed: '실패',
+    sshStateUnknown: '확인 불가',
     keptDbPaths: '새 노드에 옮겨 보관한 기존 DB 폴더',
   },
   brokerConfiguration: '브로커 설정',

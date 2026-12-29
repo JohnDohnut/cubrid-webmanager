@@ -369,8 +369,10 @@ export default function HaAddNodesWizard({ hostUid, onRunChange, onStartingRun, 
     [STEP_OPTIONS]: transferLimitOk(options.transferLimit) && hosts.invalid.length === 0,
   };
   const request = { single: !isHaDb, dbNames: promo.haDatabases, checkDbNames: targetDbs, newNodes, peers, options, hostsEntries: hosts.entries };
-  // What a plan is asked with, apart from the automatic undo (chosen after the plan, and sent with the run).
-  const planSignature = JSON.stringify(buildAddNodesRequest({ ...request, options: { ...options, autoRollback: false } }));
+  // What a plan or the options' check is asked with, apart from the automatic undo (chosen after the plan, and sent
+  // with the run): `opts` are the options.
+  const askedWith = (opts) => ({ ...request, options: { ...opts, autoRollback: false } });
+  const planSignature = JSON.stringify(buildAddNodesRequest(askedWith(options)));
   // The plan no longer says what the job would do once what it was asked with has changed: dropped, with what was
   // agreed on it. The checks of the steps before stay.
   if (planJob && !isJobLive(planJob) && plannedWith !== planSignature) {
@@ -399,7 +401,8 @@ export default function HaAddNodesWizard({ hostUid, onRunChange, onStartingRun, 
   const hostCheckShown = hostCheck && (isHaDb || hostCheck.running || hostCheck.sig === hostCheckSig) ? hostCheck : null;
   // The options' check, with every node given: by itself on coming to the step with something changed since.
   const optionsBody = jobBody(request);
-  const optionsSig = JSON.stringify(optionsBody);
+  const optionsSigOf = (opts) => JSON.stringify(jobBody(askedWith(opts)));
+  const optionsSig = optionsSigOf(options);
   const checkOptions = () => runCheck(setOptionsCheck, () => hostApi.haAddNodesCheckOptions(hostUid, optionsBody), optionsSig);
   const checkOptionsRef = useLatestRef({ run: checkOptions, due: stepOk[STEP_OPTIONS] && optionsCheck?.sig !== optionsSig && !optionsCheck?.running });
   // Another way picked for the host names is checked at once: what it decides and its host name table follow it.
@@ -416,6 +419,13 @@ export default function HaAddNodesWizard({ hostUid, onRunChange, onStartingRun, 
     fullRestart: optionsInfo.full_restart === true,
     locked: Boolean(optionsCheck?.running) || !optionsInfo.name_resolution_auto,
   };
+  // The way asked for became the script's own (other nodes): nothing is asked for any more. The check just made
+  // says the same without it, and stands.
+  if (options.nameResolution && options.nameResolution === nameRes.auto && optionsCheck.sig === optionsSig && !optionsCheck.running) {
+    const unasked = { ...options, nameResolution: null };
+    setOptions(unasked);
+    setOptionsCheck({ ...optionsCheck, sig: optionsSigOf(unasked) });
+  }
   const pickNameRes = (key) => {
     setOptions((prev) => ({ ...prev, nameResolution: key === 'cubrid_hosts' && nameRes.auto !== 'cubrid_hosts' ? 'cubrid_hosts' : null }));
     // The IPs typed were for the other way's table.
@@ -428,6 +438,8 @@ export default function HaAddNodesWizard({ hostUid, onRunChange, onStartingRun, 
    * An answer that comes after the node's inputs changed is of another node or account, and is dropped.
    */
   const checkNode = (setNodes, isNew) => async (node, withKey = false) => {
+    // The window is gone (the rest of a check of every node): nothing more is asked.
+    if (!alive.current) return;
     const asked = node.ssh;
     const patch = (change) => setNodes((prev) => prev.map((n) => {
       if (n.id !== node.id) return n;
@@ -447,9 +459,14 @@ export default function HaAddNodesWizard({ hostUid, onRunChange, onStartingRun, 
       } else {
         const out = await followCheck(hostUid, res, () => !alive.current);
         if (!out) return;
-        check = res?.uuid
-          ? { result: 'ok', hostkey_type: res.hostkey_type ?? node.check?.hostkey_type, hostkey_sha256: res.hostkey_sha256 ?? node.check?.hostkey_sha256, ...out }
-          : out;
+        // Logged in and checked only with the check's result: without one (refused, its state not read) the node is
+        // not confirmed, and its key stays to confirm again.
+        check = {
+          hostkey_type: res?.hostkey_type ?? node.check?.hostkey_type,
+          hostkey_sha256: res?.hostkey_sha256 ?? node.check?.hostkey_sha256,
+          ...out,
+          ...(out.report ? { result: 'ok' } : {}),
+        };
       }
     } catch (err) {
       check = { error: errorText(err) };

@@ -1,15 +1,12 @@
 import React from 'react';
 import { Input } from '../../../../components/ds/forms/Input';
 import { Button } from '../../../../components/ds/foundation/Button';
-import { isIpv4 } from './haPocShared';
+import { isIpv4, sshCheckFailed } from './haPocShared';
 import { checkShown, notRunShown } from './haCheckJob';
 import { Group, Pick, State } from './haParts';
 import { Cover, ReadField, TipLabel } from './wizardParts';
 import HaCheckResult from './HaCheckResult';
 import SshProblem from './SshProblem';
-
-// A login's results that are not a failure: done, or the key to confirm (the first round).
-const NOT_A_PROBLEM = new Set(['ok', 'hostkey_unknown']);
 
 /**
  * One node reached over ssh: what is typed for it (one row), what its connection check answered, and what the
@@ -39,7 +36,9 @@ export default function SshTargetCard({ node, onChange, onCheck, onAccept, locke
   const filled = node.ssh.host.trim() && node.ssh.osUser.trim() && !ipBad;
   const info = check?.report?.info ?? {};
   const result = check?.error ? 'error' : check?.result ?? '';
-  const failed = Boolean(check) && (Boolean(check.error) || !NOT_A_PROBLEM.has(check.result));
+  const failed = sshCheckFailed(check);
+  // Logged in, the key still to confirm, or no result (the check refused, or its state not read: why is said below).
+  const stateLabel = failed ? L.sshStateFailed : check?.result === 'ok' ? L.sshStateConfirmed : check?.result ? L.sshStateTodo : L.sshStateUnknown;
   const input = (key, more) => (
     <Input
       label={labels[key]}
@@ -65,7 +64,7 @@ export default function SshTargetCard({ node, onChange, onCheck, onAccept, locke
       </Group>
       <Group
         title={W.loginResultTitle}
-        right={check && <span data-testid={part('result')} data-result={result}><State variant={failed ? 'rose' : check.result === 'ok' ? 'emerald' : 'slate'} label={failed ? L.sshStateFailed : check.result === 'ok' ? L.sshStateConfirmed : L.sshStateTodo} /></span>}
+        right={check && <span data-testid={part('result')} data-result={result}><State variant={failed ? 'rose' : check.result === 'ok' ? 'emerald' : 'slate'} label={stateLabel} /></span>}
       >
         {check?.error && <span className="break-words text-rose-600 dark:text-rose-400">{check.error}</span>}
         {failed && !check.error && (

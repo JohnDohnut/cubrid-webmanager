@@ -2193,6 +2193,7 @@ export const CM = {
     sshStateConfirmed: 'Confirmed',
     sshStateTodo: 'Not confirmed',
     sshStateFailed: 'Failed',
+    sshStateUnknown: 'Unable to confirm',
     keptDbPaths: 'Old database folders moved aside on the new nodes',
   },
   brokerConfiguration: 'Broker Configuration',
