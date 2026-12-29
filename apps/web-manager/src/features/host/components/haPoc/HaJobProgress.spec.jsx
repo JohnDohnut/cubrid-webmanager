@@ -62,6 +62,51 @@ it('names the node and database of each step, and lists what could not be undone
     .toBe('Not undone (check these by hand)NodeItemPathsnodeS1config/home/cubrid/CUBRID/conf/cubrid_ha.conf');
 });
 
+it('counts to the plan\'s steps from the start, hides the count of a single step, and never takes the bar back', async () => {
+  const listOf = (n) => Array.from({ length: n }, (_, i) => ({ no: i + 1, stage: 'S1', id: `s${i}`, title: `s${i}`, node: '', db: '', state: 'pending' }));
+  const at = (no, count, more = {}) => ({ uuid: 'u1', job_status: 'running', phase: 'run', step_no: no, step_count: count, steps: listOf(count), log: '', ...more });
+  const show = (job) => act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM.haSlavePoc} />));
+  const label = () => container.querySelector('[data-testid="ha-job-step-of"]')?.textContent;
+  const bar = () => {
+    const el = container.querySelector('[role="progressbar"]');
+    return el && Number(el.getAttribute('aria-valuenow')) / Number(el.getAttribute('aria-valuemax'));
+  };
+  // With the plan's count: the same total while CMS's list grows.
+  const plannedSteps = 32;
+  await show(at(1, 1, { plannedSteps }));
+  expect(label()).toBe('Step 1 / 32');
+  expect(bar()).toBe(1 / 32);
+  await show(at(7, 26, { plannedSteps }));
+  expect(label()).toBe('Step 7 / 32');
+  await show(at(8, 32, { plannedSteps }));
+  expect(label()).toBe('Step 8 / 32');
+  expect(bar()).toBe(8 / 32);
+  await show(at(9, 32, { plannedSteps, job_status: 'success' }));
+  expect(label()).toBe('Step 32 / 32');
+  // Without a plan: nothing for one step, then CMS's count; the bar stays where it was while the steps grow.
+  const other = { uuid: 'u2' };
+  await show(at(1, 1, other));
+  expect(label()).toBeUndefined();
+  expect(bar()).toBeNull();
+  await show(at(7, 26, other));
+  expect(label()).toBe('Step 7 / 26');
+  expect(bar()).toBe(7 / 26);
+  let before = bar();
+  for (const no of [7, 8, 9, 10]) {
+    await show(at(no, 32, other));
+    expect(label()).toBe(`Step ${no} / 32`);
+    expect(bar()).toBeGreaterThanOrEqual(before);
+    before = bar();
+  }
+  expect(before).toBe(10 / 32);
+  // An undo after it, on an earlier step.
+  await show(at(8, 32, { ...other, phase: 'rollback' }));
+  expect(bar()).toBe(10 / 32);
+  // Another job starts on its own.
+  await show(at(2, 32, { uuid: 'u3' }));
+  expect(bar()).toBe(2 / 32);
+});
+
 it('says a started run this server could not keep will not be in the job list once closed', async () => {
   const job = { uuid: 'u1', job_status: 'running', phase: 'run', steps: [], log: '', registryError: 'ENOSPC: no space left on device' };
   await act(async () => root.render(<HaJobProgress hostUid="h1" job={job} setJob={() => {}} L={CM_KO.haSlavePoc} />));

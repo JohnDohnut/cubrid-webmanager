@@ -47,8 +47,19 @@ export const JOB_GONE = 'gone';
 export const isJobGone = (job) => job?.job_status === JOB_GONE;
 
 // What this screen keeps on a job itself (CMS never gives these): the log read so far and where it ends, the poll's
-// failures and its own errors; the steps until an answer has them again.
-const OWN_JOB_FIELDS = ['uuid', 'log', 'offset', 'steps', 'pollFailures', 'pollError', 'requestError', 'registryError'];
+// failures and its own errors; the steps until an answer has them again; plannedSteps, how many steps the plan it was
+// started from has.
+const OWN_JOB_FIELDS = ['uuid', 'log', 'offset', 'steps', 'pollFailures', 'pollError', 'requestError', 'registryError', 'plannedSteps'];
+/**
+ * How many steps a job counts to, or null when that is not known yet. CMS's own list grows while the job runs (the
+ * first check alone, then all the steps, then those of a full restart): the plan's count stands from the start of a
+ * run started here (plannedSteps). Without it, a list of one step is not a count. A run that succeeded did CMS's list.
+ */
+export const stepTotal = (job) => {
+  const listed = Number(job?.step_count) || (Array.isArray(job?.steps) ? job.steps.length : 0);
+  const total = job?.job_status === 'success' ? listed : Math.max(listed, Number(job?.plannedSteps) || 0);
+  return total > 1 ? total : null;
+};
 /**
  * The job with a CMS answer taken in place of the last one: every CMS field comes from `res` only, since CMS leaves a
  * field out once it no longer holds (waiting_for after the wait, rollback_not_started after a

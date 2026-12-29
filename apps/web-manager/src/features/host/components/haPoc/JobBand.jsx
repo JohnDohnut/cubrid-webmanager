@@ -1,4 +1,4 @@
-import React, { Fragment } from 'react';
+import React, { Fragment, useState } from 'react';
 import { ProgressBar } from '../../../../components/ds/feedback/ProgressBar';
 import { Icon } from '../../../../components/ds/foundation/Icon';
 import { Spinner } from '../../../../components/ds/foundation/Spinner';
@@ -14,11 +14,26 @@ const INK = 'text-slate-900 dark:text-slate-100';
 const SOFT = 'text-slate-700 dark:text-slate-300';
 
 /**
+ * The step a job's bar is drawn to, of `at.count`: `at.no`, but never less of the bar than it showed for this job before
+ * (steps added while it runs would take it back).
+ */
+function useBarStep(uuid, at) {
+  const [held, setHeld] = useState(null);
+  if (!at) return 0;
+  const no = Number(at.no);
+  const count = Number(at.count);
+  const step = held?.uuid === uuid ? Math.max(no, Math.ceil((held.step * count) / held.count)) : no;
+  if (held?.uuid !== uuid || held.step !== step || held.count !== count) setHeld({ uuid, step, count });
+  return step;
+}
+
+/**
  * Where a job is, at the top of its progress and of its result: its state in a word (`live`: with a spinner), what
  * goes with it (`says`), the step it is on or stopped at (`at`: no, count), then `rows` ([name, value] pairs), its
  * databases and nodes (`covers`) and what is said of it in a line each (`children`). `action`: on the right (its cancel).
  */
 export function JobBand({ job, live, L, W, says, at, action, rows = [], covers = false, children }) {
+  const barStep = useBarStep(job.uuid, at);
   const variant = stateVariant(job.job_status);
   const look = LOOK[variant];
   const word = live && job.phase === 'rollback' ? L.jobState.undoing : L.jobState[job.job_status] ?? job.job_status;
@@ -39,7 +54,7 @@ export function JobBand({ job, live, L, W, says, at, action, rows = [], covers =
           {action}
         </span>
       </div>
-      {at && look.bar && <ProgressBar value={Number(at.no)} max={Number(at.count)} variant={look.bar} />}
+      {at && look.bar && <ProgressBar value={barStep} max={Number(at.count)} variant={look.bar} />}
       {shownRows.length > 0 && (
         <div className="grid grid-cols-[110px_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-14">
           {shownRows.map(([name, value]) => (

@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { hostApi } from '../../hostApi';
 import { useCM } from '../../../../constants/useCM';
 import { Button } from '../../../../components/ds/foundation/Button';
-import { ENDED_UNWELL, LATE_LOOKUP_MS, LATE_LOOKUP_STEP_MS, NOT_WATCHED, isAnswerLate, isJobGone, POLL_FAILURE_NOTICE, NO_LEFTOVERS, hasUndoLeft, endLeftovers, errorText, jobNotes, nodeFindings, fullRestartPhases, spaceItems, isJobLive, isPromoteStep, notStartedMessage, refusalText, rollbackNotStarted, rollbackWarnings, rollbackCancelInfo, undoneResult, jobRunNotes, stepTitle, stoppedStep, takeCmsAnswer, jobViewFills } from './haPocShared';
+import { ENDED_UNWELL, LATE_LOOKUP_MS, LATE_LOOKUP_STEP_MS, NOT_WATCHED, isAnswerLate, isJobGone, POLL_FAILURE_NOTICE, NO_LEFTOVERS, hasUndoLeft, endLeftovers, errorText, jobNotes, nodeFindings, fullRestartPhases, spaceItems, isJobLive, isPromoteStep, notStartedMessage, refusalText, rollbackNotStarted, rollbackWarnings, rollbackCancelInfo, undoneResult, jobRunNotes, stepTitle, stepTotal, stoppedStep, takeCmsAnswer, jobViewFills } from './haPocShared';
 import { DataTable, Group, KV, Notice, Pick } from './haParts';
 import FailureSummary, { UndoneNote } from './FailureSummary';
 import { JobBand, PhaseLine } from './JobBand';
@@ -353,7 +353,7 @@ export default function HaJobProgress({
   // Where it is while it runs, or stopped at when it ended without success: in its band.
   const ended = !live && ENDED_UNWELL.has(job.job_status);
   const stop = ended ? stoppedStep(job) : null;
-  const count = job.step_count || steps.length;
+  const count = stepTotal(job);
   const atNo = stop ? stop.no : live ? job.step_no : job.job_status === 'success' ? count : null;
   // What is said of the job in one line each, with its state.
   const lines = [

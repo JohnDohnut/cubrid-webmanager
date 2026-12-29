@@ -531,6 +531,8 @@ export default function HaAddNodesWizard({ hostUid, onRunChange, onStartingRun, 
     ...(required.some((key) => !agreed.includes(key)) ? ['agree'] : []),
     ...(oldRecordsInUse(planJob.plan.old_records) ? ['old-records'] : []),
   ];
+  // The check a plan is on. Its list is of the run's steps, which a plan does not go through: no count of them.
+  const planStep = rowsOf(planJob?.steps).find((s) => s.state === 'running');
   const planFailures = planJob && !isJobLive(planJob) && !planReady
     ? (planJob.steps ?? []).filter((s) => s.state === 'failed')
     : [];
@@ -557,7 +559,7 @@ export default function HaAddNodesWizard({ hostUid, onRunChange, onStartingRun, 
       setPlannedWith(planSignature);
       setPlanJob(newJob(res));
     } else {
-      setRunJob(newJob(res));
+      setRunJob({ ...newJob(res), plannedSteps: rowsOf(planJob?.plan?.steps).length });
       setDbaPasswords({});
       setStep(STEP_PROGRESS);
     }
@@ -1126,7 +1128,7 @@ export default function HaAddNodesWizard({ hostUid, onRunChange, onStartingRun, 
             {planJob && isJobLive(planJob) && (
               <span className="flex items-center gap-3" data-testid="ha-plan-running">
                 <State variant="amber" label={W.planRunning} pulse />
-                {planJob.step_no && planJob.step_count ? <span className="text-14 text-slate-700 dark:text-slate-200">{L.stepOf(planJob.step_no, planJob.step_count)}</span> : null}
+                {planStep && <span className="text-14 text-slate-700 dark:text-slate-200">{stepTitle(planStep, L.stepTitles)}</span>}
               </span>
             )}
             {startNotes}

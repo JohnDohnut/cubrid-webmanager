@@ -501,14 +501,21 @@ it('gets a plan, asks for the confirmations it needs, then runs with them and sh
     expect(button('Start')).toBeUndefined();
 
     mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
-    mocks.status.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running', step_no: 2, step_count: 3, steps: [], output: '' });
+    mocks.status.mockResolvedValueOnce({
+      uuid: 'p1', job_status: 'running', step_no: 2, step_count: 3, output: '', steps: [
+        { no: 1, stage: 'S1', id: 'precheck', title: 'Check this server', node: '', db: '', state: 'done' },
+        { no: 2, stage: 'S2', id: 'other_check', title: 'Look at the node', node: 'ns1', db: '', state: 'running' },
+        { no: 3, stage: 'S9', id: 'backup', title: 'Back up', node: '', db: '', state: 'pending' },
+      ],
+    });
     await click(button('Get the plan'));
     const planReq = mocks.start.mock.calls[0][1];
     expect(planReq).toMatchObject({ action: 'plan', checkDbNames: ['hadb', 'hadb2'], newNodes: [{ role: 'slave', host: 'ns1' }] });
     expect(planReq.existingNodes.map((n) => n.host)).toEqual(['hasl1', 'hareplica']);
     expect(planReq).not.toHaveProperty('confirmNewNodeDbRestart');
     await poll();
-    expect(container.querySelector('[data-testid="ha-plan-running"]').textContent).toContain('Step 2 / 3');
+    // The check it is on, without a count (the list is of the run's steps).
+    expect(container.querySelector('[data-testid="ha-plan-running"]').textContent).toBe('Making the planLook at the node');
 
     mocks.status.mockResolvedValue({
       uuid: 'p1', job_status: 'success', phase: 'done', steps: [], output: '',
@@ -517,7 +524,7 @@ it('gets a plan, asks for the confirmations it needs, then runs with them and sh
         nodes: [], convert: null, confirm_required: ['confirm_new_node_db_restart'],
         new_node_databases: [{ host: 'ns1', running: ['old'], staying_single: ['old'] }],
         node_paths: [], changes: [], warnings: ['Tables without a primary key: hadb2 not checked (not logged in)'],
-        steps: [{ no: 1, stage: 'S1', id: 'precheck', title: 'Check this server', node: '', db: '' }],
+        steps: [{ no: 1, stage: 'S1', id: 'precheck', title: 'Check this server', node: '', db: '' }, { no: 2, stage: 'S9', id: 'backup', title: 'Back up', node: '', db: 'hadb' }],
       },
     });
     await poll();
@@ -545,6 +552,8 @@ it('gets a plan, asks for the confirmations it needs, then runs with them and sh
     expect(current()).toBe('progress');
     expect(container.querySelector('[data-testid="ha-job-steps"]').textContent).toContain('Check this server');
     expect(tid('ha-job-steps-1').getAttribute('data-state')).toBe('running');
+    // Counted to the plan's steps, while CMS's list has the first one only.
+    expect(tid('ha-job-step-of').textContent).toBe('Step 1 / 2');
     // The plan is not told as a run; the run is, until it ends, then with the job as it ended.
     expect(onRunChange.mock.calls.map((c) => c[0])).toEqual(['r1']);
     mocks.status.mockResolvedValue({ uuid: 'r1', job_status: 'success', phase: 'done', steps: [], output: '' });
