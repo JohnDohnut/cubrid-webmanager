@@ -9,9 +9,9 @@ const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
 /**
  * Why a check gave no result, from the answer that says so: a refused start, or a job that ended without one (also
- * with a result file that could not be read: check_error).
+ * with a result file that could not be read: check_error). A job that ended well has these as empty texts.
  */
-const notRunOf = (res) => ({ error: res?.error, message: res?.message ?? res?.check_error, error_action: res?.error_action, lock_owner: res?.lock_owner });
+const notRunOf = (res) => ({ error: res?.error, message: res?.message || res?.check_error, error_action: res?.error_action, lock_owner: res?.lock_owner });
 
 /**
  * A check followed from its start answer `res` to its end: { report } (check.json: result, errors, warnings, info),
@@ -66,7 +66,7 @@ export const notRunShown = (notRun, W, hostName) => {
   const known = W.sshCauses[notRun.error];
   const todo = known?.todo || notRun.error_action;
   return {
-    reason: known?.cause ?? notRun.message ?? notRun.error ?? '-',
+    reason: known?.cause || notRun.message || notRun.error || '-',
     items: [
       todo && [W.sshLabels.todo, todo],
       known && notRun.message && [W.sshLabels.detail, notRun.message],
