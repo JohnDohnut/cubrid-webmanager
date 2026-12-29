@@ -804,7 +804,7 @@ export default function HaAddNodesWizard({ hostUid, onRunChange, onStartingRun, 
   };
   // Why the first step cannot go on: the start info did not come, or the HA nodes could not be read.
   const startInfoFailed = !haKnown && startInfoEnd !== null;
-  const targetError = startInfoFailed ? W.startInfoFailed(startInfoEnd.reason || CM.requestFailedMsg) : isHaDb && ha.done ? ha.error : null;
+  const targetError = startInfoFailed ? W.startInfoFailed(startInfoEnd.reason || CM.requestFailedMsg) : isHaDb && ha.done && ha.error ? W.haNodesFailed(ha.error) : null;
   const askTargetAgain = () => {
     setStartInfoEnd(null);
     setHa((prev) => ({ ...prev, done: false, error: null }));

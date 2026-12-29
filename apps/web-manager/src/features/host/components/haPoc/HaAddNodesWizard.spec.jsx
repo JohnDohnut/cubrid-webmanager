@@ -294,7 +294,7 @@ it('shows why the HA nodes could not be read, and reads them again only when tol
   mocks.heartbeat.mockRejectedValue(new Error('no answer from the host'));
   await render({ haDbNamesByHost: { h1: ['hadb'] }, databasesByHost: { h1: [{ dbname: 'hadb' }] }, activeDatabasesByHost: { h1: ['hadb'] } });
   expect(mocks.heartbeat).toHaveBeenCalledTimes(1);
-  expect(tid('ha-target-error').textContent).toBe('no answer from the host');
+  expect(tid('ha-target-error').textContent).toBe('Cannot read the list of HA nodes: no answer from the host');
   expect(text()).not.toContain('Reading the HA nodes');
   expect(mocks.checkHost).not.toHaveBeenCalled();
   expect(nextButton().disabled).toBe(true);
