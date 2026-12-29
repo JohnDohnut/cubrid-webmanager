@@ -1947,6 +1947,8 @@ export const CM = {
       user_hosts_in_use: { cause: 'The node already finds host names with cubrid_hosts.conf: the job writes the names to it on every node', todo: 'Nothing to do.' },
       hosts_loopback: { cause: 'A name has only a loopback address (127.x), which the other nodes cannot reach', todo: 'Give the node\'s real address, then try again.' },
       hosts_ip_shared: { cause: 'Several names have the same address', todo: 'Give each name its own address, then try again.' },
+      invalid_request: { cause: 'A value of the request is not valid', todo: 'Correct the value the message names, then try again.' },
+      interface_mismatch: { cause: 'CMS and the job script (ha_task.sh) on this host do not match', todo: 'Install a CUBRID package whose CMS and ha_task.sh belong together on this host.' },
       no_ssh_config: { cause: 'No login was given for a node the job uses', todo: 'Give the account and password of every node, then try again.' },
       name_lookup_failed: { cause: 'The addresses of the host names could not be looked up on the node', todo: 'See the message, then check again.' },
       peer_not_tried: { cause: 'HA is not on yet on the node, so another node\'s host name could not be tried with the new cubrid_hosts.conf', todo: 'Nothing to do: it is tried when HA starts.' },

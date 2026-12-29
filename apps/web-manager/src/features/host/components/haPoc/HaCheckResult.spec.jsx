@@ -92,6 +92,7 @@ describe('HaCheckResult', () => {
       'ha_param_differs', 'user_hosts_in_use', 'name_lookup_failed', 'peer_not_tried', 'port_listener_left',
       'ports_not_checked', 'hosts_inconsistent', 'hosts_conflict', 'hosts_unresolved',
       'hosts_loopback', 'hosts_ip_shared', 'hosts_invalid', 'no_ssh_config',
+      'invalid_request', 'interface_mismatch',
     ];
     for (const { haAddSlave } of [CM, CM_KO]) {
       for (const code of codes) expect(haAddSlave.sshCauses[code], code).toEqual({ cause: expect.any(String), todo: expect.any(String) });
