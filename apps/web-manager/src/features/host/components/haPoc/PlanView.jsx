@@ -1,11 +1,10 @@
 import React, { useState } from 'react';
-import { Checkbox } from '../../../../components/ds/forms/Checkbox';
 import StageSteps from './StageSteps';
 import HostsTable from './HostsTable';
 import DiffTable from './DiffTable';
 import FullRestartBox from './FullRestartBox';
-import { DataTable, Group, KV, Notice, Pairs, State } from './haParts';
-import { isPromoteStep, rowsOf, warningsBesideTables } from './haPocShared';
+import { DataTable, Group, KV, Notice, Pairs, Pick, State } from './haParts';
+import { isPromoteStep, oldRecordRows, oldRecordsInUse, rowsOf, warningsBesideTables } from './haPocShared';
 import OldRecords from './OldRecords';
 import HaSubViewTabs from './HaSubViewTabs';
 import { planSwitching } from './planSections';
@@ -46,12 +45,13 @@ const PK_VARIANT = { ok: 'emerald', partial: 'amber', failed: 'rose' };
  * `section`: the part shown, all of it by default (planSections): 'overview' (the nodes, the promotion), 'names' (how
  * each node finds host names, when they switch), 'hosts' (the host name table), 'changes'
  * (the service and what changes in which file, one node at a time), 'env' (the environment and HA parameters that
- * differ from this host, one node at a time), 'paths', 'steps' (in a box of their own), 'checks' (warnings, archives),
+ * differ from this host, one node at a time), 'paths', 'steps', 'checks' (warnings, archives),
  * 'transfer' (sizes and transfer, the replication processes added), 'restart' (how the full
- * restart goes), 'agree' (what is agreed or typed before the run: the restarts, an earlier node's records),
+ * restart goes), 'agree' (what is agreed or typed before the run: the restarts, an earlier node's
+ * records, their ticks together; `beside`: put next to those (the automatic undo)),
  * 'pk' (the tables without a primary key).
  */
-export default function PlanView({ plan, W, L, agreed, onAgree, dbaPasswords = {}, onDbaPassword, section = 'all' }) {
+export default function PlanView({ plan, W, L, agreed, onAgree, dbaPasswords = {}, onDbaPassword, beside = null, section = 'all' }) {
   const show = (name) => section === 'all' || section === name;
   const list = (names) => (Array.isArray(names) && names.length ? names.join(', ') : W.none);
   const roleName = { master: W.roleMaster, slave: W.roleSlave, replica: W.roleReplica };
@@ -65,13 +65,13 @@ export default function PlanView({ plan, W, L, agreed, onAgree, dbaPasswords = {
   };
   const steps = plan.steps ?? [];
   const newNodeDbs = rowsOf(plan.new_node_databases).filter((n) => (n.running?.length ?? 0) + (n.staying_single?.length ?? 0) > 0);
-  // Each is asked in the box that says what restarts; one whose box is not there, by itself.
-  const inConvert = plan.convert ? required.filter((key) => key === 'confirm_master_restart' || key === 'confirm_other_db_restart') : [];
-  const inNewNodeDbs = newNodeDbs.length > 0 ? required.filter((key) => key === 'confirm_new_node_db_restart') : [];
-  const elsewhere = required.filter((key) => !inConvert.includes(key) && !inNewNodeDbs.includes(key));
-  const confirms = (keys) => keys.map((key) => (
-    <Checkbox key={key} label={confirmLabel[key] ?? key} checked={agreed.includes(key)} onChange={(e) => onAgree(key, e.target.checked)} data-testid={`ha-plan-confirm-${key}`} />
-  ));
+  // What is agreed, together: the full restart and the removal of an earlier node's records, then CMS's other confirmations.
+  const oldRecords = oldRecordRows(plan.old_records);
+  const agreements = [
+    plan.full_restart?.needed && plan.full_restart.chosen && ['confirm_full_restart', W.fullRestartConfirm, 'ha-full-restart-confirm'],
+    oldRecords.length > 0 && !oldRecordsInUse(oldRecords) && ['confirm_old_records_removal', L.oldRecordsConfirm, 'ha-plan-old-records-confirm'],
+    ...required.map((key) => [key, confirmLabel[key] ?? key, `ha-plan-confirm-${key}`]),
+  ].filter(Boolean);
   // A row per path; a node and its database are named on the first of theirs.
   const paths = rowsOf(plan.node_paths).flatMap((p) => [
     ['vol', W.colVol], ['log', W.colLog], ['lob', W.colLob], ['repl_log_home', W.colReplLog], ['receive', W.colReceive],
@@ -173,18 +173,19 @@ export default function PlanView({ plan, W, L, agreed, onAgree, dbaPasswords = {
               [W.singleStayList, list(plan.convert.single_databases)],
             ]}
           />
-          {show('agree') && confirms(inConvert)}
         </Notice>
       )}
       {(show('overview') || (section === 'agree' && required.includes('confirm_new_node_db_restart'))) && newNodeDbs.length > 0 && (
         <Notice title={W.newNodeDbsTitle} data-testid="ha-plan-new-node-dbs">
           <span>{W.newNodeDbsNote}</span>
-          {newNodeDbs.map((n) => (
-            <span key={n.host} data-testid={`ha-plan-new-node-dbs-${n.host}`}>
-              <b className={mono}>{n.host}</b>: {W.newNodeDbsRunning} {list(n.running)} · {W.newNodeDbsSingle} {list(n.staying_single)}
-            </span>
-          ))}
-          {show('agree') && confirms(inNewNodeDbs)}
+          <DataTable
+            columns={[
+              { ...named(W.colNode, 'host', 'ha-plan-new-node-dbs'), width: '140px' },
+              { header: W.newNodeDbsRunning, accessor: 'running', cellClassName: mono, render: list },
+              { header: W.newNodeDbsSingle, accessor: 'staying_single', cellClassName: mono, render: list },
+            ]}
+            data={newNodeDbs.map((n) => ({ ...n, rowKey: n.host }))}
+          />
         </Notice>
       )}
       {show('agree') && (
@@ -193,8 +194,6 @@ export default function PlanView({ plan, W, L, agreed, onAgree, dbaPasswords = {
         fullRestart={plan.full_restart}
         W={W}
         L={L}
-        agreed={agreed.includes('confirm_full_restart')}
-        onAgree={(on) => onAgree('confirm_full_restart', on)}
         part="agree"
       />
       <OldRecords
@@ -203,11 +202,22 @@ export default function PlanView({ plan, W, L, agreed, onAgree, dbaPasswords = {
         needed={plan.dba_password_needed}
         passwords={dbaPasswords}
         onPassword={onDbaPassword}
-        agreed={agreed.includes('confirm_old_records_removal')}
-        onAgree={(on) => onAgree('confirm_old_records_removal', on)}
         testId="ha-plan-old-records"
       />
-      {elsewhere.length > 0 && <div className="flex flex-col gap-2" data-testid="ha-plan-confirm">{confirms(elsewhere)}</div>}
+      {(agreements.length > 0 || beside) && (
+        <div className="flex gap-4 [&>*]:min-w-0 [&>*]:flex-1">
+          {agreements.length > 0 && (
+            <div className="flex flex-col flex-[1.6]! [&>*]:grow">
+              <Group title={L.agreeTitle} data-testid="ha-plan-confirm">
+                {agreements.map(([key, label, testId]) => (
+                  <Pick key={key} label={label} checked={agreed.includes(key)} onChange={(e) => onAgree(key, e.target.checked)} data-testid={testId} />
+                ))}
+              </Group>
+            </div>
+          )}
+          {beside}
+        </div>
+      )}
       </>
       )}
 
@@ -348,7 +358,7 @@ export default function PlanView({ plan, W, L, agreed, onAgree, dbaPasswords = {
 
       {show('steps') && (
         <Group title={W.planSteps(steps.filter((step) => plan.convert || !isPromoteStep(step)).length)}>
-          <div className={`rounded-xl border border-slate-200 dark:border-white/10 ${section === 'steps' ? 'h-[352px] overflow-auto' : 'overflow-hidden'}`}>
+          <div className="overflow-clip rounded-xl border border-slate-200 dark:border-white/10">
             <StageSteps steps={steps} groups={L.stageGroups} titles={L.stepTitles} promoting={Boolean(plan.convert)} testId="ha-plan-steps" />
           </div>
         </Group>

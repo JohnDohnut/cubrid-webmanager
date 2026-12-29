@@ -78,24 +78,23 @@ it('shows what the plan will do, and asks only for the confirmations not given y
   expect(container.querySelector('[data-testid="ha-plan-changes"]').textContent).toContain('cubrid@nodeA:nodeX1');
   expect(container.querySelector('[data-testid="ha-stage-group-backup"]').textContent).toBe('Backup and transfer10S10Send the backupnodeX1hadb');
   expect(container.querySelector('[data-testid="ha-stage-group-promote"]').textContent).toBe('Single DB → promote to HA master4S4Stop the running databases');
-  expect(container.querySelector('[data-testid="ha-plan-new-node-dbs-nodeX1"]').textContent).toBe('nodeX1: Running (stops and starts again): db9 · Stay single: db9, db8');
+  expect(rowText('ha-plan-new-node-dbs-nodeX1')).toBe('nodeX1db9db9, db8');
   expect(container.querySelector('[data-testid="ha-plan-new-node-dbs-nodeX2"]')).toBeNull();
   expect(container.querySelector('[data-testid="ha-plan-paths"]').textContent).toContain('nodeX1hadbVolumes/data/x/hadbLogs/data/x/hadb/logLOB-');
   expect(container.querySelector('[data-testid="ha-plan-convert"]').textContent).toContain('Single DB → promote to HA master');
   expect(text).not.toMatch(/switch/i);
 
-  // Each confirmation is asked in the box that says what restarts.
-  const convertBox = container.querySelector('[data-testid="ha-plan-convert"]');
-  const newNodeBox = container.querySelector('[data-testid="ha-plan-new-node-dbs"]');
-  const boxes = [convertBox, newNodeBox].flatMap((box) => [...box.querySelectorAll('input[type=checkbox]')]);
+  // What is agreed is asked together, in no notice.
+  const consent = container.querySelector('[data-testid="ha-plan-confirm"]');
+  const boxes = [...consent.querySelectorAll('input[type=checkbox]')];
   expect(boxes.map((b) => b.checked)).toEqual([true, false, false]);
-  expect(newNodeBox.textContent).toContain('the other running databases on the new nodes stop and start again');
-  expect(container.querySelector('[data-testid="ha-plan-confirm"]')).toBeNull();
+  expect(container.querySelectorAll('input[type=checkbox]')).toHaveLength(3);
+  expect(consent.textContent).toContain('the other running databases on the new nodes stop and start again');
   await act(async () => boxes[1].click());
   expect(onAgree).toHaveBeenCalledWith('confirm_other_db_restart', true);
 });
 
-it('asks a confirmation by itself when the box it belongs to is not shown', async () => {
+it('asks every confirmation CMS gives, with what it is about shown or not', async () => {
   const onAgree = vi.fn();
   await act(async () => root.render(inStore(<PlanView plan={{ ...plan, convert: null, new_node_databases: [], confirm_required: ['confirm_master_restart', 'confirm_new_node_db_restart', 'confirm_later'] }} W={CM.haAddSlave} L={CM.haSlavePoc} agreed={[]} onAgree={onAgree} section="agree" />)));
   const boxes = [...container.querySelectorAll('[data-testid="ha-plan-confirm"] input[type=checkbox]')];
@@ -224,7 +223,7 @@ const fullPlan = {
   ] },
 };
 
-it('shows the full restart as part of the job, with its order, and asks for its agreement in its own box', async () => {
+it('shows the full restart as part of the job, with its order, and asks for its agreement', async () => {
   const onAgree = vi.fn();
   await act(async () => root.render(inStore(<PlanView plan={fullPlan} W={CM.haAddSlave} L={CM.haSlavePoc} agreed={[]} onAgree={onAgree} />)));
   const box = container.querySelector('[data-testid="ha-plan-full-restart"][data-part="agree"]');
@@ -243,9 +242,9 @@ it('shows the full restart as part of the job, with its order, and asks for its 
   // No choice to restart later: CMS refuses it when the names need the restart (restart_needed_for_names).
   expect(container.querySelector('[data-testid="ha-full-restart-now"]')).toBeNull();
   expect(container.querySelector('[data-testid="ha-full-restart-later"]')).toBeNull();
-  // Not in the general confirmations: its own checkbox.
-  expect(container.querySelector('[data-testid="ha-plan-confirm"]')).toBeNull();
-  await act(async () => box.querySelector('input[type="checkbox"]').click());
+  // Ticked with the agreements, not in the notice.
+  expect(box.querySelector('input')).toBeNull();
+  await act(async () => container.querySelector('[data-testid="ha-plan-confirm"] [data-testid="ha-full-restart-confirm"]').click());
   expect(onAgree).toHaveBeenCalledWith('confirm_full_restart', true);
 });
 
@@ -350,4 +349,14 @@ it('has a part for each kind of thing the plan holds, and none for what it does 
   expect(planSectionsOf(full)).toEqual(PLAN_SECTIONS);
   // Nodes already on cubrid_hosts.conf do not switch.
   expect(planSectionsOf({ ...full, name_nodes: [{ host: 'nodeA', use_user_hosts: true }] })).not.toContain('names');
+});
+
+it('puts what comes beside the agreements next to them, and shows it alone when there is nothing to agree to', async () => {
+  const show = (p) => act(async () => root.render(inStore(<PlanView plan={p} W={CM.haAddSlave} L={CM.haSlavePoc} agreed={[]} onAgree={() => {}} section="agree" beside={<i data-testid="beside" />} />)));
+  await show(fullPlan);
+  const beside = container.querySelector('[data-testid="beside"]');
+  expect(beside.parentElement.querySelector('[data-testid="ha-plan-confirm"]')).not.toBeNull();
+  await show({ ...fullPlan, full_restart: { needed: false } });
+  expect(container.querySelector('[data-testid="beside"]')).not.toBeNull();
+  expect(container.querySelector('[data-testid="ha-plan-confirm"]')).toBeNull();
 });

@@ -26,9 +26,9 @@ export default function ReplicationChecks({ checks, L }) {
     <Group title={L.replChecksTitle} data-testid="ha-job-repl-checks">
       <DataTable
         columns={[
-          { header: `${node} · ${db}`, accessor: 'line', width: '210px' },
+          { header: <>{node}<span className="block">{db}</span></>, accessor: 'line', width: '210px' },
           ...rows.map((c, i) => ({
-            header: <span className="font-mono" data-testid={`ha-job-repl-check-${c.node}-${c.db_name}`}>{c.node || '-'} · {c.db_name || '-'}</span>,
+            header: <span className="font-mono" data-testid={`ha-job-repl-check-${c.node}-${c.db_name}`}>{c.node || '-'}<span className="block">{c.db_name || '-'}</span></span>,
             accessor: `check${i}`,
           })),
         ]}

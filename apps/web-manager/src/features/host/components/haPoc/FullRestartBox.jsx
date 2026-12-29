@@ -1,5 +1,4 @@
 import React from 'react';
-import { Checkbox } from '../../../../components/ds/forms/Checkbox';
 import { DataTable, Group, KV, Notice } from './haParts';
 import { rowsOf } from './haPocShared';
 
@@ -10,10 +9,10 @@ const list = (names, none = '-') => (Array.isArray(names) && names.length ? name
  * in a running group: why, the stop and start order and what restarts on each node. The job does it once
  * the user agrees: the new nodes' first log copy needs the master to have read the new names, so it cannot
  * be left for later (CMS refuses that then: restart_needed_for_names).
- * `part`: 'agree' what is agreed (why, that it is part of the job, what an undo does, the agreement),
+ * `part`: 'agree' what is agreed (why, that it is part of the job, what an undo does; its tick is with the other agreements, PlanView),
  * 'details' how it goes (the orders, each node's restarts, the wait for the master).
  */
-export default function FullRestartBox({ fullRestart, masterHost, W, L, agreed, onAgree, part }) {
+export default function FullRestartBox({ fullRestart, masterHost, W, L, part }) {
   if (!fullRestart?.needed) return null;
   const nodes = rowsOf(fullRestart.nodes);
   const reasons = rowsOf(fullRestart.reasons);
@@ -70,9 +69,6 @@ export default function FullRestartBox({ fullRestart, masterHost, W, L, agreed, 
       )}
       <span data-testid="ha-full-restart-in-job">{W.fullRestartInJob}</span>
       {fullRestart.rollback_restarts_group && <span>{W.fullRestartRollback}</span>}
-      {fullRestart.chosen && (
-        <Checkbox label={W.fullRestartConfirm} checked={agreed} onChange={(e) => onAgree(e.target.checked)} data-testid="ha-full-restart-confirm" />
-      )}
     </Notice>
   );
 }

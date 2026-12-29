@@ -1,5 +1,6 @@
 import React from 'react';
-import { State } from './haParts';
+import { Icon } from '../../../../components/ds/foundation/Icon';
+import { Spinner } from '../../../../components/ds/foundation/Spinner';
 import { isFullRestartStep, isPromoteStep, stateVariant, stepTitle } from './haPocShared';
 
 // The script's stages (S1..S21) in their groups, as the design's step table
@@ -22,13 +23,31 @@ const GROUP_OF_STAGE = {
 const inFullRestart = (step) => isFullRestartStep(step) || (step.id === 'first_copylog' && step.stage === 'S18');
 const groupOf = (step) => (inFullRestart(step) ? 'fullRestart' : GROUP_OF_STAGE[step.stage] ?? (isPromoteStep(step) ? 'promote' : ''));
 
+// A job's step by its state: its mark and its row.
+const ICON = {
+  emerald: ['check_circle', 'text-emerald-600 dark:text-emerald-400'],
+  amber: ['warning', 'text-amber-600 dark:text-amber-400'],
+  rose: ['error', 'text-rose-600 dark:text-rose-400'],
+};
+const markOf = (state) => {
+  if (state === 'running') return <Spinner size="20px" className="text-amber-500" />;
+  const [icon, ink] = ICON[stateVariant(state)] ?? [state === 'rolled_back' ? 'undo' : 'radio_button_unchecked', 'text-slate-500 dark:text-slate-400'];
+  return <Icon name={icon} size="20px" className={ink} />;
+};
+const AT = 'font-semibold text-slate-900 dark:text-slate-100';
+const rowOf = (state) => {
+  if (state === 'running') return `${AT} bg-amber-50 dark:bg-amber-500/10 shadow-[inset_3px_0_0_0_#f59e0b]`;
+  if (stateVariant(state) === 'rose') return `${AT} bg-rose-50 dark:bg-rose-500/10 shadow-[inset_3px_0_0_0_#f43f5e]`;
+  return state === 'done' ? 'text-slate-800 dark:text-slate-200' : 'text-slate-600 dark:text-slate-400';
+};
+
 /**
  * Steps (the plan's or a job's) under their group names, each with its stage,
- * node and database; with `states`, each step's state and detail too.
+ * node and database; with `states` (their names, by CMS's state), each step's state and detail too.
  * `promoting`: a single server's promotion is shown; on an HA host its steps
  * are left out. `groups`: the group names.
  */
-export default function StageSteps({ steps, groups, titles, promoting, states = false, testId }) {
+export default function StageSteps({ steps, groups, titles, promoting, states = null, testId }) {
   const shown = (steps ?? []).filter((step) => promoting || groupOf(step) !== 'promote');
   const blocks = [];
   for (const step of shown) {
@@ -37,24 +56,25 @@ export default function StageSteps({ steps, groups, titles, promoting, states = 
     if (last && last.group === group) last.steps.push(step);
     else blocks.push({ group, steps: [step] });
   }
-  const cols = states ? 'grid-cols-[36px_44px_minmax(0,1fr)_120px_110px_170px]' : 'grid-cols-[36px_44px_minmax(0,1fr)_120px_110px]';
+  const cols = states ? 'grid-cols-[24px_36px_44px_minmax(0,1fr)_130px_110px_100px]' : 'grid-cols-[36px_44px_minmax(0,1fr)_120px_110px]';
   return (
     <div className="flex flex-col text-14 text-slate-800 dark:text-slate-200" data-testid={testId}>
       {blocks.map((block) => (
         <div key={`${block.group}-${block.steps[0].no}`} data-testid={`ha-stage-group-${block.group || 'other'}`}>
           {block.group && (
-            <div className="border-b border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-white/5 px-3 py-1.5 text-13 font-bold text-slate-700 dark:text-slate-300">{groups[block.group]}</div>
+            <div className="border-b border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-[#2a2a2a] px-3 py-1.5 text-13 font-bold text-slate-700 dark:text-slate-300 sticky top-0 z-10">{groups[block.group]}</div>
           )}
           <ol>
             {block.steps.map((step) => (
-              <li key={step.no} className={`grid ${cols} items-center gap-x-2 border-b border-slate-100 dark:border-white/5 px-3 py-1.5`} data-no={step.no} data-state={step.state ?? ''} data-testid={testId ? `${testId}-${step.no}` : undefined}>
-                <span className="text-slate-600 dark:text-slate-400">{step.no}</span>
-                <span className="text-slate-600 dark:text-slate-400">{step.stage || ''}</span>
+              <li key={step.no} className={`grid ${cols} items-center gap-x-2 border-b border-slate-100 dark:border-white/5 px-3 ${states ? `py-2 ${rowOf(step.state)}` : 'py-1.5'}`} data-no={step.no} data-state={step.state ?? ''} data-testid={testId ? `${testId}-${step.no}` : undefined}>
+                {states && <span className="flex">{markOf(step.state)}</span>}
+                <span>{step.no}</span>
+                <span>{step.stage || ''}</span>
                 <span>{stepTitle(step, titles)}</span>
                 <span className="font-mono break-all">{step.node || ''}</span>
                 <span className="font-mono break-all">{step.db || ''}</span>
-                {states && step.state && <State variant={stateVariant(step.state)} label={step.state} pulse={step.state === 'running'} />}
-                {states && step.detail && <span className="col-span-4 col-start-3 text-13 break-all">{step.detail}</span>}
+                {states && <span className="text-13">{states[step.state] ?? step.state}</span>}
+                {states && step.detail && <span className="col-span-4 col-start-4 text-13 font-normal break-all">{step.detail}</span>}
               </li>
             ))}
           </ol>

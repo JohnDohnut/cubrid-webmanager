@@ -1,7 +1,6 @@
 import React from 'react';
-import { Checkbox } from '../../../../components/ds/forms/Checkbox';
 import { useCM } from '../../../../constants/useCM';
-import { Group } from './haParts';
+import { Group, Pick } from './haParts';
 
 /**
  * POC (HA node add job): the run's automatic undo (auto_rollback), off by default, offered
@@ -15,7 +14,7 @@ export default function AutoRollbackOption({ info, checked, onChange, W, disable
   const notUndone = Array.isArray(info.not_undone) ? info.not_undone.filter((n) => n?.code) : [];
   return (
     <Group title={rollback} data-testid="ha-auto-rollback">
-      <Checkbox
+      <Pick
         label={W.autoRollback}
         checked={checked}
         disabled={disabled}
@@ -23,7 +22,7 @@ export default function AutoRollbackOption({ info, checked, onChange, W, disable
         data-testid="ha-auto-rollback-check"
       />
       {checked && (
-        <div className="flex flex-col gap-1 pl-6 text-13 text-slate-700 dark:text-slate-200">
+        <div className="flex flex-col gap-1 text-13 text-slate-700 dark:text-slate-200">
           {info.rollback_restarts_group && (
             <span data-testid="ha-auto-rollback-group">{W.autoRollbackGroupNote}</span>
           )}

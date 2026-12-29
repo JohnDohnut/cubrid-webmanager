@@ -45,8 +45,8 @@ export const KV = ({ rows, labelWidth = '170px' }) => (
   </CaDialogFieldGrid>
 );
 
-/** The shared table in a border, its text selectable, its headers as written. A row's key is its `rowKey`. */
-export const DataTable = ({ columns, data, maxRows }) => (
+/** The shared table in a border, as long as its rows (the window scrolls, not the table), its text selectable, its headers as written. A row's key is its `rowKey`. */
+export const DataTable = ({ columns, data }) => (
   <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-bk-card">
     <Table
       columns={columns.map((c) => ({ ...c, className: `${TONE.header} ${c.className ?? ''}` }))}
@@ -54,7 +54,6 @@ export const DataTable = ({ columns, data, maxRows }) => (
       sortable={false}
       selectable
       bordered
-      maxRows={maxRows}
     />
   </div>
 );

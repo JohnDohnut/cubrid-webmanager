@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useCM } from '../../../../constants/useCM';
-import { DataTable, Group, Notice, Pairs } from './haParts';
-import { stepTitle, todoLines, undoneResult } from './haPocShared';
+import { DataTable, Group, Pairs } from './haParts';
+import { failureOf, todoLines, undoneResult } from './haPocShared';
 import HaSubViewTabs from './HaSubViewTabs';
 
 // POC (HA node add job): where a run stopped (failed or
@@ -16,23 +16,27 @@ import HaSubViewTabs from './HaSubViewTabs';
 // The automatic undo ran (whole or in part): no change list comes, and a cancel's "nothing was undone" no longer holds.
 const UNDO_RAN = new Set(['yes', 'failed', 'blocked']);
 
+/** What its automatic undo did, or that nothing was undone, in a sentence (with CMS's note): in the job's band. */
+export function UndoneNote({ job, L }) {
+  const undone = undoneResult(job);
+  if (!undone) return null;
+  return (
+    <span data-testid="ha-failure-undone" data-undone={undone}>
+      {undone === 'no' ? L.notUndone : L.undone[undone]}
+      {undone !== 'no' && job.auto_rollback_note ? <span className="block text-13 break-words">{job.auto_rollback_note}</span> : null}
+    </span>
+  );
+}
+
 /**
- * `job`: the run's status. `causes`/`sshLabels`: the cause and what to do by
- * CMS's code. Shown only for a run that ended without success. `part`: all of it by default; 'summary' where it
- * stopped and why (the changes only counted; the command, the detail and, when the undo is blocked with its own
- * to-do, the to-do left for the details), 'details' those and what it had changed, one node at a time.
+ * `job`: the run's status. `causes`/`sshLabels`: the cause and what to do by CMS's code. Shown only for a run that
+ * ended without success; where it stopped and whether it was undone are in the job's band (JobBand). `part`: all of it
+ * by default; 'summary' why and what to do (the changes only counted; the command, the detail and, when the undo is
+ * blocked with its own to-do, the to-do left for the details), 'details' those and what it had changed, one node at a time.
  */
 export default function FailureSummary({ job, L, causes = {}, sshLabels, part = 'all' }) {
   const W = useCM().haAddSlave;
-  const steps = Array.isArray(job.steps) ? job.steps : [];
-  // CMS fills failure only when the run stopped without an undo; after an automatic one it comes with no step
-  // (no 0, step ''), which is taken as none.
-  const f = job.failure && typeof job.failure === 'object' && (Number(job.failure.no) > 0 || job.failure.step) ? job.failure : null;
-  // The step it stopped at: CMS's failure, else the failed step, else (a cancel) the one it was on.
-  const stepAt = steps.find((s) => s.state === 'failed') ?? steps.find((s) => String(s.no) === String(job.step_no)) ?? null;
-  const at = f
-    ? { no: f.no, stage: f.stage, title: stepAt && String(stepAt.no) === String(f.no) ? stepAt.title : f.step, id: f.step, node: f.node, db: stepAt?.db }
-    : stepAt;
+  const f = failureOf(job);
   const cancelled = job.job_status === 'cancelled';
   const known = causes[job.error];
   // failure.cause is a code like the top-level error: its words first.
@@ -41,7 +45,7 @@ export default function FailureSummary({ job, L, causes = {}, sshLabels, part = 
   const autoUndone = UNDO_RAN.has(undone);
   const { todo, cms: cmsTodo } = cancelled && autoUndone ? { todo: '', cms: '' } : todoLines(known, job.error_action || f?.action, sshLabels);
   // The detail only when it says more than the message beside the cause.
-  const rawDetail = f?.stderr || job.detail || stepAt?.detail || '';
+  const rawDetail = f?.stderr || job.detail || (Array.isArray(job.steps) ? job.steps : []).find((x) => x.state === 'failed' || String(x.no) === String(job.step_no))?.detail || '';
   const detail = rawDetail && rawDetail !== job.message ? rawDetail : '';
   // No list at all (a CMS that does not report it) is not "nothing changed".
   const reported = Array.isArray(job.changes);
@@ -70,11 +74,10 @@ export default function FailureSummary({ job, L, causes = {}, sshLabels, part = 
       ) : (
         <div data-testid="ha-failure-changed-list">
           <DataTable
-            maxRows={part === 'details' ? 6 : undefined}
             columns={[
               { header: W.colNode, accessor: 'node', cellClassName: 'font-mono', render: (node, c) => <span data-testid={`ha-failure-changed-${node}`}>{c.first ? node : ''}</span> },
               { header: L.steps, accessor: 'stage', render: (stage) => stage || '' },
-              { header: W.colItem, accessor: 'kind', render: (kind, c) => `${L.changeKind[kind] ?? kind ?? ''}${c.step ? ` · ${c.step}` : ''}` },
+              { header: W.colItem, accessor: 'kind', render: (kind, c) => <>{L.changeKind[kind] ?? kind ?? ''}{c.step && <span className="block text-13 break-all">{c.step}</span>}</> },
               {
                 header: W.planTabs.paths,
                 accessor: 'path',
@@ -112,23 +115,17 @@ export default function FailureSummary({ job, L, causes = {}, sshLabels, part = 
     return changedList || more.length > 0 ? (
       <div className="flex flex-col gap-4" data-testid="ha-failure-details">
         {more.length > 0 && (
-          <Group title={cancelled ? L.stoppedTitle : L.failedTitle} data-testid="ha-failure-cause-details"><Pairs width="150px" rows={more} /></Group>
+          <Group title={L.causeTitle} data-testid="ha-failure-cause-details"><Pairs width="150px" rows={more} /></Group>
         )}
         {changedList}
       </div>
     ) : null;
   }
   const rows = [
-    at && [L.stoppedAt, (
-      <span data-testid="ha-failure-step">
-        {L.stepOf(at.no, job.step_count || steps.length)} {at.stage ? `(${at.stage}) ` : ''}{stepTitle(at, L.stepTitles)}
-        {at.node ? ` · ${at.node}` : ''}{at.db ? ` · ${at.db}` : ''}
-      </span>
-    )],
     job.rollback_failed_node && [L.rollbackFailedAt, (
       <span data-testid="ha-failure-undo-failed">
         <b className="font-mono">{job.rollback_failed_node}</b>
-        {job.rollback_failed_command ? <> · <code className="font-mono break-all">{job.rollback_failed_command}</code></> : null}
+        {job.rollback_failed_command && <code className="block font-mono break-all">{job.rollback_failed_command}</code>}
         {job.rollback_failed_output && <span className={`${small} font-mono`}>{job.rollback_failed_output}</span>}
       </span>
     )],
@@ -141,26 +138,20 @@ export default function FailureSummary({ job, L, causes = {}, sshLabels, part = 
     why && !brief && commandRow,
     why && !(brief && undoBlocked) && todoRow,
     why && !brief && detailRow,
-    running.length > 0 && [L.maybeRunningTitle, (
-      <span data-testid="ha-failure-running">
-        {running.map((x) => <span key={`${x.node}|${x.what}`} className="block font-mono">{x.node} · {x.what}{x.detail ? ` — ${x.detail}` : ''}</span>)}
-      </span>
+    running.length > 0 && [L.maybeRunningNodes, (
+      <div data-testid="ha-failure-running">
+        {running.map((x) => <span key={`${x.node}|${x.what}`} className="block"><b className="font-mono">{x.node}</b> ({x.what}){x.detail ? <span className={small}>{x.detail}</span> : null}</span>)}
+        <span className="block">{L.maybeRunningTodo}</span>
+      </div>
     )],
+    brief && !autoUndone && [L.changedItems, reported && changed.length > 0 ? (
+      <span data-testid="ha-failure-changed-count">{L.changedInDetails(changed.length)}</span>
+    ) : <span data-testid="ha-failure-changed">{reported ? L.changedNone : L.changedUnknown}</span>],
   ].filter(Boolean);
   return (
-    <Notice variant="danger" title={cancelled ? L.stoppedTitle : L.failedTitle} data-testid="ha-failure">
-      {undone && (
-        <span data-testid="ha-failure-undone" data-undone={undone}>
-          {undone === 'no' ? L.notUndone : L.undone[undone]}
-          {undone !== 'no' && job.auto_rollback_note ? <span className="block text-13 break-words">{job.auto_rollback_note}</span> : null}
-        </span>
-      )}
-      {rows.length > 0 && <div data-testid="ha-failure-cause"><Pairs width="190px" rows={rows} /></div>}
+    <div className="flex flex-col gap-4" data-testid="ha-failure">
+      {rows.length > 0 && <Group title={L.causeTitle} data-testid="ha-failure-cause"><Pairs width="210px" rows={rows} /></Group>}
       {part === 'all' && changedList}
-      {brief && !autoUndone && reported && changed.length > 0 && (
-        <span data-testid="ha-failure-changed-count">{L.changedInDetails(changed.length)}</span>
-      )}
-      {brief && !autoUndone && !(reported && changed.length > 0) && changedList}
-    </Notice>
+    </div>
   );
 }

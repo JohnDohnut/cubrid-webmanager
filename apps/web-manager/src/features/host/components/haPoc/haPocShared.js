@@ -454,3 +454,16 @@ const STATE_VARIANT = {
   fail: 'rose', failure: 'rose', failed: 'rose', rollback_failed: 'rose', rollback_blocked: 'rose', interrupted: 'rose',
 };
 export const stateVariant = (state) => STATE_VARIANT[state] ?? 'slate';
+
+/**
+ * The step a run that ended without success stopped at: CMS's failure, else the failed step, else (a cancel) the one
+ * it was on. CMS fills failure only when the run stopped without an undo; after an automatic one it comes with no step
+ * (no 0, step ''), which is taken as none.
+ */
+export const failureOf = (job) => (job.failure && typeof job.failure === 'object' && (Number(job.failure.no) > 0 || job.failure.step) ? job.failure : null);
+export const stoppedStep = (job) => {
+  const steps = Array.isArray(job.steps) ? job.steps : [];
+  const f = failureOf(job);
+  const at = steps.find((s) => s.state === 'failed') ?? steps.find((s) => String(s.no) === String(job.step_no)) ?? null;
+  return f ? { no: f.no, stage: f.stage, title: at && String(at.no) === String(f.no) ? at.title : f.step, id: f.step, node: f.node, db: at?.db } : at;
+};
