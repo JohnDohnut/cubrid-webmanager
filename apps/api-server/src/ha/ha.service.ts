@@ -1,5 +1,6 @@
 import { CmsHttpsClientService } from '@cms-https-client/cms-https-client.service';
-import { BaseService, HandleCmsErrors } from '@common';
+import { BaseService, checkCmsStatusError, HandleCmsErrors } from '@common';
+import { pollCmsAsyncJob } from '../common/poll-cms-async-job';
 import { HostService } from '@host';
 import { DatabaseUserService } from '@database/user/database-user.service';
 import { CmsError } from '@error/cms/cms-error';
@@ -35,12 +36,9 @@ import { parseHaPortIdFromHaConf } from '@util';
 const HA_TASK = 'ha_task';
 /** The node add as CMS names it in its jobs and its lock line (`job`); no request sends it. */
 const CMS_JOB = 'add_nodes';
-// action check_node: its start scans the node's key and logs in before it answers; under the browser's 60 s.
-const CHECK_NODE_TIMEOUT_MS = 55_000;
-// After CMS gave up answering a run's start (its http_timeout, 30 s by default): how many times, and how far apart,
-// its jobs are asked for the run. About 10 s more, so the answer still comes well under the browser's 60 s.
-const LATE_RUN_LOOKS = 6;
-const LATE_RUN_LOOK_MS = 2000;
+// CMS answers a start once it logged in to every node and the script wrote its first state: about 100 s at most. It
+// gives up answering at its http_timeout (30 s by default); the start is then followed for the rest of that time.
+const LATE_START_MS = 75_000;
 // CMS has no job of that uuid (status, rollback), and the state the screen gets for it.
 const NO_SUCH_JOB = 'no_such_job';
 const JOB_GONE = 'gone';
@@ -231,13 +229,8 @@ export class HaService extends BaseService {
     }
   }
 
-  private async pocCall(userId: string, hostUid: string, request: CmsPocRequest, timeoutMs?: number) {
-    const response = await this.executeCmsRequest<CmsPocRequest, Record<string, unknown>>(
-      userId,
-      hostUid,
-      request,
-      timeoutMs ? { timeoutMs } : undefined
-    );
+  private async pocCall(userId: string, hostUid: string, request: CmsPocRequest) {
+    const response = await this.executeCmsRequest<CmsPocRequest, Record<string, unknown>>(userId, hostUid, request);
     return this.extractDomainData(response as { __EXEC_TIME?: unknown; note?: unknown; status?: unknown; task?: unknown });
   }
 
@@ -266,12 +259,46 @@ export class HaService extends BaseService {
   }
 
   /**
+   * Sends a start (a check, a plan, a run, an undo) and gives its answer, also when CMS gave up answering it (its note
+   * `timeout`) and goes on with it. CMS keeps that answer under a number of its own (gettaskstatus): a refusal comes
+   * from there as it is. A start that went well has that number in place of the job's uuid, so the uuid is read before
+   * from the lock line, which CMS writes ahead of the logins ("starting <uuid> <epoch> <job> <action>") and which one
+   * job at a time has. Without either the timeout stays.
+   */
+  private async startJob(userId: string, hostUid: string, request: CmsPocRequest) {
+    try {
+      return await this.pocCall(userId, hostUid, request);
+    } catch (err) {
+      const late = failedResponse(err);
+      if (!isCmsTimeout(err) || late?.['job-status'] !== 'running') throw err;
+      const uuid = typeof request.uuid === 'string' ? request.uuid : await this.uuidOnLock(userId, hostUid, request.action).catch(() => '');
+      const { response } = await pollCmsAsyncJob(
+        { hostService: this.hostService, cmsClient: this.cmsClient }, userId, hostUid, HA_TASK, late, { deadlineMs: LATE_START_MS }
+      ).catch(() => { throw err; });
+      checkCmsStatusError(response);
+      if (!uuid) throw err;
+      const { 'job-status': _taskState, ...answer } = this.extractDomainData(response) as Record<string, unknown>;
+      return { ...answer, uuid };
+    }
+  }
+
+  /** The uuid of the job this host's CMS is starting or running for `action` (its lock line), or ''. */
+  private async uuidOnLock(userId: string, hostUid: string, action: unknown): Promise<string> {
+    const res = await this.pocCall(userId, hostUid, this.taskRequest('jobs', {})) as { lock?: unknown; jobs?: unknown };
+    const [what, uuid, , job, starting] = (typeof res.lock === 'string' ? res.lock : '').trim().split(/\s+/);
+    if (!uuid) return '';
+    if (what === 'starting') return job === CMS_JOB && starting === action ? uuid : '';
+    const row = (Array.isArray(res.jobs) ? res.jobs : []).find((j) => j?.uuid === uuid);
+    return what === 'running' && row?.action === action ? uuid : '';
+  }
+
+  /**
    * POC: starts the check of this host (CMS ha_task, action check_server), before any node is given. Returns its uuid;
    * the result comes through status (`check`), as for the other checks.
    */
   @HandleCmsErrors()
   async checkServer(userId: string, hostUid: string, request: HaCheckServerDto) {
-    return this.withRefusal(hostUid, async () => this.pocCall(userId, hostUid, this.taskRequest('check_server', {
+    return this.withRefusal(hostUid, async () => this.startJob(userId, hostUid, this.taskRequest('check_server', {
       db: request.dbNames,
       ha_port_id: await this.haPortId(userId, hostUid),
       db_accounts: await this.liveDbAccounts(userId, hostUid, request.checkDbNames),
@@ -298,7 +325,7 @@ export class HaService extends BaseService {
     let keys: Record<string, unknown> = {};
     const res = await this.withRefusal(hostUid, async () => {
       try {
-        return await this.pocCall(userId, hostUid, fields, CHECK_NODE_TIMEOUT_MS);
+        return await this.startJob(userId, hostUid, fields);
       } catch (err) {
         const { hostkey_type, hostkey_sha256, hostkeys } = failedResponse(err) ?? {};
         if (hostkey_sha256) keys = { hostkey_type, hostkey_sha256, hostkeys };
@@ -320,7 +347,7 @@ export class HaService extends BaseService {
   /** POC: starts the check of the options, with every node given (CMS ha_task, action check_options). */
   @HandleCmsErrors()
   async checkOptions(userId: string, hostUid: string, request: HaCheckOptionsDto) {
-    return this.withRefusal(hostUid, async () => this.pocCall(userId, hostUid, this.taskRequest('check_options', {
+    return this.withRefusal(hostUid, async () => this.startJob(userId, hostUid, this.taskRequest('check_options', {
       ...jobFields(request),
       ha_port_id: await this.haPortId(userId, hostUid),
     })));
@@ -367,22 +394,12 @@ export class HaService extends BaseService {
     const run = request.action === 'run';
     const accounts = run ? undefined : await this.liveDbAccounts(userId, hostUid, request.checkDbNames);
     const haPortId = await this.haPortId(userId, hostUid);
-    const start = () => this.withRefusal(hostUid, () => this.pocCall(userId, hostUid, this.taskRequest(request.action, {
+    const res = await this.withRefusal(hostUid, () => this.startJob(userId, hostUid, this.taskRequest(request.action, {
       ...jobFields(request),
       ...(run ? runFields(request) : {}),
       ha_port_id: haPortId,
       db_accounts: accounts,
     })));
-    let res: unknown;
-    try {
-      res = await start();
-    } catch (err) {
-      // CMS gave up answering a run's start while it goes on starting it: the run is the one its lock line names, and
-      // once its script is seen running it is answered, and kept below, as started. Not seen running: the failure stays.
-      const uuid = run && isCmsTimeout(err) ? await this.runOnLock(userId, hostUid).catch(() => '') : '';
-      if (!uuid) throw err;
-      res = { uuid, job: CMS_JOB, action: 'run', job_status: 'running' };
-    }
     // A run is kept (without passwords) so it can be found again after the browser closed.
     const uuid = (res as { uuid?: unknown })?.uuid;
     if (run && typeof uuid === 'string' && uuid) {
@@ -402,35 +419,6 @@ export class HaService extends BaseService {
       }
     }
     return res;
-  }
-
-  /**
-   * The uuid of the node add run this host's CMS has running now, or ''. CMS reserves its lock for a job
-   * before it logs in to the nodes ("starting <uuid> <epoch> <job> <action>"), the job's script then holds it
-   * ("running <uuid> ..."), and one HA job at a time has it: its jobs answer gives that line. A run only reserved is
-   * asked about again until its script runs: its start can still fail (a node's login), which leaves no job.
-   */
-  private async runOnLock(userId: string, hostUid: string): Promise<string> {
-    let reserved = '';
-    for (let look = 0; look < LATE_RUN_LOOKS; look += 1) {
-      if (look > 0) await this.wait(LATE_RUN_LOOK_MS);
-      const res = await this.pocCall(userId, hostUid, this.taskRequest('jobs', {})) as { lock?: unknown; jobs?: unknown };
-      const [what, uuid, , job, action] = (typeof res?.lock === 'string' ? res.lock : '').trim().split(/\s+/);
-      // Another job's line, or none: the run reserved did not start.
-      if (!uuid || (reserved && uuid !== reserved)) return '';
-      if (what === 'running') {
-        // Its job row comes once the script wrote its first state: then it must be a run of this job.
-        const row = (Array.isArray(res.jobs) ? res.jobs : []).find((j) => j?.uuid === uuid) as { job?: unknown; action?: unknown } | undefined;
-        return !row || (row.job === CMS_JOB && row.action === 'run') ? uuid : '';
-      }
-      if (what !== 'starting' || job !== CMS_JOB || action !== 'run') return '';
-      reserved = uuid;
-    }
-    return '';
-  }
-
-  private wait(ms: number): Promise<void> {
-    return new Promise((resolve) => setTimeout(resolve, ms));
   }
 
   /** POC: the runs started on this host (newest first), each with its nodes' logins but no password. */
@@ -479,7 +467,7 @@ export class HaService extends BaseService {
   async rollbackAddNodes(userId: string, hostUid: string, request: HaAddNodesRollbackDto) {
     const abandoned = request.abandonNodes ?? [];
     return this.withJobGone(userId, hostUid, request.uuid, () => this.withRefusal(hostUid, () => (
-      this.pocCall(userId, hostUid, this.taskRequest('rollback', {
+      this.startJob(userId, hostUid, this.taskRequest('rollback', {
         uuid: request.uuid,
         login: [...request.newNodes, ...request.existingNodes].filter((n) => !abandoned.includes(n.host)).map(loginOf),
         abandon_node: abandoned,

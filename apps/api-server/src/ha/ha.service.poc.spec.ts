@@ -319,47 +319,56 @@ describe('HaService HA node add POC', () => {
     await expect(service.addNodesStatus('user', 'h1', { uuid: 'bad', offset: 0 })).rejects.toBeTruthy();
   });
 
-  it('answers and keeps a run CMS gave up answering the start of, by the lock line of its jobs answer', async () => {
-    const req = { action: 'run' as const, newNodes: [{ ...node('ns1'), role: 'slave' as const }], existingNodes: [node('hasl1')] };
-    const wait = jest.spyOn(service as unknown as { wait: (ms: number) => Promise<void> }, 'wait').mockResolvedValue(undefined);
-    const jobsAsked = () => cmsClient.postAuthenticated.mock.calls.filter((c) => c[1].action === 'jobs').length;
-    // CMS gives up answering every start; its jobs answers have `locks` in turn (the last one from then on) and `rows`.
-    const cms = (locks: string[], rows: unknown[] = []) => {
-      let asked = 0;
-      cmsClient.postAuthenticated.mockReset().mockImplementation(async (_host: unknown, r: { task: string; action?: string }) => {
-        if (r.task !== 'ha_task') return { status: 'failure', note: 'cannot open', task: r.task };
-        if (r.action !== 'jobs') return { status: 'failure', note: 'timeout', task: 'ha_task' };
-        const lock = locks[Math.min(asked, locks.length - 1)];
-        asked += 1;
-        return { status: 'success', note: 'none', task: 'ha_task', jobs: lock.startsWith('running') ? rows : [], lock };
-      });
-    };
-    // Still logging in to the nodes (reserved for this run), then its script runs: only then is it answered and kept.
-    cms(['starting r7 1765414800 add_nodes run', 'starting r7 1765414802 add_nodes run', 'running r7 4242 1765414900']);
-    expect(await service.addNodes('user', 'h1', req)).toMatchObject({ uuid: 'r7', action: 'run', job_status: 'running' });
-    expect(registry.add).toHaveBeenCalledWith('user', 'h1', expect.objectContaining({ uuid: 'r7', action: 'run' }));
-    expect(jobsAsked()).toBe(3);
-    expect(wait).toHaveBeenCalledTimes(2);
-    // Its script already runs.
-    cms(['running r8 4242 1765414900'], [{ uuid: 'r8', job: 'add_nodes', action: 'run', job_status: 'running' }]);
-    expect(await service.addNodes('user', 'h1', req)).toMatchObject({ uuid: 'r8' });
-    // Reserved but never seen running (its start failed and left no job, another job runs instead, or it is still on
-    // its way after the last look), no job on the lock, or not a run of this job: the failure stays and nothing is kept.
-    registry.add.mockClear();
-    for (const locks of [['starting r9 1765414800 add_nodes run', ''], ['starting r9 1765414800 add_nodes run', 'running z1 4242 1765414900'], [''], ['starting p1 1765414800 add_nodes plan'], ['starting x1 1765414800 other_job run']]) {
-      cms(locks);
-      await expect(service.addNodes('user', 'h1', req)).rejects.toBeTruthy();
+  it('follows a start CMS gave up answering to its real answer, with the job\'s own uuid from the lock line', async () => {
+    jest.useFakeTimers();
+    try {
+      const nodes = { newNodes: [{ ...node('ns1'), role: 'slave' as const }], existingNodes: [] };
+      // CMS gives up on every start, goes on with it as its task 77, and ends it with `end` (after one more look).
+      const cms = (lock: string, end: Record<string, unknown>, jobs: unknown[] = []) => {
+        let looks = 0;
+        cmsClient.postAuthenticated.mockReset().mockImplementation(async (_h: unknown, r: { task: string; action?: string; uuid?: string }) => {
+          if (r.task === 'gettaskstatus') {
+            expect(r.uuid).toBe('77');
+            looks += 1;
+            return looks < 2 ? { status: 'success', note: 'none', uuid: '77', 'job-status': 'running' } : { task: 'ha_task', ...end, uuid: '77' };
+          }
+          if (r.task !== 'ha_task') return { status: 'failure', note: 'cannot open', task: r.task };
+          if (r.action === 'jobs') return { status: 'success', note: 'none', task: 'ha_task', jobs, lock };
+          return { status: 'failure', note: 'timeout', task: 'ha_task', uuid: '77', 'job-status': 'running' };
+        });
+      };
+      const settle = async (call: Promise<unknown>) => {
+        const done = call.then((value) => ({ value }), (error) => ({ error }));
+        await jest.advanceTimersByTimeAsync(120_000);
+        return done as Promise<{ value?: unknown; error?: unknown }>;
+      };
+      const ok = { status: 'success', note: 'none', 'job-status': 'success', job_status: 'running' };
+      cms('starting r7 1765414800 add_nodes run', { ...ok, action: 'run' });
+      expect((await settle(service.addNodes('user', 'h1', { action: 'run', ...nodes }))).value).toEqual({ uuid: 'r7', action: 'run', job_status: 'running' });
+      expect(registry.add).toHaveBeenCalledWith('user', 'h1', expect.objectContaining({ uuid: 'r7' }));
+      // Asked once only: nothing is sent again.
+      expect(cmsClient.postAuthenticated.mock.calls.filter((c) => c[1].action === 'run')).toHaveLength(1);
+      // Its script already runs; a check is found the same way.
+      cms('running c8 4242 1765414900', { ...ok, action: 'check_node' }, [{ uuid: 'c8', job: 'add_nodes', action: 'check_node' }]);
+      expect((await settle(service.checkNode('user', 'h1', node('nx1')))).value).toMatchObject({ uuid: 'c8' });
+      // An undo is of the job asked for.
+      cms('', { ...ok, action: 'rollback' });
+      expect((await settle(service.rollbackAddNodes('user', 'h1', { uuid: 'u1', ...nodes }))).value).toMatchObject({ uuid: 'u1' });
+      // A refusal that came late is the same refusal.
+      registry.add.mockClear();
+      const checks = [{ node: 'ns1', code: 'login_timeout', message: 'ns1: no answer', action: '' }];
+      cms('starting r9 1765414800 add_nodes run', { ...refusal('login_failed', 'ns1: no answer', { node_checks: checks }), 'job-status': 'error' });
+      expect((await settle(service.addNodes('user', 'h1', { action: 'run', ...nodes }))).value).toMatchObject({ login_failed: true, node_checks: checks });
+      // Started, but its uuid is not known (another action on the lock), or never answered: the timeout stays.
+      for (const [lock, end] of [['starting p1 1765414800 add_nodes plan', ok], ['starting r9 1765414800 add_nodes run', { status: 'success', 'job-status': 'running' }]] as const) {
+        cms(lock, end);
+        const { error } = await settle(service.addNodes('user', 'h1', { action: 'run', ...nodes }));
+        expect(error).toMatchObject({ additionalData: { response: { note: 'timeout' } } });
+      }
+      expect(registry.add).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
     }
-    cms(['starting r9 1765414800 add_nodes run']);
-    await expect(service.addNodes('user', 'h1', req)).rejects.toBeTruthy();
-    expect(jobsAsked()).toBe(6);
-    cms(['running p2 4242 1765414900'], [{ uuid: 'p2', job: 'add_nodes', action: 'plan', job_status: 'running' }]);
-    await expect(service.addNodes('user', 'h1', req)).rejects.toBeTruthy();
-    // A plan's start is not looked for.
-    cms(['starting p3 1765414800 add_nodes plan']);
-    await expect(service.addNodes('user', 'h1', { ...req, action: 'plan' })).rejects.toBeTruthy();
-    expect(cmsClient.postAuthenticated.mock.calls.map((c) => c[1].action)).not.toContain('jobs');
-    expect(registry.add).not.toHaveBeenCalled();
   });
 
   it('takes a job CMS does not have as gone from a status or an undo, but not from a cancel', async () => {
