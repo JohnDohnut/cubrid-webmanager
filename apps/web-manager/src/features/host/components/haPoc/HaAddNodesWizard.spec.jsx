@@ -561,7 +561,7 @@ it('shows on which node and path the plan failed', async () => {
       uuid: 'p1', job_status: 'fail', phase: 'done', error: 'precheck_failed', message: 'ns1 cannot write: /data/x (/data/x is not writable)', output: '',
       steps: [
         { no: 1, stage: 'S1', id: 'precheck', title: 'Check this server', node: '', db: '', state: 'done' },
-        { no: 6, stage: 'S3', id: 'preflight', title: 'Try a transfer and the folders the restore writes', node: 'ns1', db: '', state: 'failed', detail: 'ns1 cannot write: /data/x (/data/x is not writable)' },
+        { no: 6, stage: 'S3', id: 'preflight_new', title: 'Try a transfer and the folders the restore writes', node: 'ns1', db: '', state: 'failed', detail: 'ns1 cannot write: /data/x (/data/x is not writable)' },
       ],
     });
     await click(button('Get the plan'));
@@ -649,7 +649,7 @@ it('lists the failed plan checks by node, path and reason when CMS gives them', 
     mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
     mocks.status.mockResolvedValue({
       uuid: 'p1', job_status: 'fail', phase: 'done', error: 'precheck_failed', message: 'ns1 cannot write: ...', output: '',
-      steps: [{ no: 6, stage: 'S3', id: 'preflight', title: 'Try the folders', node: 'ns1', db: '', state: 'failed', detail: 'ns1 cannot write: ...' }],
+      steps: [{ no: 6, stage: 'S3', id: 'preflight_new', title: 'Try the folders', node: 'ns1', db: '', state: 'failed', detail: 'ns1 cannot write: ...' }],
       preflight_failures: [
         { node: 'ns1', path: '/d/hadb', reason: 'not_writable', detail: '/d is not writable' },
         { node: 'ns1', path: '/d/ha_add_nodes_backup', reason: 'no_room', detail: '10 bytes free, about 99 needed' },
@@ -689,7 +689,7 @@ it('says per node why the plan could not reach it over ssh', async () => {
     mocks.start.mockResolvedValueOnce({ uuid: 'p1', job_status: 'running' });
     mocks.status.mockResolvedValue({
       uuid: 'p1', action: 'plan', job_status: 'fail', phase: 'done', error: 'name_unresolved', message: 'ns1: no such host', output: '',
-      steps: [{ no: 2, stage: 'S2', id: 'node_check', title: 'Check a new node', node: 'ns1', db: '', state: 'failed', detail: 'getent hosts ns1: not found' }],
+      steps: [{ no: 2, stage: 'S2', id: 'node_check_new', title: 'Check a new node', node: 'ns1', db: '', state: 'failed', detail: 'getent hosts ns1: not found' }],
     });
     await click(button('Get the plan'));
     await poll();

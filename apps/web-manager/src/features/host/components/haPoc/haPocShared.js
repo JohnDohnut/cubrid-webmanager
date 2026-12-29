@@ -245,6 +245,7 @@ const FULL_PHASE_OF = {
   full_stop: 'stop',
   full_start_master: 'masterStart',
   full_master_server: 'masterStart',
+  full_first_copylog: 'masterStart',
   full_start_new: 'masterStart',
   full_wait_master: 'waitActive',
   full_start_existing: 'restStart',

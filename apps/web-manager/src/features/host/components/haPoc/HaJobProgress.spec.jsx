@@ -563,7 +563,7 @@ it('shows the full restart phases and its downtime, and undoes a stalled old mas
       { no: 20, stage: 'S18', id: 'full_stop', title: 'Full restart: stop', node: 'nodeA', state: 'done' },
       { no: 21, stage: 'S18', id: 'full_start_master', title: 'Full restart: start the old master', node: 'nodeA', state: 'done' },
       { no: 22, stage: 'S18', id: 'full_master_server', title: 'Full restart: wait until the old master\'s databases run', node: 'nodeA', state: 'done' },
-      { no: 23, stage: 'S18', id: 'first_copylog', title: 'First copy of the replication log (from the restarted master)', node: 'nodeX1', db: 'hadb', state: 'done' },
+      { no: 23, stage: 'S18', id: 'full_first_copylog', title: 'First copy of the replication log (from the restarted master)', node: 'nodeX1', db: 'hadb', state: 'done' },
       { no: 24, stage: 'S18', id: 'full_wait_master', title: 'Full restart: wait', node: 'nodeA', state: 'failed' },
       { no: 25, stage: 'S18', id: 'full_start_existing', title: 'Full restart: start the existing node', node: 'nodeB', state: 'pending' },
     ] };

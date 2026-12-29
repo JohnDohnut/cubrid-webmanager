@@ -990,7 +990,7 @@ export default function HaAddNodesWizard({ hostUid, onRunChange, onStartingRun, 
                     {preflight.length === 0 && nodeChecks.length === 0 && planFailures.map((f) => {
                       // A node check that failed on ssh: the cause and what to do, for that node.
                       const sshCode = f.error || planJob.error;
-                      if (f.id === 'node_check' && W.sshCauses[sshCode]) {
+                      if (String(f.id).startsWith('node_check_') && W.sshCauses[sshCode]) {
                         return (
                           <SshProblem
                             key={f.no}

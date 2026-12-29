@@ -45,6 +45,10 @@ it('reads the full restart phases from the job steps: none without a full restar
   // The wait for the old master's databases is part of its start.
   const withServer = [{ id: 'full_start_master', state: 'done' }, { id: 'full_master_server', state: 'running' }];
   expect(fullRestartPhases(withServer)[1]).toEqual({ phase: 'masterStart', state: 'running' });
+  // So is the new nodes' first log copy from it: one that fails shows there.
+  const copyFailed = [{ id: 'full_stop', state: 'done' }, { id: 'full_start_master', state: 'done' }, { id: 'full_master_server', state: 'done' },
+    { id: 'full_first_copylog', state: 'failed' }, { id: 'full_start_new', state: 'pending' }, { id: 'full_wait_master', state: 'pending' }];
+  expect(fullRestartPhases(copyFailed).map((p) => p.state)).toEqual(['done', 'failed', 'pending', 'pending']);
 });
 
 it('takes table fields that are not arrays, or hold null entries, as rows without them', async () => {
@@ -60,6 +64,9 @@ it('names a step by its id in Korean, and keeps CMS\'s title for an id it does n
   const { CM } = await import('../../../../constants/cmLabels');
   expect(stepTitle({ id: 'send_backup', title: 'Send the backup' }, CM_KO.haSlavePoc.stepTitles)).toBe('백업 보내기');
   expect(stepTitle({ id: 'new_step', title: 'Something new' }, CM_KO.haSlavePoc.stepTitles)).toBe('Something new');
+  // The checks of an existing node and of a new one are steps of their own.
+  expect(stepTitle({ id: 'node_check_existing', title: 'Check an existing node' }, CM_KO.haSlavePoc.stepTitles)).toBe('기존 노드 확인');
+  expect(stepTitle({ id: 'node_check_new', title: 'Check a new node' }, CM_KO.haSlavePoc.stepTitles)).toBe('새 노드 확인');
   expect(stepTitle({ id: 'send_backup', title: 'Send the backup' }, CM.haSlavePoc.stepTitles)).toBe('Send the backup');
   expect(stepTitle({ id: 'x' }, undefined)).toBe('x');
 });
