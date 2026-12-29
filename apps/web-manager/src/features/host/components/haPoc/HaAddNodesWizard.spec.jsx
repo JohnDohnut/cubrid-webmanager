@@ -8,13 +8,18 @@ vi.hoisted(() => {
   window.matchMedia ??= () => ({ matches: false, addEventListener: () => undefined, removeEventListener: () => undefined });
 });
 // `check`: a node's connection check; `follow`: a check job followed to its end (its poll is haCheckJob's own test).
-const mocks = vi.hoisted(() => ({ heartbeat: vi.fn(), check: vi.fn(), checkHost: vi.fn(), checkOptions: vi.fn(), follow: vi.fn(), start: vi.fn(), status: vi.fn(), jobs: vi.fn(), rollback: vi.fn(), held: vi.fn() }));
+const mocks = vi.hoisted(() => ({ startInfo: vi.fn(), heartbeat: vi.fn(), check: vi.fn(), checkHost: vi.fn(), checkOptions: vi.fn(), follow: vi.fn(), start: vi.fn(), status: vi.fn(), jobs: vi.fn(), rollback: vi.fn(), held: vi.fn() }));
 vi.mock('../../../../api/apiClient', () => ({ default: { defaults: { headers: { common: {} } } } }));
+// The host's start info as the store's own read takes it: { ok, value | error, seq }.
+vi.mock('../../../database/databaseApi', async (original) => ({ databaseApi: { ...(await original()).databaseApi, readStartInfo: mocks.startInfo } }));
 vi.mock('../../../server/monitoringApi', () => ({ monitoringApi: { getHaHeartbeatList: mocks.heartbeat } }));
 vi.mock('../../hostApi', () => ({
   hostApi: { haAddNodesCheckNode: mocks.check, haAddNodesCheckServer: mocks.checkHost, haAddNodesCheckOptions: mocks.checkOptions, haAddNodesStart: mocks.start, haAddNodesStatus: mocks.status, haAddNodesJobs: mocks.jobs, haAddNodesRollback: mocks.rollback, haHeldJobs: mocks.held },
 }));
 vi.mock('./haCheckJob', async (original) => ({ ...(await original()), followCheck: mocks.follow }));
+// The reducer the app's store keeps under `database`.
+import databaseReducer from '../../../database/databaseCoreSlice';
+import { closeHostTabs } from '../../../layout/layoutSlice';
 import HaAddNodesWizard from './HaAddNodesWizard';
 
 let container;
@@ -61,15 +66,21 @@ afterEach(async () => {
 
 // The window's bottom row, when the wizard is given one for its buttons.
 let buttonRow;
-const render = (database) => act(async () => {
+let store;
+const mount = (databaseReducerOf) => act(async () => {
   const fixed = {
     user: { preferences: { uiLocale: 'en' } },
     host: { hosts: [{ uid: 'h1', alias: 'hamaster', address: '127.0.0.1', port: 8001 }] },
-    database,
   };
-  const store = configureStore({ reducer: Object.fromEntries(Object.entries(fixed).map(([key, value]) => [key, () => value])) });
+  store = configureStore({ reducer: { ...Object.fromEntries(Object.entries(fixed).map(([key, value]) => [key, () => value])), database: databaseReducerOf } });
   root.render(<Provider store={store}><HaAddNodesWizard hostUid="h1" onRunChange={onRunChange} onStartingRun={onStartingRun} resumeUuid={resumeUuid} savedJob={savedJob} buttonRow={buttonRow} /></Provider>);
 });
+// The host's lists as another screen has read them.
+const render = (database) => mount(() => database);
+// A host whose start info no screen has read (the wizard opened from the host's menu before the host was selected):
+// the store's own database state, which only a start-info read fills.
+const renderUnread = () => mount(databaseReducer);
+const startInfo = (haDbNames, seq = 1) => ({ ok: true, seq, value: { dblist: { dbs: [{ dbname: 'hadb' }] }, activelist: { active: [{ dbname: 'hadb' }] }, haDbNames } });
 
 const text = () => container.textContent;
 const nextButton = () => [...container.querySelectorAll('button')].find((b) => b.textContent === 'Next');
@@ -103,6 +114,8 @@ it('lists every database of ha_db_list on an HA master, with its running and HA 
     activeDatabasesByHost: { h1: ['hadb'] },
   });
   expect(mocks.heartbeat).toHaveBeenCalledWith('h1');
+  // The start info another screen has read is not asked for again.
+  expect(mocks.startInfo).not.toHaveBeenCalled();
   expect(tid('ha-target-mode').getAttribute('data-mode')).toBe('ha');
   expect(rowOf('ha-target-node-hamaster').textContent).toBe('hamaster (this host)Master');
   expect(rowOf('ha-target-node-hasl1').textContent).toBe('hasl1Slave');
@@ -230,11 +243,51 @@ it('on a single server, needs one agreement only when every running database is 
   expect(nextButton().disabled).toBe(false);
 });
 
-it('waits for the host start info before choosing the mode', async () => {
-  await render({ haDbNamesByHost: {}, databasesByHost: {}, activeDatabasesByHost: {} });
+it('asks for the host start info itself when no screen has read it, and goes on once it comes', async () => {
+  let answer;
+  mocks.startInfo.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+  mocks.heartbeat.mockResolvedValue(heartbeat('master'));
+  await renderUnread();
+  expect(mocks.startInfo).toHaveBeenCalledTimes(1);
+  expect(mocks.startInfo).toHaveBeenCalledWith('h1', { fresh: false });
   expect(text()).toContain('Reading the HA nodes');
   expect(text()).not.toContain('Mode:');
+  expect(tid('ha-target-reread')).toBeNull();
   expect(nextButton().disabled).toBe(true);
+  await act(async () => answer(startInfo(['hadb'])));
+  expect(mocks.startInfo).toHaveBeenCalledTimes(1);
+  expect(mocks.heartbeat).toHaveBeenCalledWith('h1');
+  expect(tid('ha-target-mode').getAttribute('data-mode')).toBe('ha');
+  expect(row('hadb').textContent).toBe('hadbrunningactive');
+  expect(mocks.checkHost).toHaveBeenCalledTimes(1);
+  expect(tid('ha-target-error')).toBeNull();
+});
+
+it('shows why the host start info did not come, and asks again only when told to', async () => {
+  mocks.startInfo.mockResolvedValue({ ok: false, seq: 1, error: new Error('timeout of 60000ms exceeded') });
+  await renderUnread();
+  expect(mocks.startInfo).toHaveBeenCalledTimes(1);
+  expect(tid('ha-target-error').textContent).toBe('timeout of 60000ms exceeded');
+  expect(text()).not.toContain('Reading the HA nodes');
+  expect(nextButton().disabled).toBe(true);
+  mocks.startInfo.mockResolvedValue(startInfo([], 2));
+  await click(tid('ha-target-reread'));
+  expect(mocks.startInfo).toHaveBeenCalledTimes(2);
+  expect(tid('ha-target-mode').getAttribute('data-mode')).toBe('single');
+  expect(tid('ha-target-error')).toBeNull();
+  expect(tid('ha-target-reread')).toBeNull();
+});
+
+it('does not stay reading when the start info answered after the host was closed', async () => {
+  let answer;
+  mocks.startInfo.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+  await renderUnread();
+  await act(async () => store.dispatch(closeHostTabs('h1')));
+  await act(async () => answer(startInfo(['hadb'])));
+  expect(mocks.startInfo).toHaveBeenCalledTimes(1);
+  expect(tid('ha-target-error').textContent).toBe('The request could not be completed.');
+  expect(text()).not.toContain('Reading the HA nodes');
+  expect(tid('ha-target-reread')).not.toBeNull();
 });
 
 const type = (input, value) => act(async () => {

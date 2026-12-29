@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useSelector } from 'react-redux';
+import { useDispatch, useSelector, useStore } from 'react-redux';
 import { hostApi } from '../../hostApi';
 import { dbKey } from '../../../database/dbKey';
+import { fetchDatabaseStartInfo } from '../../../database/databaseSlice';
 import { monitoringApi } from '../../../server/monitoringApi';
 import { extractHaHeartbeatNodes, getHaDbServerModes } from '../../haPeerUtils';
 import { RadioGroup } from '../../../../components/ds/forms/Radio';
@@ -107,6 +108,23 @@ export default function HaAddNodesWizard({ hostUid, onRunChange, onStartingRun, 
   // of CMS for it, and its undo is not offered: what CMS has now may differ).
   const saved = Boolean(savedJob);
   const [step, setStep] = useState(saved ? STEP_PROGRESS : STEP_TARGET);
+  // This host's start info, asked for here when no screen has read it yet (the wizard opened from the host's menu
+  // before the host was selected): once, and again only when the user asks. `startInfoEnd`: a read that ended
+  // without giving the list ({ reason }: '' when it answered and the list still was not taken, the host closed since).
+  const dispatch = useDispatch();
+  const store = useStore();
+  const [startInfoEnd, setStartInfoEnd] = useState(null);
+  const [startInfoAsks, setStartInfoAsks] = useState(0);
+  useEffect(() => {
+    if (haKnown || saved) return undefined;
+    let cancelled = false;
+    dispatch(fetchDatabaseStartInfo({ hostUid, isBackground: true })).unwrap()
+      .then(() => '', (err) => (typeof err === 'string' ? err : errorText(err)))
+      .then((reason) => {
+        if (!cancelled && store.getState().database.haDbNamesByHost?.[hostUid] === undefined) setStartInfoEnd({ reason });
+      });
+    return () => { cancelled = true; };
+  }, [dispatch, store, hostUid, haKnown, saved, startInfoAsks]);
   // This node's name and role, the group's other nodes with theirs, and each HA database's state (heartbeat list).
   const [ha, setHa] = useState({ done: false, self: '', role: null, nodes: [], modes: {}, error: null });
   // Single server: the databases to put in HA, and the restarts agreed for exactly that pick.
@@ -783,6 +801,9 @@ export default function HaAddNodesWizard({ hostUid, onRunChange, onStartingRun, 
     agree: W.startBlockedAgree,
     'old-records': L.oldRecordsInUse,
   };
+  // Why the first step cannot go on: the start info did not come, or the HA nodes could not be read.
+  const startInfoFailed = !haKnown && startInfoEnd !== null;
+  const targetError = startInfoFailed ? startInfoEnd.reason || CM.requestFailedMsg : isHaDb && ha.done ? ha.error : null;
   const reading = (testId, text) => <span className="text-14 text-slate-600 dark:text-slate-400" data-testid={testId}>{text}</span>;
   const pkHint = notLoggedIn.length > 0 && <span data-testid="ha-pk-login-hint">{W.pkLoginHint(notLoggedIn.join(', '))}</span>;
   // Nothing before the first check.
@@ -826,8 +847,8 @@ export default function HaAddNodesWizard({ hostUid, onRunChange, onStartingRun, 
             {!hasJobs && !runJob && jobsNotes}
             {/* Until the unfinished jobs are read, not past here (the screen for them comes first when there are any). */}
             {!jobsRead && reading('ha-jobs-reading', W.readingJobs)}
-            {(!haKnown || (isHaDb && !ha.done)) && reading('ha-reading', W.readingHa)}
-            {isHaDb && ha.done && ha.error && <span className={`${note} text-rose-600 dark:text-rose-400`} data-testid="ha-target-error">{ha.error}</span>}
+            {!targetError && (!haKnown || (isHaDb && !ha.done)) && reading('ha-reading', W.readingHa)}
+            {targetError && <span className={`${note} text-rose-600 dark:text-rose-400`} data-testid="ha-target-error">{targetError}</span>}
             {isHaDb && ha.done && !ha.error && (
               <>
                 <HaTarget
@@ -1188,6 +1209,11 @@ export default function HaAddNodesWizard({ hostUid, onRunChange, onStartingRun, 
           {step === STEP_TARGET && !showJobs && (isHaDb ? hostCheck?.notRun : picked.length > 0) && (
             <Button variant="secondary" onClick={checkHost} disabled={checking} data-testid="ha-target-check">
               {hostCheckShown ? W.checkResult.recheck : W.checkRun}
+            </Button>
+          )}
+          {step === STEP_TARGET && !showJobs && startInfoFailed && (
+            <Button variant="secondary" onClick={() => { setStartInfoEnd(null); setStartInfoAsks((n) => n + 1); }} data-testid="ha-target-reread">
+              {W.checkResult.recheck}
             </Button>
           )}
           {step === STEP_OPTIONS && (
