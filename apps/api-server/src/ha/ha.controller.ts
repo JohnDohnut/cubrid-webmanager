@@ -1,7 +1,7 @@
 import { Body, Controller, Logger, Param, Post, Request } from '@nestjs/common';
 import { HeartbeatListClientResponse } from '@api-interfaces';
 import { HaReloadCmsResponse } from '@type/cms-response';
-import { HaAddNodesDto, HaAddNodesJobDto, HaAddNodesRollbackDto, HaSshCheckDto, HeartbeatListDto } from '@type/index';
+import { HaAddNodesDto, HaAddNodesJobDto, HaAddNodesRollbackDto, HaCheckNodeDto, HaCheckOptionsDto, HaCheckServerDto, HeartbeatListDto } from '@type/index';
 import { HaService } from './ha.service';
 import { LogAction, SkipActionLog } from '@api-log/log-action.decorator';
 
@@ -47,15 +47,39 @@ export class HaController {
   }
 
   /**
-   * POC (HA node add): ssh connection check from this host to a new or an existing node.
+   * POC (HA node add): starts the check of this host.
    *
-   * @route POST /:hostUid/ha/add-nodes/check-connection
+   * @route POST /:hostUid/ha/add-nodes/check-server
    */
   @SkipActionLog()
-  @Post('add-nodes/check-connection')
-  async checkSshConnection(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaSshCheckDto) {
-    this.logger.log(`HA node add: ssh check from host ${hostUid}`);
-    return await this.haService.checkSshConnection(req.user.sub, hostUid, body);
+  @Post('add-nodes/check-server')
+  async checkServer(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaCheckServerDto) {
+    this.logger.log(`HA node add: check of host ${hostUid}`);
+    return await this.haService.checkServer(req.user.sub, hostUid, body);
+  }
+
+  /**
+   * POC (HA node add): the login to a new or an existing node from this host, then its check.
+   *
+   * @route POST /:hostUid/ha/add-nodes/check-node
+   */
+  @SkipActionLog()
+  @Post('add-nodes/check-node')
+  async checkNode(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaCheckNodeDto) {
+    this.logger.log(`HA node add: node check from host ${hostUid}`);
+    return await this.haService.checkNode(req.user.sub, hostUid, body);
+  }
+
+  /**
+   * POC (HA node add): starts the check of the options.
+   *
+   * @route POST /:hostUid/ha/add-nodes/check-options
+   */
+  @SkipActionLog()
+  @Post('add-nodes/check-options')
+  async checkOptions(@Request() req, @Param('hostUid') hostUid: string, @Body() body: HaCheckOptionsDto) {
+    this.logger.log(`HA node add: options check on host ${hostUid}`);
+    return await this.haService.checkOptions(req.user.sub, hostUid, body);
   }
 
   /**

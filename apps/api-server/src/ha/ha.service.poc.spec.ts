@@ -23,7 +23,11 @@ describe('HaService HA node add POC', () => {
   // The first ha_task request (a node add reads cubrid_ha.conf before it).
   const sent = () => cmsClient.postAuthenticated.mock.calls.map((c) => c[1]).find((r) => r.task === 'ha_task');
   const node = (host: string) => ({ host, sshPort: 22, osUser: 'cubrid', osPassword: 'pw', hostKeyFingerprint: `SHA256:${host}` });
-  const cmsNode = (host: string) => ({ host, ssh_port: '22', os_user: 'cubrid', os_password: 'pw', hostkey_sha256: `SHA256:${host}` });
+  const login = (host: string) => ({ host, ssh_port: '22', os_user: 'cubrid', os_password: 'pw', hostkey_sha256: `SHA256:${host}` });
+  // A request as CMS gets it: every key counts, as the script refuses one it does not know.
+  const wire = () => JSON.parse(JSON.stringify(sent()));
+  const refusal = (code: string, message: string, more: Record<string, unknown> = {}, action = '') => (
+    { status: 'failure', note: message, task: 'ha_task', cms: { code, message, action }, ...more });
 
   beforeEach(async () => {
     cmsClient = { postAuthenticated: jest.fn().mockResolvedValue({ status: 'success', note: 'none', task: 'ha_task', uuid: 'u1', job_status: 'running' }) };
@@ -50,18 +54,16 @@ describe('HaService HA node add POC', () => {
       confirmMasterRestart: true,
       checkDbNames: ['hadb', 'hadb2', 'gone'],
     });
-    expect(sent()).toEqual(expect.objectContaining({
+    expect(wire()).toEqual({
       task: 'ha_task',
+      token: 't',
       action: 'plan',
-      job: 'add_nodes',
-      new_nodes: [{ role: 'slave', ...cmsNode('nx1') }, { role: 'replica', ...cmsNode('ny1') }],
-      existing_nodes: [cmsNode('hasl1')],
-      start_ha: 'yes',
+      login: [login('nx1'), login('ny1'), login('hasl1')],
+      new: ['slave:nx1:22:cubrid', 'replica:ny1:22:cubrid'],
+      existing: ['hasl1:22:cubrid'],
       // hadb2: saved login only; gone: logged out. Neither goes.
       db_accounts: [{ db: 'hadb', user: 'dba', password: 'dbpw' }],
-    }));
-    expect(sent()).not.toHaveProperty('confirm_master_restart');
-    expect(sent()).not.toHaveProperty('db_names');
+    });
     expect(res).toMatchObject({ uuid: 'u1', job_status: 'running' });
   });
 
@@ -94,17 +96,18 @@ describe('HaService HA node add POC', () => {
       startHa: false,
       checkDbNames: ['hadb'],
     });
-    expect(sent()).toEqual(expect.objectContaining({
+    expect(wire()).toEqual({
+      task: 'ha_task',
+      token: 't',
       action: 'run',
-      db_names: 'hadb,hadb2',
-      confirm_master_restart: 'yes',
-      confirm_other_db_restart: 'yes',
-      rollback_convert: 'yes',
-      start_ha: 'no',
-      existing_nodes: [],
-    }));
-    expect(sent()).not.toHaveProperty('confirm_new_node_db_restart');
-    expect(sent()).not.toHaveProperty('db_accounts');
+      login: [login('nx1')],
+      new: ['slave:nx1:22:cubrid'],
+      db: ['hadb', 'hadb2'],
+      confirm_master_restart: true,
+      confirm_other_db_restart: true,
+      rollback_convert: true,
+      no_start_ha: true,
+    });
     // The run is kept to find again, with the nodes' logins but never a password.
     expect(registry.add).toHaveBeenCalledWith('user', 'h1', expect.objectContaining({
       uuid: 'u1',
@@ -124,78 +127,95 @@ describe('HaService HA node add POC', () => {
       hostsEntries: [{ name: 'm', ip: '10.0.0.1' }],
       transferLimitMbPerSec: 0,
     });
-    expect(sent()).toEqual(expect.objectContaining({
-      new_nodes: [{ role: 'slave', ...cmsNode('nx1'), ip: '10.0.0.21' }],
-      existing_nodes: [cmsNode('hasl1')],
+    expect(wire()).toEqual({
+      task: 'ha_task',
+      token: 't',
+      action: 'run',
+      login: [{ ...login('nx1'), ip: '10.0.0.21' }, login('hasl1')],
+      new: ['slave:nx1:22:cubrid'],
+      existing: ['hasl1:22:cubrid'],
+      node_ip: ['nx1=10.0.0.21'],
       name_resolution: 'cubrid_hosts',
-      hosts_entries: [{ name: 'm', ip: '10.0.0.1' }],
-      transfer_limit_mb_per_sec: '0',
-    }));
-    expect(sent().existing_nodes[0]).not.toHaveProperty('ip', expect.anything());
+      hosts_entry: ['m=10.0.0.1'],
+      transfer_limit_mb: '0',
+    });
     // The run's record keeps the address too: an undo reaches the node the same way.
     expect(registry.add.mock.calls[0][2].newNodes[0]).toMatchObject({ host: 'nx1', ip: '10.0.0.21' });
   });
 
-  it('leaves the host name settings to CMS when none is given', async () => {
-    await service.addNodes('user', 'h1', { action: 'plan', newNodes: [{ ...node('nx1'), role: 'slave' }], existingNodes: [], hostsEntries: [] });
-    const body = JSON.parse(JSON.stringify(sent()));
-    expect(body).not.toHaveProperty('name_resolution');
-    expect(body).not.toHaveProperty('hosts_entries');
-    expect(body).not.toHaveProperty('transfer_limit_mb_per_sec');
-    expect(body.new_nodes[0]).not.toHaveProperty('ip');
+  it('leaves out every setting not given and every choice that is off', async () => {
+    await service.addNodes('user', 'h1', {
+      action: 'run', newNodes: [{ ...node('nx1'), role: 'slave' }], existingNodes: [], hostsEntries: [], startHa: true, serviceHeartbeat: true, autoRollback: false,
+      rollbackConvert: true, confirmFullRestart: false,
+    });
+    expect(wire()).toEqual({ task: 'ha_task', token: 't', action: 'run', login: [login('nx1')], new: ['slave:nx1:22:cubrid'] });
   });
 
-  it('sends the full restart choice and the service heartbeat setting: the agreement with run only, the rest with the plan too', async () => {
-    const base = { newNodes: [{ ...node('nx1'), role: 'slave' as const }], existingNodes: [node('hasl1')] };
-    await service.addNodes('user', 'h1', { ...base, action: 'plan', confirmFullRestart: true, serviceHeartbeat: false });
-    expect(sent()).toEqual(expect.objectContaining({ service_heartbeat: 'no' }));
-    expect(JSON.parse(JSON.stringify(sent()))).not.toHaveProperty('confirm_full_restart');
-    cmsClient.postAuthenticated.mockClear();
-    await service.addNodes('user', 'h1', { ...base, action: 'run', confirmFullRestart: true, serviceHeartbeat: true });
-    const body = JSON.parse(JSON.stringify(sent()));
-    expect(body).toEqual(expect.objectContaining({ confirm_full_restart: 'yes', service_heartbeat: 'yes' }));
-  });
-
-  it('sends the automatic undo as yes or no, with the plan too', async () => {
-    const base = { newNodes: [{ ...node('nx1'), role: 'slave' as const }], existingNodes: [node('hasl1')] };
-    await service.addNodes('user', 'h1', { ...base, action: 'plan', autoRollback: true });
-    expect(sent()).toEqual(expect.objectContaining({ auto_rollback: 'yes' }));
-    cmsClient.postAuthenticated.mockClear();
-    await service.addNodes('user', 'h1', { ...base, action: 'run', autoRollback: true });
-    expect(sent()).toEqual(expect.objectContaining({ auto_rollback: 'yes' }));
+  it('sends the options with the plan and the run, and the agreement to a full restart with the run only', async () => {
+    const base = { newNodes: [{ ...node('nx1'), role: 'slave' as const }], existingNodes: [], confirmFullRestart: true, serviceHeartbeat: false, autoRollback: true };
+    const both = { task: 'ha_task', token: 't', login: [login('nx1')], new: ['slave:nx1:22:cubrid'], no_service_heartbeat: true, auto_rollback: true };
+    await service.addNodes('user', 'h1', { ...base, action: 'plan' });
+    expect(wire()).toEqual({ ...both, action: 'plan' });
     cmsClient.postAuthenticated.mockClear();
     await service.addNodes('user', 'h1', { ...base, action: 'run' });
-    expect(sent()).toEqual(expect.objectContaining({ auto_rollback: 'no' }));
+    expect(wire()).toEqual({ ...both, action: 'run', confirm_full_restart: true });
   });
 
-  it('leaves the service heartbeat setting to CMS when none is given', async () => {
-    await service.addNodes('user', 'h1', { action: 'run', newNodes: [{ ...node('nx1'), role: 'slave' }], existingNodes: [] });
-    const body = JSON.parse(JSON.stringify(sent()));
-    expect(body).not.toHaveProperty('service_heartbeat');
-    expect(body).not.toHaveProperty('confirm_full_restart');
+  it('checks this host with no node login, and the databases logged in to now', async () => {
+    isDbLoginActive.mockImplementation((_u, _h, db) => db === 'hadb');
+    expect(await service.checkServer('user', 'h1', { dbNames: ['hadb'], checkDbNames: ['hadb', 'hadb2'] })).toMatchObject({ uuid: 'u1' });
+    expect(wire()).toEqual({ task: 'ha_task', token: 't', action: 'check_server', db: ['hadb'], db_accounts: [{ db: 'hadb', user: 'dba', password: 'dbpw' }] });
+    expect(registry.add).not.toHaveBeenCalled();
   });
 
-  it('checks a node over ssh at the address given', async () => {
-    await service.checkSshConnection('user', 'h1', { host: 'nx1', sshPort: 22, osUser: 'cubrid', ip: '10.0.0.21' });
-    expect(sent()).toEqual(expect.objectContaining({ task: 'ha_task', action: 'check_ssh', host: 'nx1', ip: '10.0.0.21' }));
+  it('checks the options with every node, and neither an agreement nor a database login', async () => {
+    await service.checkOptions('user', 'h1', { newNodes: [{ ...node('nx1'), role: 'slave' }], existingNodes: [node('hasl1')], nameResolution: 'cubrid_hosts', startHa: false });
+    expect(wire()).toEqual({
+      task: 'ha_task', token: 't', action: 'check_options', login: [login('nx1'), login('hasl1')],
+      new: ['slave:nx1:22:cubrid'], existing: ['hasl1:22:cubrid'], name_resolution: 'cubrid_hosts', no_start_ha: true,
+    });
+    expect(registry.add).not.toHaveBeenCalled();
+  });
+
+  it('checks a node: its key first, with no password, then its login and its check', async () => {
+    const key = { hostkey_type: 'ed25519', hostkey_sha256: 'SHA256:nx1', hostkeys: [{ type: 'ed25519', sha256: 'SHA256:nx1' }] };
+    cmsClient.postAuthenticated.mockResolvedValue(refusal('hostkey_unknown', 'nx1: confirm its key', {
+      ...key, node_checks: [{ node: 'nx1', code: 'hostkey_unknown', message: 'nx1: confirm its key', action: '' }],
+    }));
+    const first = { host: 'nx1', sshPort: 22, osUser: 'cubrid', ip: '10.0.0.21', role: 'slave' as const };
+    // A password typed before the key is confirmed stays here.
+    expect(await service.checkNode('user', 'h1', { ...first, osPassword: 'pw' })).toMatchObject({ result: 'hostkey_unknown', message: 'nx1: confirm its key', ...key });
+    expect(wire()).toEqual({
+      task: 'ha_task', token: 't', action: 'check_node', login: [{ host: 'nx1', ssh_port: '22', os_user: 'cubrid', ip: '10.0.0.21' }],
+      new: ['slave:nx1:22:cubrid'], node_ip: ['nx1=10.0.0.21'],
+    });
+    cmsClient.postAuthenticated.mockClear().mockResolvedValue({ status: 'success', note: 'none', task: 'ha_task', uuid: 'c1', action: 'check_node', job_status: 'running', ...key });
+    // An existing node (no role), at its key.
+    expect(await service.checkNode('user', 'h1', node('hasl1'))).toEqual({ uuid: 'c1', action: 'check_node', job_status: 'running', ...key });
+    expect(wire()).toEqual({ task: 'ha_task', token: 't', action: 'check_node', login: [login('hasl1')], existing: ['hasl1:22:cubrid'] });
+    expect(JSON.stringify(sanitizeForLog(sent()))).not.toContain('"pw"');
+  });
+
+  it('gives a node\'s failed login as its result, and a busy host or a cause on this server as for a start', async () => {
+    const checks = [{ node: 'nx1', code: 'auth_failed', message: 'nx1: login refused', action: 'Check the password' }];
+    cmsClient.postAuthenticated.mockResolvedValue(refusal('login_failed', 'nx1: login refused', { node_checks: checks }));
+    expect(await service.checkNode('user', 'h1', node('nx1'))).toEqual({ result: 'auth_failed', message: 'nx1: login refused', error_action: 'Check the password', node_checks: checks });
+    cmsClient.postAuthenticated.mockResolvedValue(refusal('busy', 'busy: u0', { lock_owner: { uuid: 'u0' } }));
+    expect(await service.checkNode('user', 'h1', node('nx1'))).toMatchObject({ busy: true, lock_owner: { uuid: 'u0', hostUid: 'h1' } });
+    cmsClient.postAuthenticated.mockResolvedValue(refusal('script_unsafe', 'why'));
+    expect(await service.checkNode('user', 'h1', node('nx1'))).toEqual({ refused: true, error: 'script_unsafe', message: 'why', error_action: '' });
   });
 
   it('gives a failed node login back per node, with no job and no record, and keeps other failures as errors', async () => {
-    cmsClient.postAuthenticated.mockResolvedValue({
-      status: 'failure', note: 'ns1: port 22 refused', task: 'ha_task',
-      error: 'port_refused', message: 'ns1: port 22 refused', error_action: 'Start sshd on ns1',
-      node_checks: [{ node: 'ns1', code: 'port_refused', message: 'ns1: port 22 refused', action: 'Start sshd on ns1' }, { node: 'hasl1', code: 'ok' }],
-    });
+    const checks = [{ node: 'ns1', code: 'port_refused', message: 'ns1: port 22 refused', action: 'Start sshd on ns1' }, { node: 'hasl1', code: 'ok' }];
+    cmsClient.postAuthenticated.mockResolvedValue(refusal('login_failed', 'ns1: port 22 refused', { node_checks: checks }, 'Start sshd on ns1'));
     const res = await service.addNodes('user', 'h1', { action: 'run', newNodes: [{ ...node('ns1'), role: 'slave' }], existingNodes: [node('hasl1')] });
-    expect(res).toEqual({
-      login_failed: true, error: 'port_refused', message: 'ns1: port 22 refused', error_action: 'Start sshd on ns1',
-      node_checks: [{ node: 'ns1', code: 'port_refused', message: 'ns1: port 22 refused', action: 'Start sshd on ns1' }, { node: 'hasl1', code: 'ok' }],
-    });
+    expect(res).toEqual({ login_failed: true, error: 'login_failed', message: 'ns1: port 22 refused', error_action: 'Start sshd on ns1', node_checks: checks });
     expect(registry.add).not.toHaveBeenCalled();
     const rb = await service.rollbackAddNodes('user', 'h1', { uuid: 'u1', newNodes: [{ ...node('ns1'), role: 'slave' }], existingNodes: [] });
-    expect(rb).toMatchObject({ login_failed: true, error: 'port_refused' });
+    expect(rb).toMatchObject({ login_failed: true, error: 'login_failed' });
 
-    cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'another job is running: u0', task: 'ha_task' });
+    cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'something else', task: 'ha_task' });
     await expect(service.addNodes('user', 'h1', { action: 'plan', newNodes: [{ ...node('ns1'), role: 'slave' }], existingNodes: [] })).rejects.toBeTruthy();
   });
 
@@ -203,7 +223,7 @@ describe('HaService HA node add POC', () => {
     cmsClient.postAuthenticated.mockResolvedValue({ status: 'success', note: 'none', task: 'ha_task', uuid: 'u1', job_status: 'running' });
     const req = { newNodes: [{ ...node('ns1'), role: 'slave' as const }], existingNodes: [node('hasl1')], dbaPasswords: [{ db: 'hadb', password: 'dbapw' }, { db: 'db2', password: '' }] };
     await service.addNodes('user', 'h1', { ...req, action: 'run', confirmOldRecordsRemoval: true });
-    expect(sent()).toMatchObject({ confirm_old_records_removal: 'yes', dba_passwords: [{ db: 'hadb', password: 'dbapw' }, { db: 'db2', password: '' }] });
+    expect(sent()).toMatchObject({ confirm_old_records_removal: true, dba_passwords: [{ db: 'hadb', password: 'dbapw' }, { db: 'db2', password: '' }] });
     expect(JSON.stringify(sanitizeForLog(sent()))).not.toContain('dbapw');
     expect(registry.add.mock.calls[0][2]).not.toHaveProperty('dbaPasswords');
     expect(JSON.stringify(registry.add.mock.calls[0][2])).not.toContain('dbapw');
@@ -216,18 +236,13 @@ describe('HaService HA node add POC', () => {
     expect(sent()).not.toHaveProperty('dba_passwords');
   });
 
-  it('gives a start CMS refused before the node logins (its scripts, its job folder) back as data, with no record', async () => {
+  it('gives a start CMS refused before the node logins back as data, with no record', async () => {
     const req = { action: 'run' as const, newNodes: [{ ...node('ns1'), role: 'slave' as const }], existingNodes: [node('hasl1')] };
-    for (const code of ['script_tampered', 'script_unsafe', 'job_dir_unwritable', 'job_dir_no_room']) {
-      cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: `${code} why`, task: 'ha_task', error: code, message: `${code} why`, error_action: 'Fix it' });
+    for (const code of ['script_tampered', 'job_dir_unwritable', 'interface_mismatch', 'not_started']) {
+      cmsClient.postAuthenticated.mockResolvedValue(refusal(code, `${code} why`, {}, 'Fix it'));
       expect(await service.addNodes('user', 'h1', req)).toEqual({ refused: true, error: code, message: `${code} why`, error_action: 'Fix it' });
     }
     expect(registry.add).not.toHaveBeenCalled();
-    const rb = await service.rollbackAddNodes('user', 'h1', { uuid: 'u1', newNodes: [{ ...node('ns1'), role: 'slave' }], existingNodes: [] });
-    expect(rb).toMatchObject({ refused: true, error: 'job_dir_no_room' });
-    // With the node logins' results it is a failed login, as before.
-    cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'x', task: 'ha_task', error: 'script_unsafe', message: 'x', node_checks: [] });
-    expect(await service.addNodes('user', 'h1', req)).toMatchObject({ login_failed: true, error: 'script_unsafe' });
   });
 
   it('answers a started run with its uuid and why it could not be kept when the record cannot be written', async () => {
@@ -237,12 +252,12 @@ describe('HaService HA node add POC', () => {
   });
 
   it('asks nothing about other jobs before a start or an undo, and gives CMS\'s busy back as data, with the job running on this host when CMS names it', async () => {
-    cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'busy: job u0 is running', task: 'ha_task' });
+    cmsClient.postAuthenticated.mockResolvedValue(refusal('busy', 'busy: job u0 is running'));
     const req = { action: 'plan' as const, newNodes: [{ ...node('ns1'), role: 'slave' as const }], existingNodes: [] };
     expect(await service.addNodes('user', 'h1', req)).toMatchObject({ busy: true, error: 'busy', message: 'busy: job u0 is running' });
     expect(cmsClient.postAuthenticated.mock.calls.map((c) => [c[1].task, c[1].action])).toEqual([['getallsysparam', undefined], ['ha_task', 'plan']]);
     const owner = { host: 'hamaster', uuid: 'u0', task: 'ha_task', job: 'add_nodes', status: 'running' };
-    cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'busy', task: 'ha_task', error: 'busy', message: 'another job runs on this server', lock_owner: owner });
+    cmsClient.postAuthenticated.mockResolvedValue(refusal('busy', 'another job runs on this server', { lock_owner: owner }));
     const busy = { busy: true, error: 'busy', message: 'another job runs on this server', lock_owner: { ...owner, hostUid: 'h1' } };
     expect(await service.addNodes('user', 'h1', req)).toMatchObject(busy);
     expect(await service.addNodes('user', 'h1', { ...req, action: 'run' })).toMatchObject(busy);
@@ -252,22 +267,55 @@ describe('HaService HA node add POC', () => {
     expect(cmsClient.postAuthenticated.mock.calls.map((c) => [c[1].task, c[1].action])).toEqual([['ha_task', 'rollback']]);
   });
 
-  it('undoes without the nodes gone for good when asked, and sends none otherwise', async () => {
-    await service.rollbackAddNodes('user', 'h1', { uuid: 'u1', newNodes: [], existingNodes: [node('hasl1')], abandonNodes: ['ns1'] });
-    expect(sent()).toEqual(expect.objectContaining({ action: 'rollback', uuid: 'u1', abandon_nodes: ['ns1'] }));
+  it('undoes with the nodes\' logins only, without the nodes gone for good, and sends what was agreed for this undo only', async () => {
+    const nodes = { newNodes: [{ ...node('ns1'), role: 'slave' as const, ip: '10.0.0.21' }], existingNodes: [node('hasl1')] };
+    const base = { task: 'ha_task', token: 't', action: 'rollback', uuid: 'u1' };
+    await service.rollbackAddNodes('user', 'h1', { uuid: 'u1', ...nodes });
+    expect(wire()).toEqual({ ...base, login: [{ ...login('ns1'), ip: '10.0.0.21' }, login('hasl1')] });
     cmsClient.postAuthenticated.mockClear();
-    await service.rollbackAddNodes('user', 'h1', { uuid: 'u1', newNodes: [], existingNodes: [], abandonNodes: [] });
-    expect(sent()).not.toHaveProperty('abandon_nodes');
+    await service.rollbackAddNodes('user', 'h1', { uuid: 'u1', ...nodes, abandonNodes: ['ns1'], overwriteChanged: true, confirmAbandonUnchecked: true });
+    expect(wire()).toEqual({ ...base, login: [login('hasl1')], abandon_node: ['ns1'], overwrite_changed: true, confirm_abandon_unchecked: true });
+    cmsClient.postAuthenticated.mockClear();
+    // Every other node gone: no login at all.
+    await service.rollbackAddNodes('user', 'h1', { uuid: 'u1', ...nodes, abandonNodes: ['ns1', 'hasl1'] });
+    expect(wire()).toEqual({ ...base, abandon_node: ['ns1', 'hasl1'] });
+  });
+
+  it('gives the script\'s state at the top of a status, under what CMS decides, with the plan\'s nodes and the time waited', async () => {
+    const status = (more: Record<string, unknown>) => cmsClient.postAuthenticated.mockResolvedValue({ status: 'success', note: 'none', task: 'ha_task', uuid: 'u1', now: 1030, output: '', next_offset: '0', ...more });
+    const ask = () => service.addNodesStatus('user', 'h1', { uuid: 'u1' });
+    status({
+      job_status: 'running', phase: 'run', plan: { nodes: [{ host: 'm' }] },
+      status_json: { interface: '1.0', job_status: 'success', phase: 'done', action: 'run', step_no: 3, waiting_for: 'master_server', waiting_since: 1000 },
+    });
+    expect(await ask()).toEqual(expect.objectContaining({ job_status: 'running', phase: 'run', action: 'run', step_no: 3, waiting_for: 'master_server', waiting_sec: 30, nodes: [{ host: 'm' }] }));
+    expect(await ask()).not.toHaveProperty('status_json');
+    // A check: its result as it is.
+    const check = { stage: 'server', result: 'fail', errors: [{ code: 'no_room', node: 'm', message: 'x', action: 'y' }], warnings: [], info: {} };
+    status({ job_status: 'failure', phase: 'done', check, status_json: { error: 'no_room' } });
+    expect(await ask()).toMatchObject({ job_status: 'failure', error: 'no_room', check });
+    // The script died: its last words still say running; CMS's cause takes the place of its error.
+    const cms = { code: 'interrupted', message: 'the script is gone', action: 'Roll it back' };
+    status({ job_status: 'interrupted', phase: 'done', cms, status_json: { job_status: 'running', error: '', waiting_since: 1000 } });
+    const died = await ask();
+    expect(died).toMatchObject({ job_status: 'interrupted', phase: 'done', error: 'interrupted', message: 'the script is gone', error_action: 'Roll it back', cms });
+    expect(died).not.toHaveProperty('waiting_sec');
+    // A rollback that died before it began: why it did not start, not the job's own error.
+    status({ job_status: 'fail', phase: 'done', cms: { code: 'rollback_died_before_start', message: 'roll it back again', action: '' }, status_json: { error: 'command_failed' } });
+    expect(await ask()).toMatchObject({ error: 'command_failed', rollback_not_started: 'rollback_died_before_start', rollback_not_started_message: 'roll it back again' });
+    // A left out node that answers: the script's own words, the job as it was.
+    status({ job_status: 'interrupted', phase: 'done', status_json: { error: 'interrupted', rollback_not_started: 'abandon_node_alive', rollback_not_started_message: 'ns1 answers' } });
+    expect(await ask()).toMatchObject({ job_status: 'interrupted', error: 'interrupted', rollback_not_started: 'abandon_node_alive' });
   });
 
   it('answers a job CMS no longer has as gone, and marks its record', async () => {
-    cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'no such job: u9', task: 'ha_task' });
+    cmsClient.postAuthenticated.mockResolvedValue(refusal('no_such_job', 'no such job: u9'));
     expect(await service.addNodesStatus('user', 'h1', { uuid: 'u9', offset: 0 })).toEqual({
       uuid: 'u9', job_status: 'gone', phase: 'done', error: 'no_such_job', message: 'no such job: u9',
     });
     expect(registry.markGone).toHaveBeenCalledWith('user', 'h1', 'u9');
     // Any other failure stays an error.
-    cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'invalid uuid or offset', task: 'ha_task' });
+    cmsClient.postAuthenticated.mockResolvedValue(refusal('invalid_request', 'invalid uuid or offset'));
     await expect(service.addNodesStatus('user', 'h1', { uuid: 'bad', offset: 0 })).rejects.toBeTruthy();
   });
 
@@ -314,36 +362,20 @@ describe('HaService HA node add POC', () => {
     expect(registry.add).not.toHaveBeenCalled();
   });
 
-  it('takes CMS\'s no_such_job field first, and its note only without the field, but not from a cancel', async () => {
+  it('takes a job CMS does not have as gone from a status or an undo, but not from a cancel', async () => {
     // A cancel: the job may still be starting (no job file yet), so it stays an error and its record is not marked gone.
     cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'no such running job: c1', task: 'ha_task', error: 'no_such_job' });
     await expect(service.cancelAddNodes('user', 'h1', { uuid: 'c1' })).rejects.toBeTruthy();
     expect(registry.markGone).not.toHaveBeenCalled();
-    cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'no such job: c2', task: 'ha_task', error: 'no_such_job' });
+    cmsClient.postAuthenticated.mockResolvedValue(refusal('no_such_job', 'no such job: c2'));
     expect(await service.rollbackAddNodes('user', 'h1', { uuid: 'c2', newNodes: [], existingNodes: [] })).toMatchObject({ job_status: 'gone' });
-    // Another code wins over the note.
-    cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'no such job: c3', task: 'ha_task', error: 'other' });
-    await expect(service.addNodesStatus('user', 'h1', { uuid: 'c3' })).rejects.toBeTruthy();
   });
 
-  it('gives a cancel of an ended job (or one that could not be sent) and a rollback leaving out a node that answers back as refusals, as data', async () => {
-    cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'no such running job: c1', task: 'ha_task', error: 'job_not_running' });
-    expect(await service.cancelAddNodes('user', 'h1', { uuid: 'c1' })).toEqual({ refused: true, error: 'job_not_running', message: 'no such running job: c1', error_action: undefined });
-    cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note: 'the cancel could not be sent to the job: Operation not permitted', task: 'ha_task', error: 'cancel_failed' });
-    expect(await service.cancelAddNodes('user', 'h1', { uuid: 'c1' }))
-      .toEqual({ refused: true, error: 'cancel_failed', message: 'the cancel could not be sent to the job: Operation not permitted', error_action: undefined });
-    cmsClient.postAuthenticated.mockResolvedValue({
-      status: 'failure', note: 'ns1 answers', task: 'ha_task', error: 'abandon_node_alive', message: 'ns1 answers on the network', error_action: 'Give its account',
-    });
-    expect(await service.rollbackAddNodes('user', 'h1', { uuid: 'c1', newNodes: [], existingNodes: [], abandonNodes: ['ns1'] }))
-      .toEqual({ refused: true, error: 'abandon_node_alive', message: 'ns1 answers on the network', error_action: 'Give its account' });
-    // A node whose name does not resolve on the CMS host: refused until the user checked it elsewhere.
-    cmsClient.postAuthenticated.mockResolvedValue({
-      status: 'failure', note: 'x', task: 'ha_task', error: 'abandon_node_unchecked', message: 'ns1 does not resolve on this server', error_action: 'Check it',
-    });
-    expect(await service.rollbackAddNodes('user', 'h1', { uuid: 'c1', newNodes: [], existingNodes: [], abandonNodes: ['ns1'] }))
-      .toEqual({ refused: true, error: 'abandon_node_unchecked', message: 'ns1 does not resolve on this server', error_action: 'Check it' });
-    expect(registry.markGone).not.toHaveBeenCalled();
+  it('gives a cancel of an ended job, or one that could not be sent, back as a refusal', async () => {
+    for (const [error, note] of [['job_not_running', 'no such running job: c1'], ['cancel_failed', 'the cancel could not be sent to the job: Operation not permitted']]) {
+      cmsClient.postAuthenticated.mockResolvedValue({ status: 'failure', note, task: 'ha_task', error });
+      expect(await service.cancelAddNodes('user', 'h1', { uuid: 'c1' })).toEqual({ refused: true, error, message: note });
+    }
   });
 
   it('asks CMS for the jobs running on this host', async () => {
@@ -364,26 +396,12 @@ describe('HaService HA node add POC', () => {
     expect(sent()).not.toHaveProperty('db_accounts');
   });
 
-  it('reads status, cancels, and cleans up with the new nodes\' logins', async () => {
+  it('reads status and cancels by the uuid', async () => {
     await service.addNodesStatus('user', 'h1', { uuid: 'u1', offset: 30 });
-    expect(sent()).toEqual(expect.objectContaining({ task: 'ha_task', action: 'status', uuid: 'u1', offset: '30' }));
+    expect(wire()).toEqual({ task: 'ha_task', token: 't', action: 'status', uuid: 'u1', offset: '30' });
     cmsClient.postAuthenticated.mockClear();
     await service.cancelAddNodes('user', 'h1', { uuid: 'u1' });
-    expect(sent()).toEqual(expect.objectContaining({ task: 'ha_task', action: 'cancel', uuid: 'u1' }));
-    cmsClient.postAuthenticated.mockClear();
-    await service.rollbackAddNodes('user', 'h1', { uuid: 'u1', newNodes: [{ ...node('nx1'), role: 'slave' }], existingNodes: [node('hasl1')] });
-    expect(sent()).toEqual(expect.objectContaining({ task: 'ha_task', action: 'rollback', uuid: 'u1', new_nodes: [{ role: 'slave', ...cmsNode('nx1') }], existing_nodes: [cmsNode('hasl1')] }));
+    expect(wire()).toEqual({ task: 'ha_task', token: 't', action: 'cancel', uuid: 'u1' });
   });
 
-  it('sends overwrite_changed and confirm_abandon_unchecked with an undo only when agreed for it', async () => {
-    await service.rollbackAddNodes('user', 'h1', { uuid: 'u1', newNodes: [], existingNodes: [], overwriteChanged: true });
-    expect(sent()).toMatchObject({ action: 'rollback', overwrite_changed: 'yes' });
-    cmsClient.postAuthenticated.mockClear();
-    await service.rollbackAddNodes('user', 'h1', { uuid: 'u1', newNodes: [], existingNodes: [] });
-    expect(sent()).not.toHaveProperty('overwrite_changed');
-    expect(sent()).not.toHaveProperty('confirm_abandon_unchecked');
-    cmsClient.postAuthenticated.mockClear();
-    await service.rollbackAddNodes('user', 'h1', { uuid: 'u1', newNodes: [], existingNodes: [], abandonNodes: ['ns1'], confirmAbandonUnchecked: true });
-    expect(sent()).toMatchObject({ action: 'rollback', abandon_nodes: ['ns1'], confirm_abandon_unchecked: 'yes' });
-  });
 });
