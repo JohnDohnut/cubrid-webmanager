@@ -29,7 +29,7 @@ export function JobBand({ job, live, L, W, says, at, action, rows = [], covers =
   return (
     <div className={`flex shrink-0 flex-col gap-2.5 rounded-xl border px-5 py-3 ${look.box}`} data-testid="ha-job-status" data-status={job.job_status ?? ''} data-phase={job.phase ?? ''}>
       <div className="flex items-center gap-4">
-        {live ? <Spinner size="32px" className="shrink-0 text-amber-500" /> : <Icon name={look.icon} size="32px" className={`shrink-0 ${look.ink}`} />}
+        {live ? <Spinner size="32px" className="shrink-0 text-amber-600 dark:text-amber-500" /> : <Icon name={look.icon} size="32px" className={`shrink-0 ${look.ink}`} />}
         <div className="flex min-w-0 flex-col">
           <span className={`text-16 font-bold ${INK}`} data-testid="ha-job-state">{word}</span>
           {says && <div className="text-14 break-words text-slate-800 dark:text-slate-200">{says}</div>}
@@ -71,7 +71,7 @@ const MARK = 'flex h-7 w-7 items-center justify-center rounded-full';
 export function PhaseLine({ phases, names }) {
   const mark = (state, no) => {
     if (state === 'done') return <span className={`${MARK} bg-emerald-600 text-white`}><Icon name="check" size="18px" weight={500} /></span>;
-    if (state === 'running') return <Spinner size="28px" className="text-amber-500" />;
+    if (state === 'running') return <Spinner size="28px" className="text-amber-600 dark:text-amber-500" />;
     if (state === 'failed') return <span className={`${MARK} bg-rose-600 text-white`}><Icon name="close" size="18px" weight={500} /></span>;
     return <span className={`${MARK} border-2 border-slate-300 dark:border-white/20 text-13 font-semibold text-slate-600 dark:text-slate-400`}>{no}</span>;
   };
