@@ -107,7 +107,7 @@ export default function SshTargetCard({ node, onChange, onCheck, onAccept, locke
       </Group>
       {(check?.report || check?.notRun) && (
         <HaCheckResult
-          {...checkShown(check)}
+          {...checkShown(check, node.ssh.host.trim())}
           notRun={notRunShown(check?.notRun, W, hostName)}
           causes={W.sshCauses}
           labels={W.checkResult}

@@ -80,6 +80,17 @@ it('turns a check into what its section shows: running over the earlier result, 
   expect(checkShown({ report: { result: 'ok' } })).toEqual({ state: 'done', errors: [], warnings: [] });
 });
 
+it("keeps only the checked node's warnings for a node's check, and every warning for the other checks", () => {
+  const ofHost = { code: 'backup_on_replica', node: 'hamaster', message: 'h' };
+  const ofNode = { code: 'env_differs', node: 'ns1', message: 'n' };
+  const ofNone = { code: 'hosts_loopback', node: '', message: 'x' };
+  const errors = [{ code: 'precheck_failed', node: 'hamaster', message: 'e' }];
+  const check = { report: { result: 'fail', errors, warnings: [ofHost, ofNode, null, ofNone] } };
+  expect(checkShown(check, 'ns1')).toEqual({ state: 'done', errors, warnings: [ofNode] });
+  expect(checkShown(check, 'ns2')).toEqual({ state: 'done', errors, warnings: [] });
+  expect(checkShown(check).warnings).toBe(check.report.warnings);
+});
+
 it('names the job that runs on the host, or the cause known for the code with what to do', () => {
   expect(notRunShown(undefined, W, 'hamaster')).toBeUndefined();
   expect(notRunShown({ error: 'busy', lock_owner: { job: 'add_nodes', action: 'run', status: 'running' } }, W, 'hamaster')).toEqual({

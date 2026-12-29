@@ -38,12 +38,19 @@ export async function followCheck(hostUid, res, isStopped) {
 }
 
 const NONE = [];
-/** A check's state as HaCheckResult takes it: its state, and the errors and warnings of its report. */
-export const checkShown = (check) => ({
-  state: check?.running ? 'running' : check?.report ? 'done' : check?.notRun ? 'notRun' : undefined,
-  errors: Array.isArray(check?.report?.errors) ? check.report.errors : NONE,
-  warnings: Array.isArray(check?.report?.warnings) ? check.report.warnings : NONE,
-});
+/**
+ * A check's state as HaCheckResult takes it: its state, and the errors and warnings of its report.
+ * `node`: for the check of one node, its host as the check was asked with: of the warnings only that node's stay (a
+ * node's check looks at this host again, and this host's warnings are with the first step's check).
+ */
+export const checkShown = (check, node) => {
+  const warnings = Array.isArray(check?.report?.warnings) ? check.report.warnings : NONE;
+  return {
+    state: check?.running ? 'running' : check?.report ? 'done' : check?.notRun ? 'notRun' : undefined,
+    errors: Array.isArray(check?.report?.errors) ? check.report.errors : NONE,
+    warnings: node === undefined ? warnings : warnings.filter((warning) => warning?.node === node),
+  };
+};
 
 /**
  * Why a check gave no result, as HaCheckResult shows it ({ reason, items }): another job running on the host (which,

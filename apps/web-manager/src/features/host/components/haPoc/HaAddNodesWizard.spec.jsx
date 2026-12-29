@@ -333,6 +333,38 @@ const confirmNewNode = async (n, host) => {
   await click(tid(`${X}-accept-key`));
 };
 
+it("shows on a node's card only that node's warnings, not this host's again, and every error", async () => {
+  mocks.heartbeat.mockResolvedValue(heartbeat('master'));
+  mocks.check.mockImplementation(okCheck);
+  const info = (hostname) => ({ hostname, version: '11.4.5', cubrid_databases: '/db' });
+  const ofHost = [
+    { code: 'backup_on_replica', node: 'hamaster', message: 'the backup source hamaster is a replica' },
+    { code: 'manager_auto_jobs', node: 'hamaster', message: 'hadb has automatic backup set in the manager' },
+  ];
+  reports['n-ns1'] = { result: 'ok', errors: [], warnings: [ofHost[0], { code: 'env_differs', node: 'ns1', message: 'ns1: CUBRID differs from this server' }, ofHost[1]], info: info('ns1') };
+  reports['n-ns2'] = { result: 'ok', errors: [], warnings: ofHost, info: info('ns2') };
+  reports['n-ns3'] = { result: 'fail', errors: [{ code: 'precheck_failed', node: 'hamaster', message: 'this server is not ready', action: 'Check this server' }], warnings: ofHost, info: info('ns3') };
+  await render({ haDbNamesByHost: { h1: ['hadb'] }, databasesByHost: { h1: [{ dbname: 'hadb' }] }, activeDatabasesByHost: { h1: ['hadb'] } });
+  await click(nextButton());
+  const X = 'ha-new-node-1-ssh-checks';
+  const rows = (kind) => [...container.querySelectorAll(`[data-testid^="${X}-${kind}-"]`)].map((el) => el.getAttribute('data-code'));
+
+  await confirmNewNode(1, 'ns1');
+  expect(rows('warning')).toEqual(['env_differs']);
+  expect(tid(X).textContent).toContain('Warnings: 1');
+  expect(tid(X).textContent).not.toContain('hamaster');
+
+  // Only this host's warnings: nothing of this node to show.
+  await confirmNewNode(1, 'ns2');
+  expect(rows('warning')).toEqual([]);
+  expect(tid(`${X}-title`).textContent).toContain('Passed');
+
+  // An error stays whichever node it names.
+  await confirmNewNode(1, 'ns3');
+  expect(rows('error')).toEqual(['precheck_failed']);
+  expect(rows('warning')).toEqual([]);
+});
+
 it('adds several new nodes, each with its role, and fills the existing nodes from the HA settings, fixed', async () => {
   mocks.heartbeat.mockResolvedValue(heartbeat('master'));
   mocks.check.mockImplementation(okCheck);
