@@ -3,6 +3,7 @@ import { CaDialogField, CaDialogFieldGrid, CaDialogGroup } from '../../../../com
 import { Table } from '../../../../components/ds/layout/Table';
 import { InfoBanner } from '../../../../components/ds/foundation/InfoBanner';
 import { StatusBadge } from '../../../../components/ds/foundation/StatusBadge';
+import { useCM } from '../../../../constants/useCM';
 
 // The parts the HA add-nodes wizard's screens are built from: the app's shared components, put together one way.
 // How a section looks is decided in Group alone, how dark the text is in TONE alone.
@@ -16,14 +17,17 @@ const TONE = {
     rose: 'text-rose-700! dark:text-rose-400!',
     slate: 'text-slate-600! dark:text-slate-400!',
   },
-  header: 'text-slate-600! dark:text-slate-400!',
+  header: 'text-slate-600! dark:text-slate-400! normal-case!',
   notice: 'text-slate-700 dark:text-slate-200',
 };
 
-/** A section of a screen: a border with its title on it. `right`: beside the title (a State). The rest goes on its box (data-testid). */
+/**
+ * A section of a screen: a border with its title on it, as tall as the one beside it in a grid row. `right`: beside
+ * the title (a State). The rest goes on its box (data-testid).
+ */
 export const Group = ({ title, right, children, ...props }) => (
-  <div className="min-w-0" {...props}>
-    <CaDialogGroup title={right ? <span className="flex items-center gap-3">{title}{right}</span> : title} className={children ? 'min-w-0' : 'min-w-0 pb-1!'}>
+  <div className="flex min-w-0 flex-col" {...props}>
+    <CaDialogGroup title={right ? <span className="flex items-center gap-3">{title}{right}</span> : title} className={`min-w-0 grow ${children ? '' : 'pb-1!'}`}>
       {children && <div className="flex flex-col gap-3 pt-1">{children}</div>}
     </CaDialogGroup>
   </div>
@@ -40,7 +44,7 @@ export const KV = ({ rows, labelWidth = '170px' }) => (
   </CaDialogFieldGrid>
 );
 
-/** The shared table in a border, its text selectable. A row's key is its `rowKey`. */
+/** The shared table in a border, its text selectable, its headers as written. A row's key is its `rowKey`. */
 export const DataTable = ({ columns, data, maxRows }) => (
   <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-bk-card">
     <Table
@@ -54,9 +58,20 @@ export const DataTable = ({ columns, data, maxRows }) => (
   </div>
 );
 
+/** Names and their values as a table, for beside another table. `rows`: [name, value] pairs; an empty one is left out. */
+export const Pairs = ({ rows, width = '45%' }) => {
+  const { colItem, colValue } = useCM().haAddSlave;
+  return (
+    <DataTable
+      columns={[{ header: colItem, accessor: 'k', width }, { header: colValue, accessor: 'v', cellClassName: 'break-words' }]}
+      data={rows.filter(Boolean).map(([k, v]) => ({ rowKey: k, k, v }))}
+    />
+  );
+};
+
 /** A state as a badge. `variant`: emerald, amber, rose or slate. */
 export const State = ({ variant = 'slate', label, pulse = false }) => (
-  <StatusBadge variant={variant} label={label} pulse={pulse} className={TONE.badge[variant] ?? ''} />
+  <StatusBadge variant={variant} label={label} pulse={pulse} className={`whitespace-nowrap ${TONE.badge[variant] ?? ''}`} />
 );
 
 /** Something to look at, to agree to, or that failed. `variant`: warning or danger. The rest goes on its box (data-testid). */

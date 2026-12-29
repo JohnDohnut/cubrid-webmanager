@@ -1,9 +1,9 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { DataTable, Group, KV, Notice, State } from './haParts';
+import { DataTable, Group, KV, Notice, Pairs, State } from './haParts';
 
-vi.mock('../../../../constants/useCM', () => ({ useCM: () => ({}) }));
+vi.mock('../../../../constants/useCM', () => ({ useCM: () => ({ haAddSlave: { colItem: 'Item', colValue: 'Value' } }) }));
 
 let root;
 let container;
@@ -39,4 +39,9 @@ it('draws a table whose text can be selected, keeping a column\'s own header cla
   expect(container.querySelector('th').className).toContain('normal-case!');
   expect(container.querySelector('td').textContent).toBe('v');
   expect(container.querySelector('table').parentElement.className).toContain('select-text');
+});
+
+it('shows names and values as a table, without the empty rows', async () => {
+  await show(<Pairs rows={[['Host', 'h1'], null, ['Port', 0]]} />);
+  expect([...container.querySelectorAll('tr')].map((r) => r.textContent)).toEqual(['ItemValue', 'Hosth1', 'Port0']);
 });

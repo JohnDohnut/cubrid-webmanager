@@ -1760,6 +1760,7 @@ export const CM = {
     envMismatchTitle: 'Nodes whose account or paths differ from this host',
     envMismatchNote: 'Every node has to use the same OS account, $CUBRID, $CUBRID_DATABASES, $HOME and replication log folder (ha_copy_log_base) as this host. The job does not run while one differs.',
     colItem: 'Item',
+    colValue: 'Value',
     fullRestartTitle: 'Full restart of the HA group',
     fullRestartNote: 'The existing nodes\' cub_master keeps the host name settings it read when it started. To use the new host names every node of the group stops and starts again from the old master; the whole service is down meanwhile.',
     fullRestartReasons: 'Why',

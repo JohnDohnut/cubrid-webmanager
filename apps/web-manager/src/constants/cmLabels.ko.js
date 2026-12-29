@@ -1831,6 +1831,7 @@ export const CM_KO = {
     envMismatchTitle: '이 호스트와 계정·경로가 다른 노드',
     envMismatchNote: '모든 노드는 이 호스트와 같은 OS 계정, $CUBRID, $CUBRID_DATABASES, $HOME, 복제 로그 폴더(ha_copy_log_base)를 써야 함. 다른 노드가 있으면 작업을 실행하지 않음',
     colItem: '항목',
+    colValue: '값',
     fullRestartTitle: 'HA 그룹 전체 재시작',
     fullRestartNote: '기존 노드의 cub_master는 시작할 때 읽은 호스트명 설정을 계속 씀. 새 호스트명을 쓰려면 그룹의 모든 노드를 중지한 뒤 옛 Master부터 다시 시작해야 하며, 그동안 전체 서비스가 중단됨',
     fullRestartReasons: '이유',
