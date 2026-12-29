@@ -10,6 +10,13 @@ import { CM } from '../../../../constants/cmLabels';
 let container;
 let root;
 
+// The tables read the locale from the store.
+const store = configureStore({ reducer: { user: () => ({ preferences: { uiLocale: 'en' } }) } });
+const inStore = (el) => <Provider store={store}>{el}</Provider>;
+const q = (id) => container.querySelector(`[data-testid="${id}"]`);
+// The text of the table row a test id is in.
+const rowText = (id) => q(id).closest('tr').textContent;
+
 beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   container = document.createElement('div');
@@ -56,36 +63,49 @@ const plan = {
 
 it('shows what the plan will do, and asks only for the confirmations not given yet', async () => {
   const onAgree = vi.fn();
-  await act(async () => root.render(<PlanView plan={plan} W={CM.haAddSlave} L={CM.haSlavePoc} agreed={['confirm_master_restart']} onAgree={onAgree} />));
+  await act(async () => root.render(inStore(<PlanView plan={plan} W={CM.haAddSlave} L={CM.haSlavePoc} agreed={['confirm_master_restart']} onAgree={onAgree} />)));
   const text = container.textContent;
-  expect(text).toContain('Run on nodeA (single) · master nodeA');
-  expect(container.querySelector('[data-testid="ha-plan-node-nodeA"]').textContent).toBe('nodeA (this host)Master11.4.5.1908');
-  expect(container.querySelector('[data-testid="ha-plan-node-nodeX1"]').textContent).toBe('nodeX1Slave · new11.4.5.1908');
-  expect(container.querySelector('[data-testid="ha-plan-convert"]').textContent).toContain('Of those, back as single databases: hadb2');
+  expect(text).toContain('NodenodeA (single)MasternodeADatabasehadb');
+  expect(rowText('ha-plan-node-nodeA')).toBe('nodeA (this host)Master11.4.5.1908');
+  expect(rowText('ha-plan-node-nodeX1')).toBe('nodeX1Slave · new11.4.5.1908');
+  expect(container.querySelector('[data-testid="ha-plan-convert"]').textContent).toContain('Of those, back as single databases:hadb2');
   expect(text).toContain('Backup at most 64.0 MB, transfer at most 64.0 MB');
-  expect(text).toContain('nodeA +1/+1');
+  expect(rowText('ha-plan-process-nodeA')).toBe('nodeA+1+1');
   expect(text).toContain('log_max_archives is 0 on nodeA');
-  expect(container.querySelector('[data-testid="ha-plan-pk-hadb"]').textContent).toBe('hadbcheckednone');
-  expect(container.querySelector('[data-testid="ha-plan-pk-hadb2"]').textContent).toBe('hadb2partly checked (not a dba account)not replicated: PUB.t9');
-  expect(container.querySelector('[data-testid="ha-plan-pk-hadb3"]').textContent).toBe('hadb3not checked (not logged in)');
+  expect(rowText('ha-plan-pk-hadb')).toBe('hadbcheckednone');
+  expect(rowText('ha-plan-pk-hadb2')).toBe('hadb2partly checked (not a dba account)not replicated: PUB.t9');
+  expect(rowText('ha-plan-pk-hadb3')).toBe('hadb3not checked (not logged in)');
   expect(container.querySelector('[data-testid="ha-plan-changes"]').textContent).toContain('cubrid@nodeA:nodeX1');
   expect(container.querySelector('[data-testid="ha-stage-group-backup"]').textContent).toBe('Backup and transfer10S10Send the backupnodeX1hadb');
   expect(container.querySelector('[data-testid="ha-stage-group-promote"]').textContent).toBe('Single DB → promote to HA master4S4Stop the running databases');
   expect(container.querySelector('[data-testid="ha-plan-new-node-dbs-nodeX1"]').textContent).toBe('nodeX1: Running (stops and starts again): db9 · Stay single: db9, db8');
   expect(container.querySelector('[data-testid="ha-plan-new-node-dbs-nodeX2"]')).toBeNull();
-  expect(container.querySelector('[data-testid="ha-plan-paths"]').textContent).toContain('nodeX1hadb/data/x/hadb/data/x/hadb/log-/data/x/data/x/ha_add_nodes_backup');
+  expect(container.querySelector('[data-testid="ha-plan-paths"]').textContent).toContain('nodeX1hadbVolumes/data/x/hadbLogs/data/x/hadb/logLOB-');
   expect(container.querySelector('[data-testid="ha-plan-convert"]').textContent).toContain('Single DB → promote to HA master');
   expect(text).not.toMatch(/switch/i);
 
-  const boxes = [...container.querySelectorAll('[data-testid="ha-plan-confirm"] input[type=checkbox]')];
+  // Each confirmation is asked in the box that says what restarts.
+  const convertBox = container.querySelector('[data-testid="ha-plan-convert"]');
+  const newNodeBox = container.querySelector('[data-testid="ha-plan-new-node-dbs"]');
+  const boxes = [convertBox, newNodeBox].flatMap((box) => [...box.querySelectorAll('input[type=checkbox]')]);
   expect(boxes.map((b) => b.checked)).toEqual([true, false, false]);
-  expect(container.querySelector('[data-testid="ha-plan-confirm"]').textContent).toContain('the other running databases on the new nodes stop and start again');
+  expect(newNodeBox.textContent).toContain('the other running databases on the new nodes stop and start again');
+  expect(container.querySelector('[data-testid="ha-plan-confirm"]')).toBeNull();
   await act(async () => boxes[1].click());
   expect(onAgree).toHaveBeenCalledWith('confirm_other_db_restart', true);
 });
 
+it('asks a confirmation by itself when the box it belongs to is not shown', async () => {
+  const onAgree = vi.fn();
+  await act(async () => root.render(inStore(<PlanView plan={{ ...plan, convert: null, new_node_databases: [], confirm_required: ['confirm_master_restart', 'confirm_new_node_db_restart', 'confirm_later'] }} W={CM.haAddSlave} L={CM.haSlavePoc} agreed={[]} onAgree={onAgree} section="agree" />)));
+  const boxes = [...container.querySelectorAll('[data-testid="ha-plan-confirm"] input[type=checkbox]')];
+  expect(boxes).toHaveLength(3);
+  await act(async () => boxes[2].click());
+  expect(onAgree).toHaveBeenCalledWith('confirm_later', true);
+});
+
 it('has no switch block and no confirmation on an HA host', async () => {
-  await act(async () => root.render(<PlanView plan={{ ...plan, convert: null, confirm_required: [], new_node_databases: [] }} W={CM.haAddSlave} L={CM.haSlavePoc} agreed={[]} onAgree={() => {}} />));
+  await act(async () => root.render(inStore(<PlanView plan={{ ...plan, convert: null, confirm_required: [], new_node_databases: [] }} W={CM.haAddSlave} L={CM.haSlavePoc} agreed={[]} onAgree={() => {}} />)));
   expect(container.querySelector('[data-testid="ha-plan-convert"]')).toBeNull();
   expect(container.querySelector('[data-testid="ha-plan-confirm"]')).toBeNull();
   expect(container.textContent).not.toContain('Single DB → promote to HA master');
@@ -105,18 +125,14 @@ it('names a slave or replica backup source and the master the first log comes fr
     backup_source: { host: 'hareplica', state: 'replica' },
     warnings: ['the backup source hareplica is a replica: a long backup there can fail'],
   };
-  await act(async () => root.render(<PlanView plan={fromReplica} W={CM.haAddSlave} L={CM.haSlavePoc} agreed={[]} onAgree={() => {}} />));
+  await act(async () => root.render(inStore(<PlanView plan={fromReplica} W={CM.haAddSlave} L={CM.haSlavePoc} agreed={[]} onAgree={() => {}} />)));
   expect(container.querySelector('[data-testid="ha-plan-backup-source"]').textContent)
     .toBe('Backup source: hareplica (Replica); the first log comes from the master (hamaster)');
   expect(container.querySelector('[data-testid="ha-plan-warnings"]').textContent).toContain('the backup source hareplica is a replica');
 
-  await act(async () => root.render(<PlanView plan={{ ...fromReplica, backup_source: { host: 'nodeA', state: 'master' } }} W={CM.haAddSlave} L={CM.haSlavePoc} agreed={[]} onAgree={() => {}} />));
+  await act(async () => root.render(inStore(<PlanView plan={{ ...fromReplica, backup_source: { host: 'nodeA', state: 'master' } }} W={CM.haAddSlave} L={CM.haSlavePoc} agreed={[]} onAgree={() => {}} />)));
   expect(container.querySelector('[data-testid="ha-plan-backup-source"]')).toBeNull();
 });
-
-// The table's inputs read the locale from the store.
-const store = configureStore({ reducer: { user: () => ({ preferences: { uiLocale: 'en' } }) } });
-const inStore = (el) => <Provider store={store}>{el}</Provider>;
 
 // The host name part of a plan (CMS 1db6902): the table, the sizes and times, the differences found.
 const hostsPlan = {
@@ -135,25 +151,16 @@ const hostsPlan = {
   archive_check: { master: 'nodeA', databases: [{ db: 'hadb', force_remove_log_archives: 'yes', log_max_archives: 2, archives: 3, archives_per_hour: 1, window_seconds: 620, status: 'warn', message: 'force_remove_log_archives=yes on the master' }] },
 };
 
-it('shows the host name table, which takes corrected IPs only with cubrid_hosts.conf', async () => {
-  const onEditHost = vi.fn();
-  await act(async () => root.render(inStore(<PlanView plan={hostsPlan} W={CM.haAddSlave} L={CM.haSlavePoc} agreed={[]} onAgree={vi.fn()} hostsEdits={{ nodeX1: '10.0.0.2' }} onEditHost={onEditHost} hostsStale />)));
-  expect(container.querySelector('[data-testid="ha-plan-name-res"]').textContent)
-    .toBe('Host name handling: cubrid_hosts.conf (default)/etc/hosts (OS) was chosen, but cubrid_hosts.conf (default) is used: a node already has use_user_hosts=yes.');
-  const row = container.querySelector('[data-testid="ha-plan-hosts-nodeX1"]');
+it('shows the host name table, only to look at', async () => {
+  await act(async () => root.render(inStore(<PlanView plan={hostsPlan} W={CM.haAddSlave} L={CM.haSlavePoc} agreed={[]} onAgree={vi.fn()} />)));
+  expect(q('ha-plan-name-res').textContent)
+    .toBe('cubrid_hosts.conf (default)/etc/hosts (OS) was chosen, but cubrid_hosts.conf (default) is used: a node already has use_user_hosts=yes.');
+  const row = q('ha-plan-hosts-nodeX1').closest('tr');
   expect(row.textContent).toContain('HA node list, brand_new_use');
   expect(row.textContent).toContain('nodeA: -, nodeX1: -');
   expect(row.textContent).toContain('IP not foundno node finds it');
-  expect(container.querySelector('[data-testid="ha-plan-hosts-nodeA"]').textContent).toContain('OK');
-  const input = container.querySelector('[data-testid="ha-plan-hosts-ip-nodeX1"]');
-  expect(input.value).toBe('10.0.0.2');
-  expect(container.querySelector('[data-testid="ha-plan-hosts-edited"]').textContent).toBe('IPs changed: get the plan again before running.');
-  await act(async () => [...row.querySelectorAll('button')].find((b) => b.textContent === 'Undo').click());
-  expect(onEditHost).toHaveBeenCalledWith('nodeX1', null);
-
-  await act(async () => root.render(inStore(<PlanView plan={{ ...hostsPlan, name_resolution_used: 'os_hosts', name_resolution: 'os_hosts' }} W={CM.haAddSlave} L={CM.haSlavePoc} agreed={[]} onAgree={vi.fn()} onEditHost={onEditHost} />)));
-  expect(container.querySelector('[data-testid="ha-plan-hosts-ip-nodeX1"]')).toBeNull();
-  expect(container.querySelector('[data-testid="ha-plan-hosts"]').textContent).toContain('Shown only');
+  expect(q('ha-plan-hosts-nodeA').closest('tr').textContent).toContain('OK');
+  expect(q('ha-plan-hosts').querySelector('input, button')).toBeNull();
 });
 
 it('says the sizes and times are the most, the expected ones may be smaller, and none is a dash', async () => {
@@ -161,7 +168,7 @@ it('says the sizes and times are the most, the expected ones may be smaller, and
   const transfer = container.querySelector('[data-testid="ha-plan-transfer"]').textContent;
   expect(transfer).toContain('Sent to each new node in turn at 16 MB/s.');
   expect(transfer).toContain('the actual backup can be smaller');
-  expect(container.querySelector('[data-testid="ha-plan-transfer-hadb"]').textContent).toBe('hadb272.0 MB17 s--');
+  expect(rowText('ha-plan-transfer-hadb')).toBe('hadb272.0 MB17 s--');
   expect(transfer).toContain('All databases: at most about 1 h 7 min');
   await act(async () => root.render(inStore(<PlanView plan={{ ...hostsPlan, transfer_limit_mb_per_sec: 0, transfer_seconds_max: null, databases: [{ ...hostsPlan.databases[0], transfer_seconds_max: null }] }} W={CM.haAddSlave} L={CM.haSlavePoc} agreed={[]} onAgree={vi.fn()} />)));
   expect(container.querySelector('[data-testid="ha-plan-transfer"]').textContent).toContain('No transfer limit.');
@@ -172,8 +179,7 @@ it('warns of the differences from this server and of the master archive logs', a
   await act(async () => root.render(inStore(<PlanView plan={hostsPlan} W={CM.haAddSlave} L={CM.haSlavePoc} agreed={[]} onAgree={vi.fn()} />)));
   expect(container.querySelector('[data-testid="ha-plan-env-diffs"]').textContent).toContain('nodeX1TMPDIR(not set)/tmp');
   expect(container.querySelector('[data-testid="ha-plan-ha-param-diffs"]').textContent).toContain('nodeX1ha_apply_max_mem_size300500');
-  const archive = container.querySelector('[data-testid="ha-plan-archive-hadb"]');
-  expect(archive.textContent).toBe('hadbyes2Checkforce_remove_log_archives=yes on the master');
+  expect(rowText('ha-plan-archive-hadb')).toBe('hadbyes2Checkforce_remove_log_archives=yes on the master');
   expect(container.querySelector('[data-testid="ha-plan-archives"]').textContent).toContain('Archive logs on the master (nodeA)');
 });
 
@@ -221,16 +227,17 @@ const fullPlan = {
 it('shows the full restart as part of the job, with its order, and asks for its agreement in its own box', async () => {
   const onAgree = vi.fn();
   await act(async () => root.render(inStore(<PlanView plan={fullPlan} W={CM.haAddSlave} L={CM.haSlavePoc} agreed={[]} onAgree={onAgree} />)));
-  const box = container.querySelector('[data-testid="ha-plan-full-restart"]');
-  expect(box.textContent).toContain('nodeA: New host names added to cubrid_hosts.conf, use_user_hosts changed to yes');
+  const box = container.querySelector('[data-testid="ha-plan-full-restart"][data-part="agree"]');
+  const how = container.querySelector('[data-testid="ha-plan-full-restart"][data-part="details"]');
+  expect(box.textContent).toContain('nodeANew host names added to cubrid_hosts.conf, use_user_hosts changed to yes');
   expect(container.querySelector('[data-testid="ha-full-restart-in-job"]').textContent)
     .toBe('The new nodes\' first log copy also waits until the master has read the new names, so this restart is part of the job (it cannot be left for later by hand)');
-  expect(container.querySelector('[data-testid="ha-full-restart-stop"]').textContent).toBe('Stop order: nodeB, nodeA');
-  expect(container.querySelector('[data-testid="ha-full-restart-start"]').textContent).toBe('Start order: nodeA, nodeX1, nodeB');
-  expect(box.textContent).toContain('once its databases run, the new nodes copy their first logs and start HA');
-  expect(container.querySelector('[data-testid="ha-full-restart-node-nodeA"]').textContent).toBe('nodeArestarts-demodb');
-  expect(container.querySelector('[data-testid="ha-full-restart-node-nodeB"]').textContent).toBe('nodeB-restarts-');
-  expect(box.textContent).toContain('this screen stays connected');
+  expect(container.querySelector('[data-testid="ha-full-restart-stop"]').textContent).toBe('nodeB, nodeA');
+  expect(container.querySelector('[data-testid="ha-full-restart-start"]').textContent).toBe('nodeA, nodeX1, nodeB');
+  expect(how.textContent).toContain('once its databases run, the new nodes copy their first logs and start HA');
+  expect(rowText('ha-full-restart-node-nodeA')).toBe('nodeArestarts-demodb');
+  expect(rowText('ha-full-restart-node-nodeB')).toBe('nodeB-restarts-');
+  expect(how.textContent).toContain('this screen stays connected');
   expect(box.textContent).not.toContain('nothing changes for');
   expect(box.textContent).toContain('a second service interruption');
   // No choice to restart later: CMS refuses it when the names need the restart (restart_needed_for_names).
@@ -246,10 +253,10 @@ it('says when existing nodes switch from /etc/hosts, and shows the service value
   await act(async () => root.render(inStore(<PlanView plan={fullPlan} W={CM.haAddSlave} L={CM.haSlavePoc} agreed={[]} onAgree={vi.fn()} />)));
   const sw = container.querySelector('[data-testid="ha-plan-name-switch"]');
   expect(sw.textContent).toContain('To keep /etc/hosts, go back');
-  expect(container.querySelector('[data-testid="ha-plan-name-node-nodeB"]').textContent).toBe('nodeB/etc/hosts (OS)');
+  expect(rowText('ha-plan-name-node-nodeB')).toBe('nodeB/etc/hosts (OS)');
   expect(container.querySelector('[data-testid="ha-plan-name-node-nodeX1"]')).toBeNull();
-  expect(container.querySelector('[data-testid="ha-plan-service-nodeA"]').textContent).toBe('nodeAserver,broker,managerunchanged');
-  expect(container.querySelector('[data-testid="ha-plan-service-nodeX1"]').textContent).toBe('nodeX1server,broker,managerserver,broker,manager,heartbeat');
+  expect(rowText('ha-plan-service-nodeA')).toBe('nodeAserver,broker,managerunchanged');
+  expect(rowText('ha-plan-service-nodeX1')).toBe('nodeX1server,broker,managerserver,broker,manager,heartbeat');
 
   await act(async () => root.render(inStore(<PlanView plan={{ ...fullPlan, name_nodes: fullPlan.name_nodes.map((n) => ({ ...n, use_user_hosts: true })), full_restart: { needed: false } }} W={CM.haAddSlave} L={CM.haSlavePoc} agreed={[]} onAgree={vi.fn()} />)));
   expect(container.querySelector('[data-testid="ha-plan-name-switch"]')).toBeNull();
@@ -257,10 +264,9 @@ it('says when existing nodes switch from /etc/hosts, and shows the service value
 });
 
 it('shows one part at a time: the overview, the changes, the paths, the steps, the checks, and what is agreed', async () => {
-  const q = (id) => container.querySelector(`[data-testid="${id}"]`);
-  const show = (section) => act(async () => root.render(
+  const show = (section) => act(async () => root.render(inStore(
     <PlanView plan={plan} W={CM.haAddSlave} L={CM.haSlavePoc} agreed={[]} onAgree={() => {}} section={section} />,
-  ));
+  )));
   await show('overview');
   expect(q('ha-plan').getAttribute('data-section')).toBe('overview');
   expect(q('ha-plan-node-nodeA')).not.toBeNull();
@@ -274,12 +280,12 @@ it('shows one part at a time: the overview, the changes, the paths, the steps, t
   // Changes on two nodes: one node at a time, its differences beside its settings.
   const envDiffs = [{ host: 'nodeA', key: 'PATH', value: '/a', local_value: '/h' }, { host: 'nodeX1', key: 'PATH', value: '/x', local_value: '/h' }];
   const twoNodes = { ...plan, env_diffs: envDiffs, changes: [...plan.changes, { host: 'nodeX1', file: 'cubrid.conf', key: 'service', before: 'server', after: 'server,heartbeat' }] };
-  await act(async () => root.render(
+  await act(async () => root.render(inStore(
     <PlanView
       plan={twoNodes}
       W={CM.haAddSlave} L={CM.haSlavePoc} agreed={[]} onAgree={() => {}} section="changes"
     />,
-  ));
+  )));
   expect(q('ha-plan-change-node-nodeA').getAttribute('aria-pressed')).toBe('true');
   expect(q('ha-plan-env-diffs')).toBeNull();
   expect(q('ha-plan-changes').textContent).not.toContain('server,heartbeat');
@@ -287,12 +293,12 @@ it('shows one part at a time: the overview, the changes, the paths, the steps, t
   expect(q('ha-plan-changes').textContent).toContain('server,heartbeat');
   expect(q('ha-plan-changes').textContent).not.toContain('cubrid@nodeA:nodeX1');
   // The differences from this host on their own part, one node at a time too.
-  await act(async () => root.render(
+  await act(async () => root.render(inStore(
     <PlanView
       plan={{ ...plan, env_diffs: envDiffs }}
       W={CM.haAddSlave} L={CM.haSlavePoc} agreed={[]} onAgree={() => {}} section="env"
     />,
-  ));
+  )));
   // The node picked on the changes stays picked.
   expect(q('ha-plan-changes')).toBeNull();
   expect(q('ha-plan-env-diffs-nodeA')).toBeNull();
@@ -315,12 +321,15 @@ it('shows one part at a time: the overview, the changes, the paths, the steps, t
   expect(container.textContent).not.toContain('log_max_archives is 0 on nodeA');
   await show('agree');
   expect(q('ha-plan-confirm-confirm_master_restart')).not.toBeNull();
-  expect(q('ha-plan-pk-hadb')).not.toBeNull();
+  expect(q('ha-plan-pk')).toBeNull();
   // The databases the asked restarts are about, beside their agreements.
   expect(q('ha-plan-convert')).not.toBeNull();
   expect(q('ha-plan-new-node-dbs')).not.toBeNull();
   expect(q('ha-plan-node-nodeA')).toBeNull();
   expect(container.textContent).not.toContain('log_max_archives is 0 on nodeA');
+  await show('pk');
+  expect(q('ha-plan-pk-hadb')).not.toBeNull();
+  expect(q('ha-plan-confirm')).toBeNull();
 });
 
 it('has a part for each kind of thing the plan holds, and none for what it does not', () => {

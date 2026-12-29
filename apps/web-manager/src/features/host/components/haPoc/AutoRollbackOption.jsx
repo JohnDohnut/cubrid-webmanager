@@ -1,5 +1,7 @@
 import React from 'react';
 import { Checkbox } from '../../../../components/ds/forms/Checkbox';
+import { useCM } from '../../../../constants/useCM';
+import { Group } from './haParts';
 
 /**
  * POC (HA node add job): the run's automatic undo (auto_rollback), off by default, offered
@@ -8,10 +10,11 @@ import { Checkbox } from '../../../../components/ds/forms/Checkbox';
  * group first), and the failures that are not undone by themselves, with CMS's reason.
  */
 export default function AutoRollbackOption({ info, checked, onChange, W, disabled = false }) {
+  const { rollback } = useCM().haSlavePoc;
   if (!info?.supported) return null;
   const notUndone = Array.isArray(info.not_undone) ? info.not_undone.filter((n) => n?.code) : [];
   return (
-    <div className="flex flex-col gap-1 text-13" data-testid="ha-auto-rollback">
+    <Group title={rollback} data-testid="ha-auto-rollback">
       <Checkbox
         label={W.autoRollback}
         checked={checked}
@@ -20,12 +23,12 @@ export default function AutoRollbackOption({ info, checked, onChange, W, disable
         data-testid="ha-auto-rollback-check"
       />
       {checked && (
-        <div className="flex flex-col gap-1 pl-6">
+        <div className="flex flex-col gap-1 pl-6 text-13 text-slate-700 dark:text-slate-200">
           {info.rollback_restarts_group && (
-            <span className="text-amber-700 dark:text-amber-300" data-testid="ha-auto-rollback-group">{W.autoRollbackGroupNote}</span>
+            <span data-testid="ha-auto-rollback-group">{W.autoRollbackGroupNote}</span>
           )}
           {info.rollback_effect && (
-            <span data-testid="ha-auto-rollback-effect">{W.autoRollbackEffect}: <span className="text-slate-500">{info.rollback_effect}</span></span>
+            <span data-testid="ha-auto-rollback-effect">{W.autoRollbackEffect}: {info.rollback_effect}</span>
           )}
           {notUndone.length > 0 && (
             <div className="flex flex-col gap-0.5" data-testid="ha-auto-rollback-not-undone">
@@ -33,13 +36,13 @@ export default function AutoRollbackOption({ info, checked, onChange, W, disable
               {notUndone.map((n) => (
                 <span key={n.code} data-testid={`ha-auto-rollback-not-undone-${n.code}`}>
                   {W.autoRollbackNotUndoneCode[n.code] ?? n.code}
-                  {n.why ? <span className="block text-slate-500 break-words">{n.why}</span> : null}
+                  {n.why ? <span className="block break-words">{n.why}</span> : null}
                 </span>
               ))}
             </div>
           )}
         </div>
       )}
-    </div>
+    </Group>
   );
 }

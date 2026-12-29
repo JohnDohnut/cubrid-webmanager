@@ -1,5 +1,6 @@
 import React from 'react';
-import { STATE_STYLE, isFullRestartStep, isPromoteStep, stepTitle } from './haPocShared';
+import { State } from './haParts';
+import { isFullRestartStep, isPromoteStep, stateVariant, stepTitle } from './haPocShared';
 
 // The script's stages (S1..S21) in their groups, as the design's step table
 // has them; the promotion (S4..S8) is there only for a single server. R3 (after
@@ -36,23 +37,24 @@ export default function StageSteps({ steps, groups, titles, promoting, states = 
     if (last && last.group === group) last.steps.push(step);
     else blocks.push({ group, steps: [step] });
   }
+  const cols = states ? 'grid-cols-[36px_44px_minmax(0,1fr)_120px_110px_170px]' : 'grid-cols-[36px_44px_minmax(0,1fr)_120px_110px]';
   return (
-    <div className="flex flex-col gap-3 text-13" data-testid={testId}>
+    <div className="flex flex-col text-14 text-slate-800 dark:text-slate-200" data-testid={testId}>
       {blocks.map((block) => (
-        <div key={`${block.group}-${block.steps[0].no}`} className="flex flex-col gap-1" data-testid={`ha-stage-group-${block.group || 'other'}`}>
+        <div key={`${block.group}-${block.steps[0].no}`} data-testid={`ha-stage-group-${block.group || 'other'}`}>
           {block.group && (
-            <span className={`font-medium ${block.group === 'promote' ? 'text-amber-700 dark:text-amber-300' : ''}`}>{groups[block.group]}</span>
+            <div className="border-b border-slate-200 dark:border-white/10 bg-slate-100 dark:bg-white/5 px-3 py-1.5 text-13 font-bold text-slate-700 dark:text-slate-300">{groups[block.group]}</div>
           )}
-          <ol className="flex flex-col gap-1">
+          <ol>
             {block.steps.map((step) => (
-              <li key={step.no} className="flex gap-3" data-no={step.no} data-state={step.state ?? ''} data-testid={testId ? `${testId}-${step.no}` : undefined}>
-                <span className="w-8 shrink-0 text-slate-400">{step.no}</span>
-                <span className="w-10 shrink-0 text-slate-400">{step.stage || ''}</span>
-                <span className="w-72 shrink-0">{stepTitle(step, titles)}</span>
-                <span className="w-28 shrink-0 font-mono text-slate-500">{step.node || ''}</span>
-                <span className="w-28 shrink-0 font-mono text-slate-500">{step.db || ''}</span>
-                {states && <span className={`w-28 shrink-0 ${STATE_STYLE[step.state] ?? ''}`}>{step.state}</span>}
-                {states && step.detail && <span className="text-slate-500 break-all">{step.detail}</span>}
+              <li key={step.no} className={`grid ${cols} items-center gap-x-2 border-b border-slate-100 dark:border-white/5 px-3 py-1.5`} data-no={step.no} data-state={step.state ?? ''} data-testid={testId ? `${testId}-${step.no}` : undefined}>
+                <span className="text-slate-600 dark:text-slate-400">{step.no}</span>
+                <span className="text-slate-600 dark:text-slate-400">{step.stage || ''}</span>
+                <span>{stepTitle(step, titles)}</span>
+                <span className="font-mono break-all">{step.node || ''}</span>
+                <span className="font-mono break-all">{step.db || ''}</span>
+                {states && step.state && <State variant={stateVariant(step.state)} label={step.state} pulse={step.state === 'running'} />}
+                {states && step.detail && <span className="col-span-4 col-start-3 text-13 break-all">{step.detail}</span>}
               </li>
             ))}
           </ol>
