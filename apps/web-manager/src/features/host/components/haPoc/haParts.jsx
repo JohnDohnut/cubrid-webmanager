@@ -1,6 +1,7 @@
 import React from 'react';
 import { CaDialogField, CaDialogFieldGrid, CaDialogGroup } from '../../../../components/ds/layout/CaDialogLayout';
 import { Table } from '../../../../components/ds/layout/Table';
+import { Checkbox } from '../../../../components/ds/forms/Checkbox';
 import { InfoBanner } from '../../../../components/ds/foundation/InfoBanner';
 import { StatusBadge } from '../../../../components/ds/foundation/StatusBadge';
 import { useCM } from '../../../../constants/useCM';
@@ -82,3 +83,13 @@ export const Notice = ({ variant = 'warning', title, children, ...props }) => (
     </InfoBanner>
   </div>
 );
+
+// The shared checkbox's label fills the box, so that all of it can be pressed.
+const PICK = [
+  'w-full! rounded-lg border border-slate-300 dark:border-white/20 bg-slate-50 dark:bg-white/5',
+  '[&>label]:min-h-[52px] [&>label]:gap-3 [&>label]:px-4 [&>label]:py-2.5',
+  '[&>label_span]:font-semibold! [&>label_span]:text-slate-900! dark:[&>label_span]:text-slate-100!',
+].join(' ');
+
+/** Something to tick (an agreement, a choice): a box of its own. The rest goes on its checkbox (checked, onChange, disabled, data-testid). */
+export const Pick = ({ label, ...props }) => <Checkbox label={label} className={PICK} {...props} />;

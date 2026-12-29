@@ -1,7 +1,7 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { DataTable, Group, KV, Notice, Pairs, State } from './haParts';
+import { DataTable, Group, KV, Notice, Pairs, Pick, State } from './haParts';
 
 vi.mock('../../../../constants/useCM', () => ({ useCM: () => ({ haAddSlave: { colItem: 'Item', colValue: 'Value' } }) }));
 
@@ -44,4 +44,16 @@ it('draws a table whose text can be selected, keeping a column\'s own header cla
 it('shows names and values as a table, without the empty rows', async () => {
   await show(<Pairs rows={[['Host', 'h1'], null, ['Port', 0]]} />);
   expect([...container.querySelectorAll('tr')].map((r) => r.textContent)).toEqual(['ItemValue', 'Hosth1', 'Port0']);
+});
+
+it('ticks when its text or its box is pressed, not when disabled', async () => {
+  const onChange = vi.fn();
+  await show(<Pick label="I agree" checked={false} onChange={onChange} data-testid="p" />);
+  expect(q('p').type).toBe('checkbox');
+  await act(async () => container.querySelector('label span').click());
+  await act(async () => container.querySelector('label').click());
+  expect(onChange).toHaveBeenCalledTimes(2);
+  await show(<Pick label="I agree" checked={false} onChange={onChange} disabled data-testid="p" />);
+  await act(async () => container.querySelector('label').click());
+  expect(onChange).toHaveBeenCalledTimes(2);
 });
