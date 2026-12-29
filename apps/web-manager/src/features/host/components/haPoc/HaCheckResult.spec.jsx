@@ -82,13 +82,13 @@ describe('HaCheckResult', () => {
     expect(Object.keys(CM_KO.haAddSlave.checkResult)).toEqual(Object.keys(labels));
   });
 
-  it('names every warning code of ha_task in both languages', () => {
+  it('names every warning code of ha_task, and the errors added with them, in both languages', () => {
     const codes = [
       'backup_on_replica', 'manager_auto_jobs', 'pk_missing', 'pk_partial', 'pk_check_failed',
       'pk_not_logged_in', 'db_size_unknown', 'archive_check_failed', 'archive_warning', 'env_differs',
       'ha_param_differs', 'user_hosts_in_use', 'name_lookup_failed', 'peer_not_tried', 'port_listener_left',
       'ports_not_checked', 'hosts_inconsistent', 'hosts_conflict', 'hosts_unresolved',
-      'hosts_loopback', 'hosts_ip_shared', 'hosts_invalid',
+      'hosts_loopback', 'hosts_ip_shared', 'hosts_invalid', 'no_ssh_config',
     ];
     for (const { haAddSlave } of [CM, CM_KO]) {
       for (const code of codes) expect(haAddSlave.sshCauses[code], code).toEqual({ cause: expect.any(String), todo: expect.any(String) });
