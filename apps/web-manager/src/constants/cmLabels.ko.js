@@ -1769,7 +1769,6 @@ export const CM_KO = {
     transferLimit: '전송 속도 제한(MB/s, 0이면 제한 없음)',
     transferLimitInvalid: '0~99999 사이 정수',
     planNameRes: (used) => `호스트명 처리 방식: ${used}`,
-    planNameResChanged: (asked, used) => `${asked}를 골랐지만 ${used}를 씀: use_user_hosts=yes인 노드가 이미 있음`,
     hostsTitle: '호스트명과 IP',
     hostsNote: '노드마다 각 호스트명으로 찾은 IP임. IP를 고치거나 찾지 못한 호스트명에 IP를 넣은 뒤 계획을 다시 받음',
     hostsReadOnly: '보기만 함: /etc/hosts 방식에서는 작업이 이 값을 쓰지 않음',

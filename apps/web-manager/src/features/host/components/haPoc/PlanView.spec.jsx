@@ -136,7 +136,7 @@ it('names a slave or replica backup source and the master the first log comes fr
 // The host name part of a plan (CMS 1db6902): the table, the sizes and times, the differences found.
 const hostsPlan = {
   ...plan,
-  name_resolution: 'os_hosts',
+  name_resolution: 'auto',
   name_resolution_used: 'cubrid_hosts',
   hosts_table: [
     { name: 'nodeA', ip: '10.0.0.1', used_by: ['ha_node', 'localhost'], ip_by_node: { nodeA: '10.0.0.1', nodeX1: '10.0.0.1' }, consistent: true, problem: null, message: '' },
@@ -152,8 +152,8 @@ const hostsPlan = {
 
 it('shows the host name table, only to look at', async () => {
   await act(async () => root.render(inStore(<PlanView plan={hostsPlan} W={CM.haAddSlave} L={CM.haSlavePoc} agreed={[]} onAgree={vi.fn()} />)));
-  expect(q('ha-plan-name-res').textContent)
-    .toBe('cubrid_hosts.conf (default)/etc/hosts (OS) was chosen, but cubrid_hosts.conf (default) is used: a node already has use_user_hosts=yes.');
+  // Only what is used: the request is auto unless cubrid_hosts was chosen, and that is always used.
+  expect(q('ha-plan-name-res').textContent).toBe('cubrid_hosts.conf (default)');
   const row = q('ha-plan-hosts-nodeX1').closest('tr');
   expect(row.textContent).toContain('HA node list, brand_new_use');
   expect(row.textContent).toContain('nodeA: -, nodeX1: -');
