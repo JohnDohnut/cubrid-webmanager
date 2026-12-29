@@ -18,7 +18,7 @@ const TONE = {
     slate: 'text-slate-600! dark:text-slate-400!',
   },
   header: 'text-slate-600! dark:text-slate-400! normal-case!',
-  notice: 'text-slate-700 dark:text-slate-200',
+  text: 'text-slate-700 dark:text-slate-200',
 };
 
 /**
@@ -28,14 +28,14 @@ const TONE = {
 export const Group = ({ title, right, children, ...props }) => (
   <div className="flex min-w-0 flex-col" {...props}>
     <CaDialogGroup title={right ? <span className="flex items-center gap-3">{title}{right}</span> : title} className={`min-w-0 grow ${children ? '' : 'pb-1!'}`}>
-      {children && <div className="flex flex-col gap-3 pt-1">{children}</div>}
+      {children && <div className={`flex flex-col gap-3 pt-1 text-14 ${TONE.text}`}>{children}</div>}
     </CaDialogGroup>
   </div>
 );
 
 /** Names and their values. `rows`: [name, value] pairs; an empty one (false, null) is left out. */
 export const KV = ({ rows, labelWidth = '170px' }) => (
-  <CaDialogFieldGrid labelWidth={labelWidth} className="gap-y-1.5!">
+  <CaDialogFieldGrid labelWidth={labelWidth} className="gap-y-1.5! items-baseline!">
     {rows.filter(Boolean).map(([label, value]) => (
       <CaDialogField key={label} label={label}>
         <div className="min-w-0 break-words text-14 text-slate-900 dark:text-slate-100">{value}</div>
@@ -69,16 +69,16 @@ export const Pairs = ({ rows, width = '45%' }) => {
   );
 };
 
-/** A state as a badge. `variant`: emerald, amber, rose or slate. */
+/** A state as a badge, its text as written. `variant`: emerald, amber, rose or slate. */
 export const State = ({ variant = 'slate', label, pulse = false }) => (
-  <StatusBadge variant={variant} label={label} pulse={pulse} className={`whitespace-nowrap ${TONE.badge[variant] ?? ''}`} />
+  <StatusBadge variant={variant} label={label} pulse={pulse} className={`whitespace-nowrap [&>span]:normal-case! ${TONE.badge[variant] ?? ''}`} />
 );
 
 /** Something to look at, to agree to, or that failed. `variant`: warning or danger. The rest goes on its box (data-testid). */
 export const Notice = ({ variant = 'warning', title, children, ...props }) => (
   <div {...props}>
     <InfoBanner variant={variant} title={title}>
-      <div className={`flex flex-col gap-2 ${TONE.notice}`}>{children}</div>
+      <div className={`flex flex-col gap-2 ${TONE.text}`}>{children}</div>
     </InfoBanner>
   </div>
 );

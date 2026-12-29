@@ -446,3 +446,11 @@ export const jobAfterParts = (job) => {
     || (Array.isArray(job?.kept_db_paths) && job.kept_db_paths.length > 0);
   return { details, replication, after };
 };
+
+// The badge (haParts State) of a job's, a step's or a check's state; one not listed is slate.
+const STATE_VARIANT = {
+  ok: 'emerald', success: 'emerald', done: 'emerald',
+  running: 'amber', rollback_not_tried: 'amber', rollback_cancelled: 'amber', abandoned: 'amber',
+  fail: 'rose', failure: 'rose', failed: 'rose', rollback_failed: 'rose', rollback_blocked: 'rose', interrupted: 'rose',
+};
+export const stateVariant = (state) => STATE_VARIANT[state] ?? 'slate';
