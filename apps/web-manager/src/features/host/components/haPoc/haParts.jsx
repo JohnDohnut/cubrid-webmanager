@@ -1,0 +1,69 @@
+import React from 'react';
+import { CaDialogField, CaDialogFieldGrid, CaDialogGroup } from '../../../../components/ds/layout/CaDialogLayout';
+import { Table } from '../../../../components/ds/layout/Table';
+import { InfoBanner } from '../../../../components/ds/foundation/InfoBanner';
+import { StatusBadge } from '../../../../components/ds/foundation/StatusBadge';
+
+// The parts the HA add-nodes wizard's screens are built from: the app's shared components, put together one way.
+// How a section looks is decided in Group alone, how dark the text is in TONE alone.
+
+// A step darker than the shared components' own colours, so that text is at least 4.5:1 on its background. In the
+// dark theme the shared colours stay.
+const TONE = {
+  badge: {
+    emerald: 'text-emerald-700! dark:text-emerald-400!',
+    amber: 'text-amber-700! dark:text-amber-400!',
+    rose: 'text-rose-700! dark:text-rose-400!',
+    slate: 'text-slate-600! dark:text-slate-400!',
+  },
+  header: 'text-slate-600! dark:text-slate-400!',
+  notice: 'text-slate-700 dark:text-slate-200',
+};
+
+/** A section of a screen: a border with its title on it. `right`: beside the title (a State). The rest goes on its box (data-testid). */
+export const Group = ({ title, right, children, ...props }) => (
+  <div className="min-w-0" {...props}>
+    <CaDialogGroup title={right ? <span className="flex items-center gap-3">{title}{right}</span> : title} className={children ? 'min-w-0' : 'min-w-0 pb-1!'}>
+      {children && <div className="flex flex-col gap-3 pt-1">{children}</div>}
+    </CaDialogGroup>
+  </div>
+);
+
+/** Names and their values. `rows`: [name, value] pairs; an empty one (false, null) is left out. */
+export const KV = ({ rows, labelWidth = '170px' }) => (
+  <CaDialogFieldGrid labelWidth={labelWidth} className="gap-y-1.5!">
+    {rows.filter(Boolean).map(([label, value]) => (
+      <CaDialogField key={label} label={label}>
+        <div className="min-w-0 break-words text-14 text-slate-900 dark:text-slate-100">{value}</div>
+      </CaDialogField>
+    ))}
+  </CaDialogFieldGrid>
+);
+
+/** The shared table in a border, its text selectable. A row's key is its `rowKey`. */
+export const DataTable = ({ columns, data, maxRows }) => (
+  <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-bk-card">
+    <Table
+      columns={columns.map((c) => ({ ...c, className: `${TONE.header} ${c.className ?? ''}` }))}
+      data={data}
+      sortable={false}
+      selectable
+      bordered
+      maxRows={maxRows}
+    />
+  </div>
+);
+
+/** A state as a badge. `variant`: emerald, amber, rose or slate. */
+export const State = ({ variant = 'slate', label, pulse = false }) => (
+  <StatusBadge variant={variant} label={label} pulse={pulse} className={TONE.badge[variant] ?? ''} />
+);
+
+/** Something to look at, to agree to, or that failed. `variant`: warning or danger. The rest goes on its box (data-testid). */
+export const Notice = ({ variant = 'warning', title, children, ...props }) => (
+  <div {...props}>
+    <InfoBanner variant={variant} title={title}>
+      <div className={`flex flex-col gap-2 ${TONE.notice}`}>{children}</div>
+    </InfoBanner>
+  </div>
+);
