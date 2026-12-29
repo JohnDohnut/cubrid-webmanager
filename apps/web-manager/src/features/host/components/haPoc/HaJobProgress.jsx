@@ -35,11 +35,12 @@ const RESULT_VIEWS = new Set(['all', 'result', 'summary', 'details', 'after']);
  * (the lists of what it found and changed) and 'after' (the restarts still
  * needed, what the end left, the old databases kept); both into 'replication'
  * (its replication checks; see jobAfterParts). `lead`: put above it all
- * (the wizard's tabs for those parts); `actions`: at the end of the state's line (its buttons).
+ * (the wizard's tabs for those parts); `placeButtons`: puts the undo button (none: false) in the
+ * window's button row, given it; without it the button is at the end here.
  */
 export default function HaJobProgress({
   hostUid, job, setJob, L, W, rollbackNodes = null, passwordsKnown = true, promoting = false, causes = {}, sshLabels,
-  view = 'all', lead: leadNode = null, actions = null,
+  view = 'all', lead: leadNode = null, placeButtons = null,
 }) {
   const [relogOpen, setRelogOpen] = useState(false);
   // CMS could not log in to every node for the undo: shown per node, and the passwords asked again.
@@ -304,7 +305,7 @@ export default function HaJobProgress({
     </span>
   );
   const undoButton = RS && canUndo && !blocked && !stalled && (
-    <Button size="sm" variant="secondary" onClick={() => startUndo()} disabled={undoing || Boolean(undoLate) || (changedFiles.length > 0 && !overwriteAgreed)} data-testid="ha-job-undo">
+    <Button variant="secondary" onClick={() => startUndo()} disabled={undoing || Boolean(undoLate) || (changedFiles.length > 0 && !overwriteAgreed)} data-testid="ha-job-undo">
       {busyUndo || undoBusy ? L.undoAgainLater : L.rollback}
     </Button>
   );
@@ -350,8 +351,6 @@ export default function HaJobProgress({
                 <span className="flex flex-wrap items-center gap-3">
                   {state}
                   <Button size="sm" variant="secondary" onClick={() => (job.phase === 'rollback' ? setCancelUndoAsk(true) : cancel())} disabled={!live || cancelUndoAsk || cancelling} data-testid="ha-job-cancel">{L.cancel}</Button>
-                  {undoButton}
-                  {actions && <span className="ml-auto">{actions}</span>}
                 </span>
               )],
               job.step_no && job.step_count && [L.steps, (
@@ -376,7 +375,6 @@ export default function HaJobProgress({
         <>
           <div className="flex flex-wrap items-center gap-3 text-14 text-slate-900 dark:text-slate-100">
             {state}
-            <span className="ml-auto flex gap-2">{undoButton}{actions}</span>
           </div>
           {(lines.length > 0 || coverRows.length > 0) && (
             <Group title={L.status}>
@@ -614,6 +612,8 @@ export default function HaJobProgress({
           {job.log}
         </pre>
       )}
+
+      {placeButtons ? placeButtons(undoButton) : undoButton && <div className="flex justify-end">{undoButton}</div>}
 
       {relogOpen && (
         <RelogModal

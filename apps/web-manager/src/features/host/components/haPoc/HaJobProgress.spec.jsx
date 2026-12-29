@@ -1284,3 +1284,15 @@ it('shows what the run finds on the nodes as it goes on, on its progress as well
     for (const id of ['ha-job-self-started', 'ha-job-nodes-not-seen', 'ha-job-port-blocked']) expect(q(id)).not.toBeNull();
   }
 });
+
+it('hands the undo button to the window\'s button row, and nothing when there is no undo', async () => {
+  const job = { uuid: 'u1', action: 'run', job_status: 'fail', phase: 'done', steps: [], log: '', error: 'ssh_failed', undone: 'no', changes: [{ node: 'hasl1', kind: 'file', path: '/c/cubrid_ha.conf' }] };
+  const placeButtons = (undo) => <div data-testid="row"><button type="button">view</button>{undo}</div>;
+  const show = (shown) => act(async () => root.render(<HaJobProgress hostUid="h1" job={shown} setJob={() => {}} L={CM.haSlavePoc} rollbackNodes={{ newNodes: [], existingNodes: [] }} placeButtons={placeButtons} />));
+  const row = () => [...container.querySelectorAll('[data-testid="row"] button')].map((b) => b.dataset.testid ?? b.textContent);
+  await show(job);
+  expect(row()).toEqual(['view', 'ha-job-undo']);
+  expect(container.querySelectorAll('[data-testid="ha-job-undo"]')).toHaveLength(1);
+  await show({ ...job, changes: [] });
+  expect(row()).toEqual(['view']);
+});
