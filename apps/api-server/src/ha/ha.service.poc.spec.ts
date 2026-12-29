@@ -292,8 +292,8 @@ describe('HaService HA node add POC', () => {
     expect(await ask()).not.toHaveProperty('status_json');
     // A check: its result as it is.
     const check = { stage: 'server', result: 'fail', errors: [{ code: 'no_room', node: 'm', message: 'x', action: 'y' }], warnings: [], info: {} };
-    status({ job_status: 'failure', phase: 'done', check, status_json: { error: 'no_room' } });
-    expect(await ask()).toMatchObject({ job_status: 'failure', error: 'no_room', check });
+    status({ job_status: 'fail', phase: 'done', check, status_json: { error: 'no_room' } });
+    expect(await ask()).toMatchObject({ job_status: 'fail', error: 'no_room', check });
     // The script died: its last words still say running; CMS's cause takes the place of its error.
     const cms = { code: 'interrupted', message: 'the script is gone', action: 'Roll it back' };
     status({ job_status: 'interrupted', phase: 'done', cms, status_json: { job_status: 'running', error: '', waiting_since: 1000 } });
