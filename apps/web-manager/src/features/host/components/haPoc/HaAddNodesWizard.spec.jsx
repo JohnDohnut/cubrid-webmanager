@@ -267,7 +267,7 @@ it('shows why the host start info did not come, and asks again only when told to
   mocks.startInfo.mockResolvedValue({ ok: false, seq: 1, error: new Error('timeout of 60000ms exceeded') });
   await renderUnread();
   expect(mocks.startInfo).toHaveBeenCalledTimes(1);
-  expect(tid('ha-target-error').textContent).toBe('timeout of 60000ms exceeded');
+  expect(tid('ha-target-error').textContent).toBe("Cannot read the host's database information: timeout of 60000ms exceeded");
   expect(text()).not.toContain('Reading the HA nodes');
   expect(nextButton().disabled).toBe(true);
   mocks.startInfo.mockResolvedValue(startInfo([], 2));
@@ -285,9 +285,28 @@ it('does not stay reading when the start info answered after the host was closed
   await act(async () => store.dispatch(closeHostTabs('h1')));
   await act(async () => answer(startInfo(['hadb'])));
   expect(mocks.startInfo).toHaveBeenCalledTimes(1);
-  expect(tid('ha-target-error').textContent).toBe('The request could not be completed.');
+  expect(tid('ha-target-error').textContent).toBe("Cannot read the host's database information: The request could not be completed.");
   expect(text()).not.toContain('Reading the HA nodes');
   expect(tid('ha-target-reread')).not.toBeNull();
+});
+
+it('shows why the HA nodes could not be read, and reads them again only when told to', async () => {
+  mocks.heartbeat.mockRejectedValue(new Error('no answer from the host'));
+  await render({ haDbNamesByHost: { h1: ['hadb'] }, databasesByHost: { h1: [{ dbname: 'hadb' }] }, activeDatabasesByHost: { h1: ['hadb'] } });
+  expect(mocks.heartbeat).toHaveBeenCalledTimes(1);
+  expect(tid('ha-target-error').textContent).toBe('no answer from the host');
+  expect(text()).not.toContain('Reading the HA nodes');
+  expect(mocks.checkHost).not.toHaveBeenCalled();
+  expect(nextButton().disabled).toBe(true);
+  mocks.heartbeat.mockResolvedValue(heartbeat('master'));
+  await click(tid('ha-target-reread'));
+  expect(mocks.heartbeat).toHaveBeenCalledTimes(2);
+  expect(mocks.startInfo).not.toHaveBeenCalled();
+  expect(tid('ha-target-mode').getAttribute('data-mode')).toBe('ha');
+  expect(rowOf('ha-target-node-hasl1').textContent).toBe('hasl1Slave');
+  expect(mocks.checkHost).toHaveBeenCalledTimes(1);
+  expect(tid('ha-target-error')).toBeNull();
+  expect(tid('ha-target-reread')).toBeNull();
 });
 
 const type = (input, value) => act(async () => {

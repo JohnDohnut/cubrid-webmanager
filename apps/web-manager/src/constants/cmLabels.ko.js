@@ -1668,6 +1668,7 @@ export const CM_KO = {
     statesUnread: (n) => `작업 ${n}건의 상태를 CMS에서 읽지 못했습니다.`,
     heldJobsFailed: (msg) => `CMS의 HA 작업 목록을 읽지 못함: ${msg}`,
     recordsFailed: (msg) => `NCA가 이 호스트에 남긴 작업 기록을 읽지 못함: ${msg}`,
+    startInfoFailed: (msg) => `호스트의 데이터베이스 정보를 읽지 못했습니다: ${msg}`,
     startLate: '응답이 제때 오지 않음: CMS의 HA 작업 목록에서 작업을 찾는 중',
     startLateNotFound: 'CMS의 HA 작업 목록에서 시작된 작업을 찾지 못함',
     planLate: '응답이 제때 오지 않음: 계획을 다시 받아야 함',

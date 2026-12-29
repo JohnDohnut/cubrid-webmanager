@@ -109,12 +109,13 @@ export default function HaAddNodesWizard({ hostUid, onRunChange, onStartingRun, 
   const saved = Boolean(savedJob);
   const [step, setStep] = useState(saved ? STEP_PROGRESS : STEP_TARGET);
   // This host's start info, asked for here when no screen has read it yet (the wizard opened from the host's menu
-  // before the host was selected): once, and again only when the user asks. `startInfoEnd`: a read that ended
-  // without giving the list ({ reason }: '' when it answered and the list still was not taken, the host closed since).
+  // before the host was selected): once, and again only when the user asks (`targetAsks`, which the read of the HA
+  // nodes follows too). `startInfoEnd`: a read that ended without giving the list ({ reason }: '' when it answered
+  // and the list still was not taken, the host closed since).
   const dispatch = useDispatch();
   const store = useStore();
   const [startInfoEnd, setStartInfoEnd] = useState(null);
-  const [startInfoAsks, setStartInfoAsks] = useState(0);
+  const [targetAsks, setTargetAsks] = useState(0);
   useEffect(() => {
     if (haKnown || saved) return undefined;
     let cancelled = false;
@@ -124,7 +125,7 @@ export default function HaAddNodesWizard({ hostUid, onRunChange, onStartingRun, 
         if (!cancelled && store.getState().database.haDbNamesByHost?.[hostUid] === undefined) setStartInfoEnd({ reason });
       });
     return () => { cancelled = true; };
-  }, [dispatch, store, hostUid, haKnown, saved, startInfoAsks]);
+  }, [dispatch, store, hostUid, haKnown, saved, targetAsks]);
   // This node's name and role, the group's other nodes with theirs, and each HA database's state (heartbeat list).
   const [ha, setHa] = useState({ done: false, self: '', role: null, nodes: [], modes: {}, error: null });
   // Single server: the databases to put in HA, and the restarts agreed for exactly that pick.
@@ -338,7 +339,7 @@ export default function HaAddNodesWizard({ hostUid, onRunChange, onStartingRun, 
       })
       .catch((err) => { if (!cancelled) setHa({ done: true, self: '', role: null, nodes: [], modes: {}, error: errorText(err) }); });
     return () => { cancelled = true; };
-  }, [hostUid, isHaDb, saved]);
+  }, [hostUid, isHaDb, saved, targetAsks]);
 
   const patchIn = (setter, id) => (patch) => setter((prev) => prev.map((node) => (node.id === id ? { ...node, ...patch } : node)));
 
@@ -803,7 +804,12 @@ export default function HaAddNodesWizard({ hostUid, onRunChange, onStartingRun, 
   };
   // Why the first step cannot go on: the start info did not come, or the HA nodes could not be read.
   const startInfoFailed = !haKnown && startInfoEnd !== null;
-  const targetError = startInfoFailed ? startInfoEnd.reason || CM.requestFailedMsg : isHaDb && ha.done ? ha.error : null;
+  const targetError = startInfoFailed ? W.startInfoFailed(startInfoEnd.reason || CM.requestFailedMsg) : isHaDb && ha.done ? ha.error : null;
+  const askTargetAgain = () => {
+    setStartInfoEnd(null);
+    setHa((prev) => ({ ...prev, done: false, error: null }));
+    setTargetAsks((n) => n + 1);
+  };
   const reading = (testId, text) => <span className="text-14 text-slate-600 dark:text-slate-400" data-testid={testId}>{text}</span>;
   const pkHint = notLoggedIn.length > 0 && <span data-testid="ha-pk-login-hint">{W.pkLoginHint(notLoggedIn.join(', '))}</span>;
   // Nothing before the first check.
@@ -1211,8 +1217,8 @@ export default function HaAddNodesWizard({ hostUid, onRunChange, onStartingRun, 
               {hostCheckShown ? W.checkResult.recheck : W.checkRun}
             </Button>
           )}
-          {step === STEP_TARGET && !showJobs && startInfoFailed && (
-            <Button variant="secondary" onClick={() => { setStartInfoEnd(null); setStartInfoAsks((n) => n + 1); }} data-testid="ha-target-reread">
+          {step === STEP_TARGET && !showJobs && targetError && (
+            <Button variant="secondary" onClick={askTargetAgain} data-testid="ha-target-reread">
               {W.checkResult.recheck}
             </Button>
           )}

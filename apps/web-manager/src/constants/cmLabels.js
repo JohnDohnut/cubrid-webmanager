@@ -1597,6 +1597,7 @@ export const CM = {
     statesUnread: (n) => `The state of ${n} job(s) could not be read from CMS.`,
     heldJobsFailed: (msg) => `Cannot read CMS's list of HA jobs: ${msg}`,
     recordsFailed: (msg) => `Cannot read the job records NCA keeps for this host: ${msg}`,
+    startInfoFailed: (msg) => `Cannot read the host's database information: ${msg}`,
     startLate: 'No answer in time: looking for the job in CMS\'s list of HA jobs',
     startLateNotFound: 'No started job found in CMS\'s list of HA jobs',
     planLate: 'No answer in time: get the plan again',
